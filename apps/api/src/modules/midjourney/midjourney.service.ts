@@ -1,3 +1,5 @@
+import { kmMediaContext } from '../auth/km-models';
+import { sendKmImage } from './km-image';
 import { CanvasService } from '@/modules/canvas/canvas.service';
 import { downloadPublicImage, downloadPublicMedia } from '@/common/utils/publicHttpTarget';
 import { UserEntity } from './../user/user.entity';
@@ -631,6 +633,8 @@ export class MidjourneyService {
           imageReferences: normalizedOptions.images,
           verifyAcceleratedImages: true,
         });
+        const km = kmMediaContext.getStore();
+        if (km) return await sendKmImage(km, body, { ...normalizedOptions, prompt, scale: normalizedOptions.aspectRatio || scale, size: normalizedOptions.resolution || size });
         midjourneyLogger.debug('provider_request', { id: drawInfo.id, provider: version, url: resUrl, body });
 
         // 执行请求（重试 + 阶梯超时 + keepAlive: false）

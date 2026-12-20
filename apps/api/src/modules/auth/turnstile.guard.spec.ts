@@ -40,6 +40,7 @@ describe('OpenFlower Turnstile authorization', () => {
   });
 
   it.each<[keyof AuthController, string]>([
+    ['loginKm', 'login'], ['startKm', 'login'],
     ['login', 'login'], ['loginByPhone', 'login'], ['LoginByPhoneVerify', 'login'],
     ['register', 'register'], ['registerByPhone', 'register'], ['sendPhoneCode', 'sms_code'],
     ['startModelsellSso', 'sso_modelsell'], ['googleAuth', 'sso_google'],
@@ -56,6 +57,14 @@ describe('OpenFlower Turnstile authorization', () => {
     expect(options.body.get('secret')).toBe('test-private');
     expect(options.body.get('response')).toBe(token);
     expect(set).toHaveBeenCalledWith('turnstile:used:' + createHash('sha256').update(token).digest('hex'), '1', { NX: true, EX: 300 });
+  });
+
+  it('requires an exact configured hostname for KM login', async () => {
+    process.env.OPENFLOWER_TURNSTILE_HOSTNAMES = 'studio.example, admin.example';
+    verdict({ success: true, action: 'login', hostname: 'studio.example.invalid' });
+    await expect(guard.canActivate(context('loginKm', { turnstileToken: token }))).rejects.toThrow(ForbiddenException);
+    verdict({ success: true, action: 'login', hostname: 'studio.example' });
+    await expect(guard.canActivate(context('loginKm', { turnstileToken: token }))).resolves.toBe(true);
   });
 
   it.each<keyof AuthController>(['login', 'registerByPhone', 'sendPhoneCode', 'exchangeEmbeddedModelsellSso'])(

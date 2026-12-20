@@ -498,7 +498,7 @@ onMounted(() => {
   fetchModelDisplayConfig('video')
     .then((res: any) => {
       const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : [])
-      if (list.length) remoteModelConfigs.value = list
+      remoteModelConfigs.value = list
     })
     .catch(() => {})
 })
@@ -679,7 +679,7 @@ const defaultModelOptions = computed<ModelOption[]>(() => {
 const remoteModelConfigs = ref<ModelDisplayConfig[]>([])
 const modelOptionsFromConfig = computed<ModelOption[]>(() => {
   const base = props.modelOptions && props.modelOptions.length ? props.modelOptions : defaultModelOptions.value
-  if (!remoteModelConfigs.value.length) return base
+  if (!remoteModelConfigs.value.length) return authStore.userInfo.km ? [] : base
   const byValue = new Map(base.map((item) => [item.value, item]))
   return remoteModelConfigs.value.map((cfg) => {
       const old = byValue.get(cfg.model)
@@ -693,8 +693,10 @@ const modelOptionsFromConfig = computed<ModelOption[]>(() => {
       }
     }) as ModelOption[]
 })
-const modelOptionsResolved = computed<ModelOption[]>(() => modelOptionsFromConfig.value.length ? modelOptionsFromConfig.value : (props.modelOptions && props.modelOptions.length ? props.modelOptions : defaultModelOptions.value))
+const modelOptionsResolved = computed<ModelOption[]>(() => authStore.userInfo.km || modelOptionsFromConfig.value.length ? modelOptionsFromConfig.value : (props.modelOptions && props.modelOptions.length ? props.modelOptions : defaultModelOptions.value))
 const selectedModel = computed<ModelOption | null>(() => modelOptionsResolved.value.find((option) => option.value === props.mode) || null)
+const kmMissing = computed(() => !!authStore.userInfo.km && !selectedModel.value)
+const kmModelHint = computed(() => authStore.userInfo.km?.unavailable ? '模型目录暂不可查' : modelOptionsResolved.value.length ? '请选择可用模型' : '暂无可用模型')
 const selectedCapabilities = computed<Record<string, any>>(() => ({ ...(isSeedance25Mode.value ? seedance25VideoCapabilities : {}), ...selectedModel.value?.capabilities }))
 const supportsRefVideo = computed(() => selectedCapabilities.value.supportsRefVideo === true)
 const maxRefVideos = computed(() => Math.max(1, Number(selectedCapabilities.value.maxRefVideos || 1)))
@@ -1507,6 +1509,7 @@ function buildRequest() {
 }
 
 function sendIfValid() {
+  if (kmMissing.value) return
   const p = String(props.prompt || '').trim()
   if (isSeedance25Mode.value || selectedCapabilities.value.inputSchema === 'generic-video') {
     const error = validateGenericVideoForm(genericCapabilities.value, currentGenericVideoForm(), p)
@@ -1781,7 +1784,7 @@ defineExpose({
                   <div class="flex min-w-0 items-center gap-1.5">
                     <img v-if="selectedModel?.icon" :src="String(selectedModel?.icon || '').replace(/`/g, '')" class="w-4 h-4 rounded" />
                     <SvgIcon v-else icon="heroicons:video-camera" class="w-4 h-4 text-[#edcf83]" />
-                    <span class="truncate text-white/90">{{ selectedModel?.label || mode || t('canvas.videoPanel.videoGeneration') }}</span>
+                    <span class="truncate text-white/90">{{ kmMissing ? kmModelHint : selectedModel?.label || mode || t('canvas.videoPanel.videoGeneration') }}</span>
                   </div>
                   <SvgIcon icon="lets-icons:chevron-down" class="w-3 h-3 shrink-0 text-white/50" />
                </div>
@@ -1952,7 +1955,7 @@ defineExpose({
           </div>
           <button
               class="w-8 h-8 rounded-full bg-[#edcf83] hover:bg-[#edcf83]/80 flex items-center justify-center transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
-              :disabled="readonly"
+              :disabled="readonly || (!isLoading && kmMissing)"
               @click="isLoading ? emit('stop') : sendIfValid()"
           >
               <SvgIcon v-if="!isLoading" icon="line-md:arrow-small-up" class="text-black text-xl" />
@@ -1970,7 +1973,7 @@ defineExpose({
         <NSwitch :value="wanShotType === 'multi'" :disabled="readonly || !wanPromptExtend" size="small" @update:value="onWanSmartMultiChange" />
       </div>
     </div>
-    <ModelsellSupplierSelect :model="mode" :disabled="readonly || isLoading" dark />
+    <ModelsellSupplierSelect v-if="!authStore.userInfo.km" :model="mode" :disabled="readonly || isLoading" dark />
   </div>
 
   <!-- Old Mode -->
@@ -2146,7 +2149,7 @@ defineExpose({
           <button :disabled="readonly" class="flex items-center gap-2 rounded-xl border border-[#e5e7eb] dark:border-[#333] bg-white dark:bg-[#181818] text-gray-900 dark:text-gray-50 px-3 py-1 cursor-pointer whitespace-nowrap w-[180px] justify-between" :class="readonly ? 'opacity-60 cursor-not-allowed' : ''">
             <div class="flex items-center gap-2">
               <img v-if="selectedModel?.icon" :src="String(selectedModel?.icon || '').replace(/`/g, '')" class="w-4 h-4 rounded" />
-              <span class="text-sm">{{ selectedModel?.label || mode || t('canvas.videoPanel.selectModel') }}</span>
+              <span class="text-sm">{{ kmMissing ? kmModelHint : selectedModel?.label || mode || t('canvas.videoPanel.selectModel') }}</span>
             </div>
             <SvgIcon :icon="(showModelList ? 'lets-icons:chevron-up' : 'lets-icons:chevron-down')" class="w-4 h-4" />
           </button>
@@ -2184,7 +2187,7 @@ defineExpose({
         <NInputNumber :value="seconds" @update:value="(v:any)=>emit('update:seconds', Number(v))" :min="1" :max="60" :show-button="false" size="small" class="w-[120px]" />
       </template>
       <template v-if="!isLoading">
-        <NButton type="primary" size="small" text-color="#000" class="ml-auto" :disabled="readonly" @click="sendIfValid()">
+        <NButton type="primary" size="small" text-color="#000" class="ml-auto" :disabled="readonly || kmMissing" @click="sendIfValid()">
           <SvgIcon icon="line-md:arrow-small-up" class="text-[22px]" />
         </NButton>
       </template>
@@ -2194,7 +2197,7 @@ defineExpose({
         </NButton>
       </template>
     </div>
-    <ModelsellSupplierSelect :model="mode" :disabled="readonly || isLoading" />
+    <ModelsellSupplierSelect v-if="!authStore.userInfo.km" :model="mode" :disabled="readonly || isLoading" />
   </div>
 </template>
 

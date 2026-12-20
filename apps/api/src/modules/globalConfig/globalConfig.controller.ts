@@ -1,3 +1,4 @@
+import { kmConfig } from '../auth/km-gateway';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SetConfigDto } from './dto/setConfig.dto';
 import { GlobalConfigService } from './globalConfig.service';
@@ -26,7 +27,7 @@ export class GlobalConfigController {
   @ApiOperation({ summary: '查询前端网站的所有配置' })
   @Get('queryFronet')
   queryFrontConfig(@Query() query: any, @Req() req: Request) {
-    return this.globalConfigService.queryFrontConfig(query, req);
+    return this.globalConfigService.queryFrontConfig(query, req).then(config => ({ ...config, kmLogin: kmConfig() }));
   }
 
   @ApiOperation({ summary: '查询所有gpt的key' })

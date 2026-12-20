@@ -11,6 +11,7 @@ type ToolCall = {
 };
 
 type NativeChatParams = {
+  km?: boolean;
   messages: { role: string; content: any; name?: string; tool_call_id?: string; contentBlocks?: any }[];
   apiKey: string;
   model: string;
@@ -438,6 +439,14 @@ async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult
   let responseId: string | undefined;
   let reasoningContent = '';
 
+  let upstreamUsage: NativeChatResult['usage'];
+  function recordUsage(usage: any) {
+    if (!params.km || !Number.isSafeInteger(usage?.prompt_tokens) || !Number.isSafeInteger(usage?.completion_tokens)) return;
+    const prompt_tokens = (upstreamUsage?.prompt_tokens ?? 0) + usage.prompt_tokens;
+    const completion_tokens = (upstreamUsage?.completion_tokens ?? 0) + usage.completion_tokens;
+    upstreamUsage = { prompt_tokens, completion_tokens, total_tokens: prompt_tokens + completion_tokens };
+  }
+
   while (iter <= maxIterations) {
     const payload: any = {
       model,
@@ -446,6 +455,7 @@ async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult
     const useStream = Boolean(onProgress) && !enableTools;
     if (!(thinkingEnabled && !isClaudeModel(model) && reasoningEffort)) payload.temperature = temperature;
     if (useStream) payload.stream = true;
+    if (params.km && useStream) payload.stream_options = { include_usage: true };
     if (thinkingEnabled) {
       if (isClaudeModel(model)) {
         payload.thinking = { type: 'enabled', budget_tokens: thinkingBudget || 4096 };
@@ -472,6 +482,7 @@ async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult
       let streamText = '';
       let streamReasoning = '';
       await consumeSseStream(res.data, (event) => {
+        recordUsage(event?.usage);
         const choice = event?.choices?.[0] || {};
         const delta = choice?.delta || choice?.message || {};
         const textDelta = typeof delta?.content === 'string' ? delta.content : '';
@@ -492,6 +503,7 @@ async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult
       reasoningContent = streamReasoning;
       break;
     }
+    recordUsage(res.data?.usage);
     const message = res?.data?.choices?.[0]?.message;
     responseId = res?.data?.id;
     resultMessage = message;
@@ -526,7 +538,7 @@ async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult
     text,
     reasoningContent: reasoningContent || undefined,
     tool_calls: toolCalls,
-    usage: {
+    usage: upstreamUsage ?? {
       prompt_tokens: promptTokens,
       completion_tokens: completionTokens,
       total_tokens: promptTokens + completionTokens,
@@ -801,7 +813,33 @@ async function runGeminiChat(params: NativeChatParams): Promise<NativeChatResult
   };
 }
 
+async function runKmClaude(params: NativeChatParams): Promise<NativeChatResult> {
+  const url = await normalizePublicHttpTarget(params.proxyUrl + '/v1/messages');
+  const system = params.messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
+  const messages = params.messages.filter(m => m.role !== 'system').map(m => {
+    const content = toOpenAIContent(m.contentBlocks ?? m.content);
+    return { role: m.role, content: Array.isArray(content) ? content.map(part => {
+      if (part.type !== 'image_url') return part;
+      const value = String(part.image_url.url);
+      const data = value.match(/^data:(image\/[\w.+-]+);base64,(.+)$/);
+      return { type: 'image', source: data ? { type: 'base64', media_type: data[1], data: data[2] } : { type: 'url', url: value } };
+    }) : content };
+  });
+  const { data } = await axios.post(url, { model: params.model, system, messages, max_tokens: 8192, temperature: params.temperature ?? 0.2 }, {
+    headers: { 'x-api-key': params.apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
+    ...createPublicOnlyAgents(), timeout: 180000, maxRedirects: 0,
+  });
+  const blocks = Array.isArray(data?.content) ? data.content : [];
+  const tool = blocks.find(part => part.type === 'tool_use' && part.input !== undefined);
+  const text = tool ? JSON.stringify(tool.input) : blocks.filter(part => part.type === 'text').map(part => part.text).join('\n');
+  if (!text) throw new Error('AI-PaaS 未返回对话内容');
+  const input = Number(data.usage?.input_tokens || 0), output = Number(data.usage?.output_tokens || 0);
+  params.onProgress?.({ id: data.id, text, isFinish: true });
+  return { id: data.id, text, usage: { prompt_tokens: input, completion_tokens: output, total_tokens: input + output } };
+}
+
 export async function runNativeChat(params: NativeChatParams): Promise<NativeChatResult> {
+  if (params.km) return /^(?:anthropic[/:])?claude(?:[-_.]|$)/i.test(params.model) ? runKmClaude(params) : runOpenAiChat(params);
   const isGemini = isGeminiModel(params.model);
   if (isGemini) return runGeminiChat(params);
   if (isClaudeModel(params.model)) return runOpenAiChat(params);

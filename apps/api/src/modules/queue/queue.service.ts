@@ -1,3 +1,5 @@
+import { kmSeedanceInput } from '../lumaVideo/common/km-seedance';
+import { kmContext, kmMediaContext } from '../auth/km-models';
 import { HttpException, HttpStatus, Injectable, Logger, OnApplicationBootstrap, Req } from '@nestjs/common';
 import { Process, Processor, InjectQueue } from '@nestjs/bull';
 import { Queue, Job } from 'bull';
@@ -109,6 +111,17 @@ export class QueueService implements OnApplicationBootstrap {
   /* 提交绘画任务 */
   async addMjDrawQueue(body: MjDrawDto, req: Request) {
     const { payer: credentialOwnerUserId } = await this.resolveCanvasForTask(req, body);
+    if (kmContext.getStore()) {
+      const model = String(body.catalogModel || body.mode || body.version || body.model || '').trim();
+      if (['action', 'swap', 'blend', 'describe'].includes(body.operation)) throw new HttpException('该操作没有对应的 AI-PaaS 模型', HttpStatus.BAD_REQUEST);
+      await this.modelDisplayConfigService.assertModelEnabled('image', model);
+      return this.modelsellJobRunner.withKmModel(credentialOwnerUserId, 'image', model, () =>
+        this.enqueueImage({ ...body, catalogModel: model }, req, credentialOwnerUserId));
+    }
+    return this.enqueueImage(body, req, credentialOwnerUserId);
+  }
+
+  private async enqueueImage(body: MjDrawDto, req: Request, credentialOwnerUserId: number) {
     await this.userBalanceService.prepareBillingOwner(credentialOwnerUserId);
     if (body.catalogModel) {
       const configuredModel = String(body.catalogModel).trim();
@@ -550,7 +563,18 @@ export class QueueService implements OnApplicationBootstrap {
 
   // 在 addLumaVideoQueue 方法中添加错误处理
   async addLumaVideoQueue(body: lumaVideoAddDto, req: Request) {
-    const { canvasId: dedCid, payer: dedPayer, canvasName } = await this.resolveCanvasForTask(req, body);
+    const canvas = await this.resolveCanvasForTask(req, body);
+    if (kmContext.getStore()) {
+      const model = String(body.catalogModel || (body as any).uiModel || body.model || '').trim();
+      await this.modelDisplayConfigService.assertModelEnabled('video', model);
+      return this.modelsellJobRunner.withKmModel(canvas.payer, 'video', model, () =>
+        this.enqueueVideo({ ...body, catalogModel: model }, req, canvas));
+    }
+    return this.enqueueVideo(body, req, canvas);
+  }
+
+  private async enqueueVideo(body: lumaVideoAddDto, req: Request, canvas: Awaited<ReturnType<QueueService['resolveCanvasForTask']>>) {
+    const { canvasId: dedCid, payer: dedPayer, canvasName } = canvas;
     // 提升变量声明以便在 catch 块中访问（用于精确退费）
     let db: any = null;
     let seedanceMetadata: Record<string, any> | null = null;
@@ -1440,6 +1464,7 @@ export class QueueService implements OnApplicationBootstrap {
           if (!finalModel) {
             finalModel = image_url ? mdlLiteImage : mdlLiteText;
           }
+          if (kmMediaContext.getStore()) Object.assign(body, kmSeedanceInput({ ...body, model: finalModel }));
           const request25 = isSeedance25Model(finalModel) ? normalizeSeedance25Request({ ...body, model: finalModel }) : null;
           const request20 = isSeedance20Model(finalModel) ? normalizeSeedance20Request({ ...body, model: finalModel }) : null;
           const seedanceRequest = request25 || request20;
@@ -1678,6 +1703,8 @@ export class QueueService implements OnApplicationBootstrap {
         ...(seedanceMetadata ? { video_info: seedanceMetadata as any } : {}),
       });
 
+      const km = kmMediaContext.getStore();
+      if (km) await this.modelsellJobRunner.bindVideo(db.id, km.binding);
       /* 扣费 */
       switch (modeRef) {
         case 'lumaOther': {

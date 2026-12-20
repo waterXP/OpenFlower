@@ -456,7 +456,7 @@ onBeforeUnmount(() => {
         <WishAvatar :round="false" />
         <span class="header-mode-badge" :class="executionMode === 'modelsell_key' && modelsellStatus ? 'is-key' : 'is-platform'">
           <span class="header-mode-badge__dot"></span>
-          {{ executionModeLabel }}
+          {{ userInfo.km ? 'KM' : executionModeLabel }}
         </span>
       </div>
       <!-- 下拉菜单 -->
@@ -469,11 +469,22 @@ onBeforeUnmount(() => {
             <WishAvatar :size="38" :round="false" />
             <div class="avatar-menu__identity">
               <strong>{{ userInfo.username || userInfo.email || '用户' }}</strong>
-              <span>当前：{{ executionModeLabel }}</span>
+              <span v-if="userInfo.km">{{ userInfo.km.corpName || userInfo.km.corpId }}</span>
+              <span v-else>当前：{{ executionModeLabel }}</span>
             </div>
           </div>
 
-          <div class="avatar-menu__mode">
+          <details v-if="userInfo.km" class="px-4 py-3 text-sm text-white/80">
+            <summary class="cursor-pointer">{{ userInfo.km.unavailable ? '模型目录暂不可查' : '上游可用模型（' + userInfo.km.models.length + '）' }}</summary>
+            <div class="max-h-48 overflow-auto mt-2">
+              <div v-for="model in userInfo.km.models" :key="model.type + ':' + model.id" :title="model.id">
+                {{ model.name }} · {{ model.type }}
+              </div>
+              <p class="mt-2 text-xs">画布仅展示已适配并启用的模型。</p>
+              <button type="button" class="mt-2" @click.stop="authStore.getUserInfo().catch(() => message.error('刷新失败'))">刷新用户信息</button>
+            </div>
+          </details>
+          <div v-else class="avatar-menu__mode">
             <div class="avatar-menu__mode-title">
               <span>使用模式</span>
               <span v-if="modelsellModeLoading || modelsellModeSwitching">同步中...</span>

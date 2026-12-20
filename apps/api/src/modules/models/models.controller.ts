@@ -1,6 +1,7 @@
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { ModelsService } from './models.service';
-import { Body, Controller, Get, NotFoundException, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { OptionalCatalogGuard } from '@/common/auth/jwtAuth.guard';
+import { Header, Body, Controller, Get, NotFoundException, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { SuperAuthGuard } from '@/common/auth/superAuth.guard';
 import { SetModelDto } from './dto/setModel.dto';
 import { QueryModelDto } from './dto/queryModel.dto';
@@ -36,17 +37,23 @@ export class ModelsController {
 
   @Get('list')
   @ApiOperation({ summary: '客户端查询当前所有可以使用的模型' })
+  @UseGuards(OptionalCatalogGuard)
+  @Header('Cache-Control', 'private, no-store')
   modelsList() {
     return this.modelsService.modelsList();
   }
 
   @Get('baseConfig')
+  @UseGuards(OptionalCatalogGuard)
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: '客户端查询当前已经配置模型的基础配置' })
   baseConfig() {
     return this.modelsService.getBaseConfig();
   }
 
   @Get('defaultModel')
+  @UseGuards(OptionalCatalogGuard)
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: '查询默认模型' })
   async defaultModel() {
     const info = (await this.modelsService.findDefaultModelDeduction()) ?? (await this.modelsService.getBaseConfig())?.modelInfo;

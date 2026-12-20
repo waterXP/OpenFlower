@@ -68,6 +68,10 @@ function verifiedPost<T>(action: AuthVerificationAction, url: string, data: obje
   return submitWithTurnstile(action, import.meta.env.VITE_GLOB_API_URL || '/api', data, payload => post<T>({ url, data: payload }))
 }
 
+export function kmRequest<T>(endpoint: 'start' | 'login', data: object) {
+  return verifiedPost<T>('login', '/auth/km/' + endpoint, data)
+}
+
 /* 注册 */
 export function fetchRegisterAPI<T>(data: {
   username: string

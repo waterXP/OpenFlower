@@ -8,6 +8,7 @@ Start with the root README ([简体中文](../README.md) | [English](../README.e
 - [Repository structure](architecture/repository-structure.md) and [API domains](architecture/api-domains.md)
 - [Homepage architecture](architecture/homepage.md)
 - [Modelsell / new-api integration](integrations/modelsell.md)
+- [KM Media 品牌、登录、画布模型与费用展示改造清单](integrations/km-media.md)
 - [Seedance 2.5 capabilities and configuration](integrations/seedance-2.5.md)
 - [PM2 deployment](deployment/pm2-upload.md)
 - [Database maintenance and migration constraints](maintenance/database.md)

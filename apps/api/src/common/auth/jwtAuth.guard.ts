@@ -1,5 +1,6 @@
+import { KmGateway } from '@/modules/auth/km-gateway';
 import { RedisCacheService } from '@/modules/redisCache/redisCache.service';
-import { HttpException, HttpStatus, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { ExecutionContext, HttpException, HttpStatus, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import * as jwt from 'jsonwebtoken';
 import { ModuleRef } from '@nestjs/core';
@@ -30,7 +31,10 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     const redisStart = Date.now();
     await this.redisCacheService.checkTokenAuth(token, request);
     redisCheckMs = Date.now() - redisStart;
-    request.modelsellCredential = this.loadModelCredential
+    if (request.user.km) {
+      request.kmScope = { gateway: new KmGateway(this.redisCacheService.getClient()), jti: request.user.jti, owner: Number(request.user.id) };
+    }
+    request.modelsellCredential = this.loadModelCredential && !request.user.km
       ? await this.modelsellCredentialService.resolveEnabled(Number(request.user.id))
       : null;
     const totalMs = Date.now() - start;
@@ -76,4 +80,13 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
 @Injectable()
 export class SessionOnlyAuthGuard extends JwtAuthGuard {
   protected readonly loadModelCredential = false;
+}
+
+// Guests can view the public catalog. Never treat an invalid session as a guest.
+@Injectable()
+export class OptionalCatalogGuard extends SessionOnlyAuthGuard {
+  async canActivate(context: ExecutionContext) {
+    if (!context.switchToHttp().getRequest().headers.authorization) return true;
+    return super.canActivate(context);
+  }
 }

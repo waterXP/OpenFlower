@@ -41,6 +41,7 @@ const modelOptions = [
   { label: 'Suno v6', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/suno.png', value: 6, desc: '音质达专业水准，更懂灵感' },
 ]
 
+const kmMissing = computed(() => !!authStore.userInfo.km && !authStore.userInfo.km.models.some(m => m.type === 'audio' && m.id === 'suno_music'))
 const selectedModel = computed(() => modelOptions.find(o => o.value === props.version) || modelOptions[0])
 const showModelList = ref(false)
 
@@ -54,6 +55,7 @@ const styleOptions = computed(() => styleMode.map(s => ({ label: s.title, value:
 const moodOptions = computed(() => songMoodList.map(m => ({ label: m.title, value: m.engTitle })))
 
 function sendIfValid() {
+  if (kmMissing.value) return
   const title = String(props.title || '').trim()
   const prompt = String(props.prompt || '').trim()
   if (!title || !prompt) { try { (window as any).$message.warning(t('canvas.nodes.enterSongNameAndLyrics')) } catch {} ; return }
@@ -117,14 +119,14 @@ const titleValid = computed(() => String(props.title || '').trim().length > 0)
             <button class="flex items-center justify-between gap-2 px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer transition-colors text-sm font-medium h-[28px] box-border min-w-[180px]">
               <div class="flex items-center gap-2">
                 <img :src="selectedModel.icon" alt="model" class="w-5 h-5 rounded object-cover" />
-                <span>{{ selectedModel.label }}</span>
+                <span>{{ kmMissing ? '暂无可用音乐模型' : selectedModel.label }}</span>
               </div>
               <SvgIcon icon="lets-icons:chevron-down" class="w-3 h-3 text-white/50" />
             </button>
           </template>
           <div class="flex flex-col gap-2 bg-[#181818] border border-gray-700 rounded-xl p-2 w-[450px] max-h-[300px] overflow-y-auto shadow-2xl">
             <div
-              v-for="option in modelOptions"
+              v-for="option in (kmMissing ? [] : modelOptions)"
               :key="option.value"
               class="flex items-center justify-between gap-3 rounded-xl border border-white/5 bg-white/5 px-3 py-3 cursor-pointer hover:bg-white/10 transition-colors"
               :class="option.value === version ? 'border-[#edcf83]/50 bg-[#edcf83]/10' : ''"
@@ -167,7 +169,7 @@ const titleValid = computed(() => String(props.title || '').trim().length > 0)
         <button
           class="w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-lg"
           :class="[(isLoading || !titleValid) ? 'bg-gray-300 hover:bg-gray-300 opacity-60 cursor-not-allowed' : 'bg-[#edcf83] hover:bg-[#edcf83]/80']"
-          :disabled="isLoading || !titleValid"
+          :disabled="isLoading || kmMissing || !titleValid"
           @click="isLoading ? emit('stop') : sendIfValid()"
         >
           <SvgIcon v-if="!isLoading" icon="line-md:arrow-small-up" class="text-black text-xl" />
@@ -176,7 +178,7 @@ const titleValid = computed(() => String(props.title || '').trim().length > 0)
       </div>
     </div>
 
-    <ModelsellSupplierSelect model="suno_music" :disabled="isLoading" dark />
+    <ModelsellSupplierSelect v-if="!authStore.userInfo.km" model="suno_music" :disabled="isLoading" dark />
   </div>
 </template>
 

@@ -1,3 +1,4 @@
+import { kmCatalog, kmContext, kmProfile } from '../auth/km-models';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -132,6 +133,12 @@ export class ModelDisplayConfigService {
 
   async clientList(scene: string) {
     const normalizedScene = this.normalizeScene(scene);
+    const scope = kmContext.getStore();
+    if (scope) {
+      const profile = await kmProfile(scope);
+      const overrides = await this.modelDisplayConfigRepo.find({ where: { scene: normalizedScene } });
+      return kmCatalog(normalizedScene, profile.models, overrides);
+    }
     const rows = await this.modelDisplayConfigRepo.find({
       where: { scene: normalizedScene, visible: 1, enabled: 1 },
       order: { sort: 'ASC', id: 'ASC' },
@@ -199,6 +206,10 @@ export class ModelDisplayConfigService {
 
   async assertModelEnabled(scene: ModelDisplayScene, model: string) {
     const key = String(model || '').trim();
+    if (kmContext.getStore()) {
+      if (!await this.findEnabledModel(scene, key)) throw new HttpException('当前组织无法使用该模型，请重新选择', HttpStatus.FORBIDDEN);
+      return;
+    }
     if (!key) return;
     const row = await this.modelDisplayConfigRepo.findOne({ where: { scene, model: key } });
     if (!row) return;
@@ -210,6 +221,7 @@ export class ModelDisplayConfigService {
   async findEnabledModel(scene: ModelDisplayScene, model: string) {
     const key = String(model || '').trim();
     if (!key) return null;
+    if (kmContext.getStore()) return (await this.clientList(scene)).find(row => row.model === key) || null;
     const row = await this.modelDisplayConfigRepo.findOne({ where: { scene, model: key } });
     if (!row || Number(row.visible) !== 1 || Number(row.enabled) !== 1) return null;
     return row;

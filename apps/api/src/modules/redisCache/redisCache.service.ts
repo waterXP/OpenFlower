@@ -72,6 +72,9 @@ export class RedisCacheService {
       throw new HttpException('登录会话已失效，请重新登录', HttpStatus.UNAUTHORIZED);
     }
     const claims = decode(token);
+    if (claims && typeof claims !== 'string' && claims.km && !await this.redisClient.exists('km:session:' + claims.jti)) {
+      throw new HttpException('统一登录已过期，请重新登录', HttpStatus.UNAUTHORIZED);
+    }
     const account = await this.db.getRepository(UserEntity).findOne({ where: { id }, select: { id: true, status: true, role: true, sessionVersion: true } });
     const route = String(req.originalUrl || req.path || '').split('?')[0].replace(/\/+$/, '');
     const activation = !!claims && typeof claims === 'object' && claims.purpose === 'activation'

@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { OptionalCatalogGuard } from '@/common/auth/jwtAuth.guard';
+import { Header, Body, Controller, Delete, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AdminAuthGuard } from '@/common/auth/adminAuth.guard';
 import { ModelDisplayConfigService } from './modelDisplayConfig.service';
@@ -42,6 +43,8 @@ export class ModelDisplayConfigController {
 
   @Get('list')
   @ApiOperation({ summary: 'Client: 获取可展示且可用的模型展示与能力配置' })
+  @UseGuards(OptionalCatalogGuard)
+  @Header('Cache-Control', 'private, no-store')
   async clientList(@Query('scene') scene: string) {
     return this.modelDisplayConfigService.clientList(scene);
   }

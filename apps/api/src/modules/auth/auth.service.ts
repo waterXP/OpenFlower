@@ -1,3 +1,4 @@
+import { KmGateway } from './km-gateway';
 import { IsNull } from 'typeorm';
 import { randomUUID, randomBytes, randomInt } from 'crypto';
 import { LoginByPhoneDto } from './dto/loginByPhone.dt';
@@ -133,13 +134,46 @@ export class AuthService {
     return this.issueVerifiedSession(u, req, u.phone);
   }
 
-  private async issueVerifiedSession(user: UserEntity, req: Request, phone?: string): Promise<string> {
+  get km() {
+    return new KmGateway(this.redisCacheService.getClient());
+  }
+
+  async loginKm(body: unknown, req: Request) {
+    const gateway = this.km;
+    const result = await gateway.login(body);
+    if ('ticket' in result) return result;
+    const { session } = result;
+    const kmSubject = gateway.subject(session.user);
+    const find = () => this.userEntity.findOne({ where: { kmSubject } });
+    let user = await find();
+    if (!user) {
+      // Keep local recovery identities separate from unverified upstream contact details.
+      user = this.userEntity.create({
+        kmSubject, username: Array.from(session.user.displayName || 'KM 用户').slice(0, 12).join(''),
+        email: 'km-' + kmSubject.slice(0, 40) + '@km.invalid',
+        password: await bcrypt.hash(randomBytes(32).toString('hex'), 10),
+        avatar: DEFAULT_AVATAR, status: UserStatusEnum.ACTIVE, client: 'km', role: 'user',
+        inviteCode: String(createRandomCode()), registerIp: getClientIp(req), lastLoginIp: getClientIp(req),
+      });
+      try {
+        await this.userEntity.save(user);
+      } catch (error) {
+        user = await find();
+        if (!user) throw error;
+      }
+    }
+    const jti = randomUUID();
+    await gateway.save(jti, session);
+    return { token: await this.issueVerifiedSession(user, req, undefined, jti) };
+  }
+
+  private async issueVerifiedSession(user: UserEntity, req: Request, phone?: string, kmSession?: string): Promise<string> {
     const { id, username, email, role, client, status } = user;
     if (status !== UserStatusEnum.ACTIVE && status !== UserStatusEnum.PENDING) {
       throw new HttpException(UserStatusErrMsg[status], HttpStatus.BAD_REQUEST);
     }
     await this.userService.savaLoginIp(id, getClientIp(req));
-    const token = this.jwtService.sign({ jti: randomUUID(), sv: user.sessionVersion || 0, ...(status === UserStatusEnum.PENDING ? { purpose: 'activation' } : {}), username, id, email, role, client, ...(phone && { phone }) });
+    const token = this.jwtService.sign({ jti: kmSession || randomUUID(), ...(kmSession && { km: true }), sv: user.sessionVersion || 0, ...(status === UserStatusEnum.PENDING ? { purpose: 'activation' } : {}), username, id, email, role, client, ...(phone && { phone }) });
     await this.redisCacheService.saveToken(id, token);
     return token;
   }
@@ -151,6 +185,11 @@ export class AuthService {
     const totalMs = Date.now() - start;
     if (totalMs > 300) {
       Logger.warn(`auth_get_info_slow userId=${id} totalMs=${totalMs}`, 'AuthService');
+    }
+    const claims = req.user as { km?: boolean; jti?: string };
+    if (claims.km) {
+      const km = await this.km.read(claims.jti);
+      return { ...result, userInfo: { ...result.userInfo, id, km, username: km.displayName || result.userInfo.username, email: km.email, phone: km.mobile } };
     }
     return result;
   }

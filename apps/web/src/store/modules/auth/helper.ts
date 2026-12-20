@@ -39,6 +39,7 @@ export interface UserBalance {
 }
 
 export interface GlobalConfig extends Tp.mjDrawConfig {
+	kmLogin?: { enabled: boolean; dingtalk: boolean; register: string; reset: string };
 	payStripeStatus?: number | string;
 	payMpayStatus?: number | string;
 	payMpayChannel?: string;
@@ -54,6 +55,11 @@ export interface AuthState {
 }
 
 export interface UserInfo {
+  km?: {
+    userId: string; accountId: string; displayName: string; email: string; mobile: string;
+    corpId: string; corpName: string; unavailable: boolean;
+    models: { id: string; name: string; type: string; systemCode: string }[];
+  };
 	username: string;
 	email: string;
 	role: string;

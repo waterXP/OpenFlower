@@ -6,6 +6,10 @@ import { TeamEntity } from '../team/team.entity';
 
 @Entity({ name: 'users' })
 export class UserEntity extends BaseEntity {
+  @Index('UQ_users_km_subject', { unique: true })
+  @Column({ type: 'varchar', length: 64, nullable: true, select: false })
+  kmSubject: string | null;
+
   @Column({ length: 12, comment: '用户昵称' })
   username: string;
 

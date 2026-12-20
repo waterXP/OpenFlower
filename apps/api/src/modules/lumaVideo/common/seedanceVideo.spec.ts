@@ -323,3 +323,23 @@ describe('Seedance video requests', () => {
     expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: 'https://modelsell.cc/api/v3/contents/generations/tasks/task%2Fid', method: 'GET' }));
   });
 });
+
+it('uses KM Media fields and reads wrapped Seedance submission and completion', async () => {
+  const { kmMediaContext } = await import('../../auth/km-models');
+  const model = 'doubao-seedance-2-5-260628';
+  const wrap = (data: any) => ({ output: [{ content: [{ text: JSON.stringify(data) }] }] });
+  const post = jest.spyOn(requestModule, 'baseRequest')
+    .mockResolvedValueOnce(wrap({ id: 'task-1' }))
+    .mockResolvedValueOnce(wrap({ status: 'succeeded', output: { videoUrl: 'https://fixture.invalid/clip' } }));
+  const config = { getConfigs: async ([key]) => key === 'seedanceUrl' ? 'https://fixture.invalid' : 'fixture' } as any;
+  try {
+    await kmMediaContext.run({ km: { upstream: model } } as any, async () => {
+      const task = await Utils.seedanceCreateVideo(config, { model, prompt: 'test', resolution: '480p' });
+      expect(task.id).toBe('task-1');
+      expect(post.mock.calls[0][0].data).toEqual({ model, content: [{ type: 'text', text: 'test' }], resolution: '720p',
+        duration: 4, ratio: 'adaptive', generate_audio: true, watermark: false });
+      const result = await Utils.seedanceGetVideoTaskInfo(config, task.id, model);
+      expect(result).toMatchObject({ state: 'completed', video: { url: 'https://fixture.invalid/clip' } });
+    });
+  } finally { post.mockRestore(); }
+});

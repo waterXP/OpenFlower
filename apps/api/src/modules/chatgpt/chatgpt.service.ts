@@ -1,3 +1,4 @@
+import { kmConnection, kmContext } from '../auth/km-models';
 import { UploadService } from './../upload/upload.service';
 import { UserService } from './../user/user.service';
 import { ConfigService } from '@nestjs/config';
@@ -232,6 +233,9 @@ ${baseRules}`;
     let model = requestedModel && configuredModels.some((item) => item.model === requestedModel)
       ? requestedModel
       : configuredModels[0]?.model;
+    if (kmContext.getStore() && (!model || (requestedModel && requestedModel !== model))) {
+      throw new HttpException('请先选择当前组织可用的对话模型', HttpStatus.BAD_REQUEST);
+    }
     if (!model) {
       const preferred = await this.modelsService.findOne({ model: 'gpt5.4' });
       model = preferred?.model || (await this.modelsService.getBaseConfig())?.modelInfo?.model;
@@ -240,7 +244,7 @@ ${baseRules}`;
 
     const { payerUserId, canvasInfo } = await this.resolveChatCanvasContext(req, body?.canvasId);
 
-    const customCredential = await this.customChatCredentialService.resolveEnabled(payerUserId);
+    const customCredential = kmContext.getStore() || await this.customChatCredentialService.resolveEnabled(payerUserId);
     const modelsellCredential = customCredential ? null : await this.modelsellCredentialService.resolveEnabled(payerUserId);
     if (!customCredential && !modelsellCredential) await this.userBalanceService.validateBalanceForUser(payerUserId, 'mjDraw', 1);
 
@@ -344,13 +348,19 @@ ${baseRules}`;
     const actualPrompt = refsContent ? refsContent + '\n' + prompt : prompt;
 
     const { payerUserId: requestPayerUserId, canvasInfo: requestCanvasInfo } = await this.resolveChatCanvasContext(req, body?.canvasId || arguParams.axiosData?.canvasId);
-    await this.userBalanceService.prepareBillingOwner(requestPayerUserId);
+    const km = kmContext.getStore();
+    if (!km) await this.userBalanceService.prepareBillingOwner(requestPayerUserId);
+    if (km && !model) model = body.options?.model;
 
     const configuredChatModels = await this.modelDisplayConfigService.clientList('chat');
     if (!model) model = configuredChatModels[0]?.model || (await this.modelsService.getBaseConfig())?.modelInfo?.model;
     if (!model) throw new HttpException('请先在后台配置对话模型', HttpStatus.BAD_REQUEST);
 
-    const customChatCredential = await this.customChatCredentialService.resolveEnabled(requestPayerUserId);
+    if (km && !configuredChatModels.some(item => item.model === model)) {
+      throw new HttpException('所选模型不在当前组织的可用目录中', HttpStatus.FORBIDDEN);
+    }
+    const customChatCredential = km ? await kmConnection(km, requestPayerUserId, 'chat', model)
+      : await this.customChatCredentialService.resolveEnabled(requestPayerUserId);
     const modelsellCredential = customChatCredential ? null : await this.modelsellCredentialService.resolveEnabled(requestPayerUserId);
     const userCredential = customChatCredential || modelsellCredential;
     const catalogModel = configuredChatModels.find((item) => item.model === model) || null;
@@ -753,6 +763,7 @@ ${baseRules}`;
             const firstChunk = true;
             const enableNativeTools = Boolean(enableTools);
             const lcRes = await runNativeChat({
+              km: Boolean(km),
               messages: messagesHistory,
               apiKey: modelKey,
               model,
@@ -877,7 +888,11 @@ ${baseRules}`;
             systemMessage,
             maxRounds: addOneIfOdd(rounds),
           });
-          response = await sendMessageFromOpenAi(messagesHistory, {
+          if (km) {
+            const result = await runNativeChat({ km: true, messages: messagesHistory, model: currentRequestModelKey.model,
+              apiKey: modelKey, proxyUrl: proxyResUrl, temperature, restrictToPublicUrl: true });
+            response = { ...result, detail: { model: currentRequestModelKey.model, parentMessageId, usage: result.usage } };
+          } else response = await sendMessageFromOpenAi(messagesHistory, {
             apiKey: modelKey,
             model,
             temperature,
@@ -988,6 +1003,11 @@ ${baseRules}`;
         const status = error?.response?.status || error?.statusCode || 400;
         Logger.warn(`Chat completion failed (HTTP ${status})`, 'ChatgptService');
 
+        if (km) {
+          const message = status === 402 ? 'AI-PaaS 余额不足' : 'AI-PaaS 对话调用失败，请检查模型权限或稍后重试';
+          if (res) return res.write(JSON.stringify({ message, code: status }));
+          throw new HttpException(message, status === 402 ? 402 : 502);
+        }
         // 400错误
         if (error.status && error.status === 402) {
           const errMsg = { message: `Catch Error ${error.message}`, code: 402 };

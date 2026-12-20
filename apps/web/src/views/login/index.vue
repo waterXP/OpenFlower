@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import KmLogin from './KmLogin.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { NTabs, NTabPane } from 'naive-ui'
 import useWinInfo from '@/hooks/useWinInfo'
@@ -38,8 +39,9 @@ const { winHeight, winWidth } = useWinInfo()
 </script>
 
 <template>
-	<div
-		class="loginBox"
+  <KmLogin v-if="authStore.globalConfig.kmLogin?.enabled" />
+  <div v-else-if="!authStore.globalConfigLoading"
+    class="loginBox"
 		:style="{
 			minHeight: `${winHeight}px`,
 			minWidth: `${winWidth}px`,

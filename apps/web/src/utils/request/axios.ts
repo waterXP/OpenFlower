@@ -37,7 +37,7 @@ service.interceptors.response.use(
 		if (isTurnstileChallenge(error)) return Promise.reject(error)
 		// SSO and supplier screens handle their own authorization errors.
 		const url = String(error.config?.url || '')
-		if (url.startsWith('/auth/modelsell/') || url === '/modelsell/suppliers' || url === '/modelsell/supplier') {
+		if (url.startsWith('/auth/km/') || url.startsWith('/auth/modelsell/') || url === '/modelsell/suppliers' || url === '/modelsell/supplier') {
 			return Promise.reject(error)
 		}
 		try {

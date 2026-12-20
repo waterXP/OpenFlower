@@ -13,7 +13,7 @@ export async function initDatabase() {
     port: parseInt(process.env.DB_PORT),
   });
   try {
-    const [rows] = await conn.execute('SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?', [database]);
+    const [rows] = await conn.query('SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?', [database]);
     if (Array.isArray(rows) && rows.length === 0) {
       await conn.query(`CREATE DATABASE IF NOT EXISTS ${mysql.escapeId(database)}`);
       Logger.log(`数据库创建成功[${database}]`);

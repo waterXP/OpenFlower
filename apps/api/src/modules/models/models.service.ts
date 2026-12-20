@@ -1,3 +1,4 @@
+import { kmContext } from '../auth/km-models';
 import { HttpException, HttpStatus, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Like, Repository } from 'typeorm';
@@ -90,6 +91,7 @@ export class ModelsService {
   }
 
   async findDefaultModelDeduction() {
+    if (kmContext.getStore()) return null;
     return this.modelsEntity.findOne({
       where: { defaultKey: '1' },
       select: { deduct: true, deductType: true },
@@ -103,7 +105,7 @@ export class ModelsService {
       const first = chatCatalog[0];
       const capabilities = first.capabilities || {};
       return {
-        modelTypeInfo: { label: '用户自定义 API', val: '1' },
+        modelTypeInfo: { label: kmContext.getStore() ? 'AI-PaaS' : '用户自定义 API', val: '1' },
         modelInfo: {
           keyType: '1',
           modelName: first.displayName,
@@ -120,6 +122,7 @@ export class ModelsService {
         },
       };
     }
+    if (kmContext.getStore()) throw new HttpException('当前组织没有可用的对话模型', HttpStatus.FORBIDDEN);
     if (!this.modelTypes.length || !Object.keys(this.modelMaps).length) return;
     /* 有appid只可以使用openai 的 模型 */
     const modelTypeInfo = appId ? this.modelTypes.find((item) => Number(item.val) === 1) : this.modelTypes[0];
@@ -261,15 +264,16 @@ export class ModelsService {
   /* 客户端查询到的所有的配置的模型类别 以及类别下自定义的多少中文模型名称 */
   async modelsList() {
     const chatCatalog = await this.modelDisplayConfigService.clientList('chat');
-    if (chatCatalog.length) {
-      const category = await this.modelCategoryService.findAll();
-      const categoryIcons = new Map(category.map((item) => [Number(item.id), item.icon]));
+    const km = kmContext.getStore();
+    if (chatCatalog.length || km) {
+      const category = km ? [{ id: 1, name: 'AI-PaaS', icon: '' }] : await this.modelCategoryService.findAll();
+      const categoryIcons = new Map(category.map((item) => [Number(item.id), item.icon] as const));
       return {
-        modelTypeList: [{ label: '用户自定义 API', val: '1' }],
+        modelTypeList: [{ label: kmContext.getStore() ? 'AI-PaaS' : '用户自定义 API', val: '1' }],
         modelMaps: {
           '1': chatCatalog.map((item) => {
             const capabilities = item.capabilities || {};
-            const hasPlatformKey = Boolean(this.keyPoolMap[item.model]?.length);
+            const hasPlatformKey = Boolean(km || this.keyPoolMap[item.model]?.length);
             const modelNameKey = String(item.model || '').toLowerCase();
             const inferredReasoning = /claude|anthropic/.test(modelNameKey)
               ? { supportsReasoning: true, reasoningType: 'thinking', reasoningLabel: '扩展思考' }
@@ -286,7 +290,7 @@ export class ModelsService {
               maxRounds: Number(capabilities.maxRounds || 12),
               isMultimodal: Boolean(capabilities.isMultimodal),
               isArbitraryMultimodal: Boolean(capabilities.isArbitraryMultimodal),
-              category_id: item.categoryId,
+              category_id: km ? 1 : item.categoryId,
               icon: item.icon || categoryIcons.get(Number(item.categoryId)) || '',
               order: 100000 - Number(item.sort || 0),
               desc: item.description,
@@ -300,7 +304,7 @@ export class ModelsService {
               reasoningEfforts: capabilities.reasoningEfforts || [],
               thinkingBudgets: capabilities.thinkingBudgets || [],
               reasoningLabel: capabilities.reasoningLabel || inferredReasoning.reasoningLabel,
-              billingSource: hasPlatformKey ? 'platform_or_custom_api' : 'user_custom_api',
+              billingSource: km ? 'ai_paas' : hasPlatformKey ? 'platform_or_custom_api' : 'user_custom_api',
               requiresCustomCredential: !hasPlatformKey,
             };
           }),

@@ -80,7 +80,9 @@ export class TurnstileGuard implements CanActivate {
     if (Array.isArray(result['error-codes']) && result['error-codes'].some(code => ['missing-input-secret', 'invalid-input-secret', 'internal-error'].includes(code))) {
       throw unavailable();
     }
-    if (!result.success || result.hostname !== 'openflower.cc' || result.action !== action) deny(res);
+    const hosts = (process.env.OPENFLOWER_TURNSTILE_HOSTNAMES?.trim() || 'openflower.cc')
+      .split(',').map(host => host.trim().toLowerCase()).filter(Boolean);
+    if (!result.success || typeof result.hostname !== 'string' || !hosts.includes(result.hostname.toLowerCase()) || result.action !== action) deny(res);
 
     const digest = createHash('sha256').update(token).digest('hex');
     let consumed: unknown;

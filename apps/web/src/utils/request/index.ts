@@ -66,6 +66,7 @@ function http<T = any>({
 		afterRequest?.()
 		if (isTurnstileChallenge(error)) throw error
 		const data = error.response?.data
+		if (url.startsWith('/auth/km/')) throw new Error(data?.message || '登录请求失败，请重试')
 		if (error.response?.status === 401) {
 			const authStore = useAuthStore()
 			authStore.removeToken()

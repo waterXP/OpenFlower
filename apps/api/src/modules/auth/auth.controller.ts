@@ -128,6 +128,28 @@ export class AuthController {
     return await this.authService.registerByPhone(body, req);
   }
 
+  @Post('km/logout')
+  @UseGuards(SessionOnlyAuthGuard)
+  async logoutKm(@Req() req: Request) {
+    const claims = req.user as { km?: boolean; jti?: string };
+    if (claims.km) await this.authService.km.revoke(claims.jti);
+    return true;
+  }
+
+  @Post('km/start')
+  @Header('Cache-Control', 'no-store')
+  @RequireTurnstile('login')
+  startKm() {
+    return this.authService.km.start();
+  }
+
+  @Post('km/login')
+  @Header('Cache-Control', 'no-store')
+  @RequireTurnstile('login')
+  loginKm(@Body() body: unknown, @Req() req: Request) {
+    return this.authService.loginKm(body, req);
+  }
+
   @Post('login')
   @RequireTurnstile('login')
   @ApiOperation({ summary: '用户登录' })
@@ -194,6 +216,7 @@ export class AuthController {
   }
 
   @Get('getInfo')
+  @Header('Cache-Control', 'private, no-store')
   @ApiOperation({ summary: '获取用户个人信息' })
   @UseGuards(SessionOnlyAuthGuard)
   @ApiBearerAuth()

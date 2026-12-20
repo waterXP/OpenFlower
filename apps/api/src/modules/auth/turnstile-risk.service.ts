@@ -63,6 +63,7 @@ function accountKeys(action: TurnstileAction, body: Record<string, unknown> = {}
   if (action !== 'login' && action !== 'register') return [];
 
   const username = normalizeText(body.username);
+  const mobile = action === 'login' ? normalizePhone(normalizeText(body.mobile)) : '';
   const usernamePhone = normalizePhone(username);
   const email = action === 'register' ? normalizeText(body.email) : '';
   const uid = action === 'login' ? Number(normalizeText(body.uid)) : 0;
@@ -71,6 +72,7 @@ function accountKeys(action: TurnstileAction, body: Record<string, unknown> = {}
   return [...new Set([
     Number.isSafeInteger(uid) && uid > 0 ? `uid:${uid}` : '',
     usernamePhone ? `phone:${usernamePhone}` : username ? `account:${username}` : '',
+    mobile ? `phone:${mobile}` : '',
     phone ? `phone:${phone}` : '',
     email ? `account:${email}` : '',
   ].filter(Boolean))];

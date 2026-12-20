@@ -1,0 +1,142 @@
+import axios from 'axios';
+import { kmCatalog, kmConnection, kmContext, KmScope, kmMediaContext } from './km-models';
+import { ModelDisplayConfigService } from '../modelDisplayConfig/modelDisplayConfig.service';
+import { ModelsService } from '../models/models.service';
+import { ModelsellExecutionContext } from '../modelsell/modelsell-context';
+import { ModelsellJobRunner } from '../modelsell/modelsell-job-runner';
+import { sendKmImage } from '../midjourney/km-image';
+
+const entry = (id: string, type = 'chat') => ({ id, type, name: id, systemCode: 'model-api' });
+const scope = (...models: ReturnType<typeof entry>[]): KmScope => ({
+  owner: 2, jti: 'jti', gateway: { read: async () => ({ models }), modelKey: jest.fn(async () => 'fixture-private') } as any,
+});
+
+it('isolates simultaneous defaults without local keys and respects disabled rows', async () => {
+  const display = new ModelDisplayConfigService({ find: async () => [{ model: 'off', enabled: 0, visible: 1 }] } as any);
+  const service = new ModelsService({} as any, {} as any, {} as any, display);
+  await Promise.all(['a', 'b'].map(id => kmContext.run(scope(entry('off'), entry(id)), async () => {
+    expect((await service.getBaseConfig()).modelInfo.model).toBe(id);
+    expect((await service.modelsList()).modelMaps['1']).toMatchObject([{ model: id, requiresCustomCredential: false, billingSource: 'ai_paas' }]);
+  })));
+  await kmContext.run(scope(), async () => {
+    await expect(service.getBaseConfig()).rejects.toThrow('没有可用');
+    expect((await service.modelsList()).modelMaps['1']).toEqual([]);
+  });
+  expect(kmContext.getStore()).toBeUndefined();
+});
+
+it('rejects unauthorized models and other owners before fetching keys', async () => {
+  const session = scope(entry('a'));
+  await expect(kmConnection(session, 1, 'chat', 'a')).rejects.toThrow('其他画布');
+  await expect(kmConnection(session, 2, 'chat', 'b')).rejects.toThrow('未授权');
+  expect(session.gateway.modelKey).not.toHaveBeenCalled();
+});
+
+it('pins video credentials across polling and rejects mismatched or expired bindings', async () => {
+  const old = process.env.MODELSELL_CREDENTIAL_ENCRYPTION_KEY;
+  process.env.MODELSELL_CREDENTIAL_ENCRYPTION_KEY = 'test';
+  try {
+    const rows = new Map();
+    const context = new ModelsellExecutionContext();
+    const runner = new ModelsellJobRunner({} as any, context, { getClient: () => rows } as any);
+    const video = entry('doubao-seedance-2-0-260128', 'video');
+    const model = kmCatalog('video', [video], [])[0];
+    expect(model.capabilities.runtimeModel).toBe(video.id);
+    const job: any = await kmContext.run(scope(video), () => runner.withKmModel(2, 'video', model.model, async () => {
+      expect(context.shouldSkipPlatformBilling(2)).toBe(true);
+      return runner.decorate({ kmBinding: 'spoof' });
+    }));
+    expect(job.kmBinding).not.toBe('spoof');
+    expect(JSON.stringify([job, ...rows.values()])).not.toContain('fixture-private');
+    await runner.bindVideo(3, job.kmBinding);
+    await runner.runKmVideo(3, 2, async () => expect(kmMediaContext.getStore().km.upstream).toBe(video.id));
+    await expect(runner.runKmVideo(3, 1, jest.fn())).rejects.toThrow('不匹配');
+    rows.clear();
+    await expect(runner.run(job, jest.fn())).rejects.toThrow('过期');
+  } finally {
+    if (old === undefined) delete process.env.MODELSELL_CREDENTIAL_ENCRYPTION_KEY;
+    else process.env.MODELSELL_CREDENTIAL_ENCRYPTION_KEY = old;
+  }
+});
+
+it('routes image aliases and normalizes Qwen responses without posting to a live provider', async () => {
+  const post = jest.spyOn(axios, 'post');
+  try {
+    const session = scope(entry('qwen-image-2.0', 'image'), entry('gemini-3-pro-image-preview', 'image'));
+    post.mockResolvedValueOnce({ data: { output: { choices: [{ message: { content: [{ image: 'result' }] } }] } } });
+    const qwen = await kmConnection(session, 2, 'image', 'qwen-image-2.0');
+    expect(await sendKmImage(qwen, { prompt: 'test' }, {})).toMatchObject({ data: [{ url: 'result' }] });
+    expect(post.mock.calls[0][1]).toMatchObject({ parameters: { size: '2048*2048' } });
+    post.mockResolvedValueOnce({ data: { data: [{ url: 'result' }] } });
+    const gemini = await kmConnection(session, 2, 'image', 'nano-banana-pro');
+    await sendKmImage(gemini, { prompt: 'test' }, { size: '2K', scale: '16:9' });
+    expect(post.mock.calls[1][1]).toMatchObject({ model: 'gemini-3-pro-image-preview', size: '2048x1152' });
+  } finally { post.mockRestore(); }
+});
+
+it('posts compatible chat and multipart edits using the authorized model', async () => {
+  const { runNativeChat } = await import('../chatgpt/native');
+  const post = jest.spyOn(axios, 'post');
+  try {
+    post.mockResolvedValueOnce({ data: { id: 'result', choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } } });
+    const result = await runNativeChat({ km: true, model: 'deepseek-flash-official', proxyUrl: 'https://fixture.invalid',
+      apiKey: 'test', messages: [{ role: 'user', content: 'hello' }] });
+    expect(result.text).toBe('ok');
+    expect(post.mock.calls[0][0]).toBe('https://fixture.invalid/v1/chat/completions');
+    post.mockResolvedValueOnce({ data: { data: [{ url: 'result' }] } });
+    const model = 'gpt-image-2.6-flare';
+    const connection = await kmConnection(scope(entry(model, 'image')), 2, 'image', model);
+    await sendKmImage(connection, { prompt: 'edit', images: [{ image_url: 'data:image/png;base64,dGVzdA==' }] }, {});
+    expect(post.mock.calls[1][0]).toBe(connection.baseUrl + '/v1/images/edits');
+    expect(post.mock.calls[1][2].headers['content-type']).toContain('multipart/form-data');
+  } finally { post.mockRestore(); }
+});
+
+it('uses distinct KM Media wire formats for the two Gemini families and strict GPT 2.6', async () => {
+  const { buildKmImage } = await import('../midjourney/km-image');
+  const source = { prompt: 'test' };
+  const params = { scale: '16:9', size: '2K' };
+  const nano = await buildKmImage('gemini-nano-banana-2.1', source, params);
+  expect(nano.body).toEqual({ model: 'gemini-nano-banana-2.1', prompt: 'test', image_size: '2K', aspect_ratio: '16:9', response_format: 'url' });
+  const strict = await buildKmImage('gpt-image-2.6-flare', source, {});
+  expect(strict.body).toEqual({ model: 'gpt-image-2.6-flare', prompt: 'test', quality: 'medium', background: 'auto', size: '1024x1024', n: 1, output_format: 'png' });
+  await expect(buildKmImage('gemini-nano-banana-2.1', { ...source, image: ['a', 'b'] }, params)).rejects.toThrow('最多支持 1 张');
+});
+
+it('prefers KM Media defaults and exposes only supported Seedance settings', () => {
+  const images = [entry('qwen-image-2.0', 'image'), entry('doubao-seedream-5-0-pro-260628', 'image')];
+  expect(kmCatalog('image', images, [])[0].model).toBe('dola-seedream-5-0-pro-260628');
+  const caps = kmCatalog('video', [entry('doubao-seedance-2-5-260628', 'video')], [])[0].capabilities;
+  expect(caps.supportsDraft).toBe(false);
+  expect(caps.resolutions).toEqual(['720p', '1080p']);
+});
+
+it('reads the separate final usage event for KM streaming chat', async () => {
+  const { runNativeChat } = await import('../chatgpt/native');
+  const usage = { prompt_tokens: 80, completion_tokens: 10, total_tokens: 90 };
+  const post = jest.spyOn(axios, 'post').mockResolvedValueOnce({ data: [
+    'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n',
+    'data: ' + JSON.stringify({ choices: [], usage }) + '\n\ndata: [DONE]\n\n',
+  ] });
+  try {
+    const result = await runNativeChat({ km: true, model: 'deepseek-flash-official', apiKey: 'fixture',
+      proxyUrl: 'https://fixture.invalid', messages: [{ role: 'user', content: 'test' }], onProgress: jest.fn() });
+    expect(post.mock.calls[0][1]).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+    expect(result).toMatchObject({ text: 'ok', usage });
+    expect(result.usage.estimated).toBeUndefined();
+  } finally { post.mockRestore(); }
+});
+
+it('uses the Messages endpoint and KM headers for a Claude conversation', async () => {
+  const { runNativeChat } = await import('../chatgpt/native');
+  const target = await import('../../common/utils/publicHttpTarget');
+  const normalize = jest.spyOn(target, 'normalizePublicHttpTarget').mockImplementation(async url => url);
+  const post = jest.spyOn(axios, 'post').mockResolvedValueOnce({ data: { id: 'msg', content: [{ type: 'text', text: 'ok' }] } });
+  try {
+    const result = await runNativeChat({ km: true, model: 'claude-sonnet', apiKey: 'fixture',
+      proxyUrl: 'https://fixture.invalid', messages: [{ role: 'user', content: 'test' }] });
+    expect(post.mock.calls[0][0]).toBe('https://fixture.invalid/v1/messages');
+    expect(post.mock.calls[0][2].headers).toMatchObject({ 'x-api-key': 'fixture', 'anthropic-version': '2023-06-01' });
+    expect(result.text).toBe('ok');
+  } finally { post.mockRestore(); normalize.mockRestore(); }
+});

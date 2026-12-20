@@ -35,8 +35,9 @@ export const useAuthStore = defineStore("auth-store", {
       try {
         if (!this.loadInit) await this.getglobalConfig()
 
+        const token = this.token
         const res = await fetchGetInfo<{ userInfo: UserInfo; userBalance: UserBalance }>()
-        if (!res) return Promise.resolve(res)
+        if (!res || token !== this.token) return
         const { data } = res
         const { userInfo, userBalance } = data
         this.userInfo = { ...userInfo }
@@ -88,11 +89,14 @@ export const useAuthStore = defineStore("auth-store", {
     },
 
     setToken(token: string) {
+      if (this.token !== token) { this.userInfo = {}; this.userBalance = {} }
       this.token = token
       setToken(token)
     },
 
     removeToken() {
+      this.userInfo = {}
+      this.userBalance = {}
       this.token = undefined
       removeToken()
     },
@@ -103,6 +107,13 @@ export const useAuthStore = defineStore("auth-store", {
     },
 
     logOut() {
+      if (this.userInfo.km && this.token) {
+        const base = (import.meta.env.VITE_GLOB_API_URL || "/api").replace(/\/$/, "")
+        void fetch(base + "/auth/km/logout", {
+          method: "POST", keepalive: true, redirect: "error",
+          headers: { Authorization: "Bearer " + this.token },
+        }).catch(() => undefined)
+      }
       this.token = undefined
       removeToken()
       this.userInfo = {}

@@ -4,11 +4,13 @@ import { computed, ref, onMounted } from 'vue'
 import { NInput, NButton, NPopover } from 'naive-ui'
 import PromptPresetSelect from '@/components/prompt/PromptPresetSelect.vue'
 import { fetchQueryModelsListAPI } from '@/api/models'
+import { useAuthStore } from '@/store'
 import { t } from '@/locales'
 import { pastePlainText } from '../../utils/pastePlainText'
 type ModelOption = { label: string; value: string; icon?: string; desc?: string; deduct?: number; eta?: string; order?: number }
 const props = defineProps<{ activeId: string | null; pos: { x: number; y: number } | null; prompt: string; model: string; options?: any[]; isLoading: boolean; renderLabel?: (option: any) => any; readonly?: boolean; mediaRefs?: string[]; textRefs?: Array<{ id: string; label: string; content: string }>; embedded?: boolean; canvasId?: string; refreshBalance?: () => void | Promise<void> }>()
 const emit = defineEmits<{ (e: 'update:prompt', v: string): void; (e: 'update:model', v: string): void; (e: 'send'): void; (e: 'stop'): void; (e: 'prompt-blur'): void; (e: 'preview-media', url: string): void; (e: 'drag-start', i: number): void; (e: 'drop', i: number): void; (e: 'text-drag-start', i: number): void; (e: 'text-drop', i: number): void }>()
+const authStore = useAuthStore()
 const groups = ref<any[]>([])
 const flatOptions = computed<ModelOption[]>(() => {
   const src = (props.options && props.options.length) ? props.options : groups.value
@@ -20,9 +22,13 @@ const flatOptions = computed<ModelOption[]>(() => {
       out.push({ label: c?.label, value: c?.value, icon: c?.icon, desc: c?.desc, deduct: c?.deduct, eta: c?.eta, order: Number((c as any)?.order || 0) })
     }
   }
-  return out.filter((x) => x && x.value && x.label)
+  const km = authStore.userInfo.km
+  const allowed = km && new Set(km.models.filter(m => m.type === 'chat').map(m => m.id))
+  return out.filter(x => x.value && x.label && (!allowed || allowed.has(x.value)))
 })
 const selectedModel = computed<ModelOption | null>(() => flatOptions.value.find((o) => o.value === props.model) || null)
+const kmMissing = computed(() => !!authStore.userInfo.km && !selectedModel.value)
+const kmHint = computed(() => authStore.userInfo.km?.unavailable ? '模型目录暂不可查' : flatOptions.value.length ? '请选择可用模型' : '暂无可用模型')
 const sortedOptions = computed<ModelOption[]>(() => [...flatOptions.value].sort((a, b) => Number(b.order||0) - Number(a.order||0)))
 const showModelList = ref(false)
 const isPromptExpanded = ref(false)
@@ -183,7 +189,7 @@ onMounted(async () => {
           <div class="flex h-[28px] min-w-[150px] max-w-[220px] items-center justify-between gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-sm text-white/90 transition-colors hover:bg-white/20 cursor-pointer box-border">
              <div class="flex min-w-0 items-center gap-1.5">
                <img v-if="selectedModel?.icon" :src="String(selectedModel?.icon || '').replace(/`/g, '')" class="w-4 h-4 rounded" />
-               <span class="truncate">{{ selectedModel?.label || model || t('canvas.nodes.selectModel') }}</span>
+               <span class="truncate">{{ kmMissing ? kmHint : selectedModel?.label || model || t('canvas.nodes.selectModel') }}</span>
              </div>
              <SvgIcon icon="lets-icons:chevron-up" class="w-4 h-4 shrink-0 opacity-50" />
           </div>
@@ -214,7 +220,7 @@ onMounted(async () => {
 
       <div class="flex shrink-0 items-center">
       <template v-if="!isLoading">
-        <button :disabled="readonly" @click="emit('send')" class="flex items-center justify-center w-8 h-8 rounded-full bg-white text-black hover:bg-gray-200 transition-colors">
+        <button :disabled="readonly || kmMissing" @click="emit('send')" class="flex items-center justify-center w-8 h-8 rounded-full bg-white text-black hover:bg-gray-200 transition-colors">
              <SvgIcon icon="line-md:arrow-small-up" class="text-xl" />
         </button>
       </template>
@@ -225,7 +231,7 @@ onMounted(async () => {
       </template>
       </div>
     </div>
-    <ModelsellSupplierSelect :model="model" :disabled="readonly || isLoading" dark />
+    <ModelsellSupplierSelect v-if="!authStore.userInfo.km" :model="model" :disabled="readonly || isLoading" dark />
   </div>
 
   <div v-if="activeId && pos && !embedded" class="llm-panel fixed z-[60] bg-white dark:bg-[#181818] border border-[#e5e7eb] dark:border-[#333] text-gray-700 dark:text-gray-200 rounded-xl shadow-xl p-3 w-[420px]" :style="{ left: pos.x + 'px', top: pos.y + 'px' }">
@@ -270,7 +276,7 @@ onMounted(async () => {
           <button :disabled="readonly" class="flex items-center gap-2 rounded-xl border border-[#e5e7eb] dark:border-[#333] bg-white dark:bg-[#181818] text-gray-900 dark:text-[#f8fafc] px-3 py-1 cursor-pointer whitespace-nowrap w-[180px] justify-between" :class="readonly ? 'opacity-60 cursor-not-allowed' : ''">
             <div class="flex items-center gap-2">
               <img v-if="selectedModel?.icon" :src="String(selectedModel?.icon || '').replace(/`/g, '')" class="w-4 h-4 rounded" />
-              <span class="text-sm">{{ selectedModel?.label || model || '选择模型' }}</span>
+              <span class="text-sm">{{ kmMissing ? kmHint : selectedModel?.label || model || '选择模型' }}</span>
             </div>
             <SvgIcon :icon="(showModelList ? 'lets-icons:chevron-up' : 'lets-icons:chevron-down')" class="w-4 h-4" />
           </button>
@@ -299,7 +305,7 @@ onMounted(async () => {
       </NPopover>
       <div class="flex-1"></div>
       <template v-if="!isLoading">
-        <NButton type="primary" size="small" text-color="#000" class="ml-auto" :disabled="readonly" @click="emit('send')">
+        <NButton type="primary" size="small" text-color="#000" class="ml-auto" :disabled="readonly || kmMissing" @click="emit('send')">
           <SvgIcon icon="line-md:arrow-small-up" class="text-[22px]" />
         </NButton>
       </template>
@@ -309,7 +315,7 @@ onMounted(async () => {
         </NButton>
       </template>
     </div>
-    <ModelsellSupplierSelect :model="model" :disabled="readonly || isLoading" />
+    <ModelsellSupplierSelect v-if="!authStore.userInfo.km" :model="model" :disabled="readonly || isLoading" />
   </div>
 </template>
 

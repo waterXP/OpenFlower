@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import KmLogin from "@/views/login/KmLogin.vue";
 import { NModal, NTabPane, NTabs, TabsInst } from "naive-ui";
 import { computed, ref, nextTick, onMounted, watch } from "vue";
 import Email from "@/views/login/components/Login/Email.vue";
@@ -68,7 +69,8 @@ watch(renderTabs, (tabs) => {
     :mask-closable="true"
     :on-after-leave="handleCloseDialog"
   >
-    <div class="flex bg-white dark:bg-[#1e1e20] rounded-2xl overflow-hidden shadow-2xl min-h-[550px]">
+    <KmLogin v-if="authStore.globalConfig.kmLogin?.enabled" modal :video="props.leftVideoSrc" @close="handleCloseDialog" />
+    <div v-else class="flex bg-white dark:bg-[#1e1e20] rounded-2xl overflow-hidden shadow-2xl min-h-[550px]">
 
       <!-- Left Side: Branding (Hidden on Mobile) -->
       <div v-if="!isMobile" class="w-5/12 bg-cover bg-center relative hidden md:flex flex-col justify-between p-8"

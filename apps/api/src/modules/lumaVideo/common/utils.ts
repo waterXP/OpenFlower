@@ -1,3 +1,5 @@
+import { kmMediaContext } from '../../auth/km-models';
+import { kmSeedanceInput, kmSeedancePayload, unwrapSeedanceResponse } from './km-seedance';
 import { GlobalConfigService } from '@/modules/globalConfig/globalConfig.service';
 import { baseRequest } from '@/common/utils/baseRequest';
 import { HttpException, HttpStatus } from '@nestjs/common';
@@ -1239,6 +1241,8 @@ export default class Utils {
     GlobalConfigService: GlobalConfigService,
     data: SeedanceVideoRequest,
   ): Promise<lumaVideo.lumaRsponse> {
+    const km = kmMediaContext.getStore();
+    if (km) data = kmSeedanceInput({ ...data, model: km.km.upstream });
     if (!isSeedance25Model(data.model) && (data.draft === true || data.draft_task_id != null || (Array.isArray(data.content) && data.content.some(item => item?.type === 'draft_task')))) {
       throw new HttpException('草稿模式仅支持 Seedance 2.5', HttpStatus.BAD_REQUEST);
     }
@@ -1253,15 +1257,16 @@ export default class Utils {
     // Keep public media URLs unchanged; native content carries every reference and its role.
     const modelName = resolveSeedanceUpstreamModel(data.model);
     const request = { ...data, model: modelName };
-    const payload = isSeedance25Model(modelName)
+    const nativePayload = isSeedance25Model(modelName)
       ? buildSeedance25Payload(request)
       : isSeedance20Model(modelName)
         ? buildSeedance20Payload(request)
         : buildSeedanceNativePayload({ ...request, watermark: request.watermark ?? false });
 
+    const payload = km ? kmSeedancePayload(nativePayload) : nativePayload;
     videoProviderLogger.debug(`[Seedance创建视频] 请求URL: ${url}`, 'seedanceCreateVideo');
     videoProviderLogger.debug(`[Seedance创建视频] 请求Body: ${JSON.stringify(payload)}`, 'seedanceCreateVideo');
-    const resp: any = await baseRequest<any>({ url, method: 'POST', data: payload, headers });
+    const resp: any = unwrapSeedanceResponse(await baseRequest<any>({ url, method: 'POST', data: payload, headers }));
     videoProviderLogger.debug(`[Seedance创建视频] 响应: ${JSON.stringify(resp)}`, 'seedanceCreateVideo');
     const taskId = resp?.id || resp?.task_id || resp?.data?.id || resp?.data?.task_id;
     if (!taskId) {
@@ -1285,7 +1290,7 @@ export default class Utils {
     const headers: any = {};
     if (Authorization) headers.Authorization = bearerAuthorization(Authorization);
     videoProviderLogger.debug(`[Seedance查询任务] 请求URL: ${url}`, 'seedanceGetVideoTaskInfo');
-    const resp: any = await baseRequest<any>({ url, method: 'GET', headers });
+    const resp: any = unwrapSeedanceResponse(await baseRequest<any>({ url, method: 'GET', headers }));
     videoProviderLogger.debug(`[Seedance查询任务] 响应: ${JSON.stringify(resp)}`, 'seedanceGetVideoTaskInfo');
 
     const responseData = resp?.data && typeof resp.data === 'object' ? resp.data : resp;
@@ -1305,14 +1310,18 @@ export default class Utils {
         : 'processing';
     videoUrl =
       responseData?.content?.video_url ||
+      responseData?.content?.videoUrl ||
       responseData?.metadata?.url ||
       responseData?.result_url ||
       providerTask?.metadata?.url ||
       providerTask?.content?.video_url ||
+      providerTask?.content?.videoUrl ||
       providerTask?.output?.video_url ||
+      providerTask?.output?.videoUrl ||
       providerTask?.video_url ||
       providerTask?.outputs?.[0] ||
       responseData?.output?.video_url ||
+      responseData?.output?.videoUrl ||
       responseData?.video_url ||
       responseData?.outputs?.[0] ||
       null;

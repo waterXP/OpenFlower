@@ -147,7 +147,7 @@ const defaultModelOptions = computed<ModelOption[]>(() => [
 const remoteModelConfigs = ref<ModelDisplayConfig[]>([])
 const modelOptionsFromConfig = computed<ModelOption[]>(() => {
   const base = props.modelOptions && props.modelOptions.length ? props.modelOptions : defaultModelOptions.value
-  if (!remoteModelConfigs.value.length) return base
+  if (!remoteModelConfigs.value.length) return authStore.userInfo.km ? [] : base
   const byValue = new Map(base.map((item) => [item.value, item]))
   return remoteModelConfigs.value
     .map((cfg) => {
@@ -163,8 +163,10 @@ const modelOptionsFromConfig = computed<ModelOption[]>(() => {
     })
     .filter(Boolean) as ModelOption[]
 })
-const modelOptionsResolved = computed<ModelOption[]>(() => modelOptionsFromConfig.value.length ? modelOptionsFromConfig.value : (props.modelOptions && props.modelOptions.length ? props.modelOptions : defaultModelOptions.value))
+const modelOptionsResolved = computed<ModelOption[]>(() => authStore.userInfo.km || modelOptionsFromConfig.value.length ? modelOptionsFromConfig.value : (props.modelOptions && props.modelOptions.length ? props.modelOptions : defaultModelOptions.value))
 const selectedModel = computed<ModelOption | null>(() => modelOptionsResolved.value.find((option) => option.value === props.mode) || null)
+const kmMissing = computed(() => !!authStore.userInfo.km && !selectedModel.value)
+const kmModelHint = computed(() => authStore.userInfo.km?.unavailable ? '模型目录暂不可查' : modelOptionsResolved.value.length ? '请选择可用模型' : '暂无可用模型')
 const selectedCapabilities = computed<Record<string, any>>(() => selectedModel.value?.capabilities || {})
 const seedreamOptionsResolved = computed(() => createSeedreamImageOptions(props.mode, props.seedreamOptions))
 const isLayerDecomposition = computed(() => isDolaSeedreamModel(props.mode) && seedreamOptionsResolved.value.layerDecomposition)
@@ -512,7 +514,7 @@ onMounted(() => {
   fetchModelDisplayConfig('image')
     .then((res: any) => {
       const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : [])
-      if (list.length) remoteModelConfigs.value = list
+      remoteModelConfigs.value = list
     })
     .catch(() => {})
 })
@@ -923,7 +925,7 @@ defineExpose({
                   <div class="flex min-w-0 items-center gap-1.5">
                     <img v-if="selectedModel?.icon" :src="String(selectedModel?.icon || '').replace(/`/g, '')" class="w-4 h-4 rounded" />
                     <SvgIcon v-else icon="heroicons:photo" class="w-4 h-4 text-[#edcf83]" />
-                    <span class="truncate text-white/90">{{ selectedModel?.label || mode || t('canvas.imagePanel.imageGeneration') }}</span>
+                    <span class="truncate text-white/90">{{ kmMissing ? kmModelHint : selectedModel?.label || mode || t('canvas.imagePanel.imageGeneration') }}</span>
                   </div>
                   <SvgIcon icon="lets-icons:chevron-down" class="w-3 h-3 shrink-0 text-white/50" />
                </div>
@@ -995,7 +997,7 @@ defineExpose({
           </div>
           <button
               class="w-8 h-8 rounded-full bg-[#edcf83] hover:bg-[#edcf83]/80 flex items-center justify-center transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
-              :disabled="readonly"
+              :disabled="readonly || (!isLoading && kmMissing)"
               @click="isLoading ? emit('stop') : emit('send')"
           >
               <SvgIcon v-if="!isLoading" icon="line-md:arrow-small-up" class="text-black text-xl" />
@@ -1003,7 +1005,7 @@ defineExpose({
           </button>
       </div>
     </div>
-    <ModelsellSupplierSelect :model="mode" :disabled="readonly || isLoading" dark />
+    <ModelsellSupplierSelect v-if="!authStore.userInfo.km" :model="mode" :disabled="readonly || isLoading" dark />
   </div>
 
   <!-- Old Mode (kept for compatibility if needed, though we plan to use embedded) -->
@@ -1153,7 +1155,7 @@ defineExpose({
         <template #trigger>
           <button :disabled="readonly" class="flex items-center gap-2 rounded-xl border border-[#e5e7eb] dark:border-[#333] bg-white dark:bg-[#181818] text-gray-900 dark:text-gray-50 px-3 py-1 cursor-pointer whitespace-nowrap" :class="readonly ? 'opacity-60 cursor-not-allowed' : ''">
             <img v-if="selectedModel?.icon" :src="String(selectedModel?.icon || '').replace(/`/g, '')" class="w-4 h-4 rounded" />
-            <span class="text-sm">{{ selectedModel?.label || mode || t('canvas.imagePanel.selectModel') }}</span>
+            <span class="text-sm">{{ kmMissing ? kmModelHint : selectedModel?.label || mode || t('canvas.imagePanel.selectModel') }}</span>
             <SvgIcon :icon="showModelList ? 'lets-icons:chevron-up' : 'lets-icons:chevron-down'" class="w-4 h-4" />
           </button>
         </template>
@@ -1205,7 +1207,7 @@ defineExpose({
         <NSelect v-if="!hideRatio" :disabled="readonly" :render-label="renderAspectLabel" :value="scale" @update:value="(v:string)=>emit('update:scale', v)" :options="bananaScaleOptions" size="small" class="w-auto max-w-[140px] size-select" />
       </template>
       <template v-if="!isLoading">
-        <NButton type="primary" size="small" text-color="#000" class="ml-auto" :disabled="readonly" @click="emit('send')">
+        <NButton type="primary" size="small" text-color="#000" class="ml-auto" :disabled="readonly || kmMissing" @click="emit('send')">
           <SvgIcon icon="line-md:arrow-small-up" class="text-[22px]" />
         </NButton>
       </template>
@@ -1215,7 +1217,7 @@ defineExpose({
         </NButton>
       </template>
     </div>
-    <ModelsellSupplierSelect :model="mode" :disabled="readonly || isLoading" />
+    <ModelsellSupplierSelect v-if="!authStore.userInfo.km" :model="mode" :disabled="readonly || isLoading" />
   </div>
 </template>
 

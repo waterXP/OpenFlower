@@ -1,3 +1,4 @@
+import { kmContext } from '../auth/km-models';
 import { AdminAuthGuard } from '@/common/auth/adminAuth.guard';
 import { Body, Controller, Delete, Get, Param, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
@@ -28,6 +29,9 @@ export class lumaVideoController {
 
   private async runFallbackQueryWithCredential<T>(dbInfo: any, callback: () => Promise<T>): Promise<T> {
     const storedOwnerUserId = Number(dbInfo?.modelsellOwnerUserId || 0);
+    if (storedOwnerUserId && kmContext.getStore()) {
+      return this.modelsellJobRunner.runKmVideo(dbInfo.id, storedOwnerUserId, callback);
+    }
     if (storedOwnerUserId) {
       return this.modelsellJobRunner.run({ [MODELSELL_JOB_OWNER_FIELD]: storedOwnerUserId }, callback);
     }
