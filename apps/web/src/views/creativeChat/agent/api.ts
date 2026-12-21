@@ -27,7 +27,9 @@ export async function agentJson(path: string, token: string, body?: unknown, sig
     throw new Error(String(json.message || '请求未成功').slice(0, 500))
   return json.data ?? json
 }
-/** Existing chat endpoint emits NDJSON; require its billing-complete is_end marker, not a partial answer. */
+const MAX_CHAT_RECORD_BYTES = 2_000_000
+
+/** The chat endpoint emits NDJSON snapshots and marks billing completion with is_end. */
 export async function readChatStream(response: Response, signal: AbortSignal, onText?: (text: string) => void) {
   if (!response.body) throw new Error('对话未返回内容')
   const reader = response.body.getReader(),
@@ -35,11 +37,13 @@ export async function readChatStream(response: Response, signal: AbortSignal, on
   let buffer = '',
     text = '',
     ended = false,
-    size = 0
+    recordBytes = 0
   const consume = (raw: string) => {
     const line = raw.trim().replace(/^data:\s*/, '')
     if (!line || line === '[DONE]' || line.startsWith('event:')) return
     const value = JSON.parse(line)
+    if (Number(value.code) === 503)
+      throw new Error('对话模型暂时不可用（HTTP 503），请切换对话模型或稍后重试。')
     if (value.code >= 400 || value.success === false)
       throw new Error(String(value.message || '对话模型调用失败').slice(0, 500))
     if (typeof value.text === 'string') {
@@ -52,17 +56,23 @@ export async function readChatStream(response: Response, signal: AbortSignal, on
     while (true) {
       if (signal.aborted) throw new DOMException('已停止', 'AbortError')
       const { value, done } = await reader.read()
-      buffer += decoder.decode(value, { stream: !done })
-      size += value?.byteLength || 0
-      if (size > 2_000_000) throw new Error('本次对话内容过长，请缩小任务范围')
-      let index: number
-      while ((index = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, index)
-        buffer = buffer.slice(index + 1)
-        consume(line)
-      }
       if (done) break
+      // Each snapshot repeats earlier content. Count bytes up to each LF across arbitrary network chunks.
+      let start = 0
+      while (start < value.byteLength) {
+        const newline = value.indexOf(0x0a, start)
+        const end = newline < 0 ? value.byteLength : newline
+        recordBytes += end - start
+        if (recordBytes > MAX_CHAT_RECORD_BYTES) throw new Error('模型返回的单条响应过大，请减少单次输出内容')
+        buffer += decoder.decode(value.subarray(start, end), { stream: newline < 0 })
+        if (newline < 0) break
+        consume(buffer)
+        buffer = ''
+        recordBytes = 0
+        start = newline + 1
+      }
     }
+    buffer += decoder.decode()
     if (buffer.trim()) consume(buffer)
     if (!ended || !text.trim()) throw new Error('模型响应中断，未自动重复调用；请重试对话')
     return text

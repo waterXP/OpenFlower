@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isModelsellSupplierSwitching } from '@/composables/useModelsellSuppliers'
+import { accountFeatures } from '@/constants/accountFeatures'
 import { ref, watchEffect, computed, reactive, watch, provide } from 'vue'
 import CreationStudioShell from '@/components/creation/CreationStudioShell.vue'
 import CreationFieldSelect from '@/components/creation/CreationFieldSelect.vue'
@@ -958,7 +959,7 @@ const demoVideos = ref([
         <button type="button" class="video-action" @click="createTask">
           <SvgIcon icon="tabler:sparkles" />
           <span>{{ pageState.activeVideo ? '续长视频' : (usesGenericVideoPanel && genericVideoForm.draft ? '生成 480p 草稿' : '生成视频') }}</span>
-          <small>使用自有KEY</small>
+          <small v-if="accountFeatures.personalKey">使用自有KEY</small>
         </button>
       </div>
     </template>

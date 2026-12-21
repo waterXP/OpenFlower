@@ -255,7 +255,6 @@ async function copyOptimized() {
     <NModal v-model:show="showResult" preset="card" :title="`优化后的${sceneLabel}提示词`" :style="{ width: 'min(720px, 92vw)' }" :bordered="false">
       <div class="space-y-3">
         <NInput v-model:value="optimizedPrompt" type="textarea" :autosize="{ minRows: 8, maxRows: 14 }" />
-        <div class="text-xs text-gray-500">本次优化已成功调用模型并消耗 1 积分。</div>
         <div v-if="optimizedMissingRefs" class="text-xs text-amber-500">优化结果缺少引用标记，请手动确认后复制使用。</div>
         <div class="flex justify-end gap-2">
           <NButton @click="showResult = false">取消</NButton>

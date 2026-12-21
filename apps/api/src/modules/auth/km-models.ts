@@ -57,7 +57,7 @@ function preference(scene: ModelDisplayScene, id: string) {
   return index < 0 ? priorities.length : index;
 }
 
-export function kmCatalog(scene: ModelDisplayScene, entries: Entry[], overrides: ModelDisplayConfigEntity[]) {
+export function kmCatalog(scene: ModelDisplayScene, entries: Entry[], overrides: ModelDisplayConfigEntity[], hasModelPreferences = false) {
   const byId = new Map(overrides.map(item => [item.model, item]));
   const rows: ModelDisplayConfigEntity[] = [];
   for (const entry of entries) {
@@ -81,7 +81,7 @@ export function kmCatalog(scene: ModelDisplayScene, entries: Entry[], overrides:
       } else capabilities.maxRefAudios = capabilities.maxRefVideos = 1;
     }
     rows.push({ ...row, id: row?.id ?? -(rows.length + 1), scene, model, displayName: row?.displayName || entry.name,
-      sort: row?.sort ?? (10000 + preference(scene, entry.id)), enabled: 1, visible: 1, capabilities,
+      sort: row?.sort ?? (10000 + (hasModelPreferences ? rows.length : preference(scene, entry.id))), enabled: 1, visible: 1, capabilities,
       categoryId: row?.categoryId ?? 1 } as ModelDisplayConfigEntity);
   }
   return rows.sort((a,b) => a.sort - b.sort);

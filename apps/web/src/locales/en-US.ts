@@ -105,6 +105,7 @@ export default {
     themeSwitch: 'Theme',
     accountSettings: 'Account',
     openMembership: 'Subscribe',
+    login: 'Log in',
     logout: 'Logout',
     myWallet: 'My Wallet',
     personalCenter: 'Profile',
@@ -1203,7 +1204,6 @@ export default {
       noAssets: 'No marketing assets available',
     },
     marketing: {
-      pill: 'Login for Free Credits',
       toastTitle: 'New User Bonus',
       toastDesc: 'Sign up now to unlock full access to Sora 2 generation tools instantly.',
       later: 'Later',

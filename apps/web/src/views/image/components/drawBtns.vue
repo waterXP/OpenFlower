@@ -4,8 +4,6 @@ import { computed } from "vue"
 defineProps<{
   relaxName: string
   fastName: string
-  relaxPrice: number | string
-  fastPrice: number | string
 }>()
 const $emits = defineEmits(["createImg"])
 const authStore = useAuthStore()
@@ -27,12 +25,7 @@ const globalConfig = computed(() => authStore.globalConfig)
       <div
         class="flex items-center w-[150px!important] m-auto justify-center text-[#fff]"
       >
-        <div class="text-[] font-bold pr-2">{{ relaxName }}</div>
-        <div class="text-[] text-[13px]">
-          {{ relaxPrice }}{{ globalConfig.clientIntegralIcon }}
-          {{ authStore.getGlobalPriceTypeName("mj_integral_type") }}
-          <!-- {{ globalConfig.clientIntegralName }} -->
-        </div>
+        <div class="font-bold">{{ relaxName }}</div>
       </div>
     </n-button>
     <n-button
@@ -48,12 +41,7 @@ const globalConfig = computed(() => authStore.globalConfig)
       <div
         class="flex items-center w-[150px!important] m-auto justify-center text-[#fff]"
       >
-        <div class="text-[] font-bold pr-2">{{ fastName }}</div>
-        <div class="text-[] text-[13px]">
-          {{ fastPrice }}{{ globalConfig.clientIntegralIcon }}
-          {{ authStore.getGlobalPriceTypeName("mj_integral_type") }}
-          <!-- {{ globalConfig.clientIntegralName }} -->
-        </div>
+        <div class="font-bold">{{ fastName }}</div>
       </div>
     </n-button>
   </div>

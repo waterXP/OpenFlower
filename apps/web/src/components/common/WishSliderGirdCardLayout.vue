@@ -1,15 +1,12 @@
 <script setup lang="ts" generic="T">
-import {} from "vue"
 import WishGridLayout from "@/components/common/WishGridLayout.vue"
 import CreationStudioShell from '@/components/creation/CreationStudioShell.vue'
 import { creationGridColumns } from '@/components/creation/creationStudio'
 import { useBasicLayout } from '@/hooks/useBasicLayout'
-import { useToRefsAppStore } from "@/store/wishAppStore"
 import {
   sliderNumProvideKey,
   defaultSliderNum,
 } from "@/views/imgActions/provideKeys"
-import { useAuthStore } from "@/store"
 import HotToast from '@/views/image/components/HotToast.vue'
 
 /**
@@ -17,9 +14,6 @@ import HotToast from '@/views/image/components/HotToast.vue'
  */
 provide(sliderNumProvideKey, defaultSliderNum)
 
-const { globalMenus } = useToRefsAppStore()
-const authStore = useAuthStore()
-const globalConfig = computed(() => authStore.globalConfig)
 const isCollapse = ref(false)
 const { isMobile } = useBasicLayout()
 
@@ -30,16 +24,10 @@ const props = withDefaults(
     hostMsg?: string
     targetMenu: string
 
-    // 积分
-    integral?: number | string
-
-    //积分单位
-    integralName?: string
     panelWidth?: number
   }>(),
   {
     targetMenu: "discover",
-    integral: 0,
     panelWidth: 320,
   }
 )
@@ -50,26 +38,6 @@ const $emits = defineEmits<{
   (e: "createTask"): void
 }>()
 
-const pageInfo = computed(() => {
-  const find = globalMenus.value.find(
-    (item) =>
-      item.menuPath === props.targetMenu ||
-      item.menuPath.includes(props.targetMenu) ||
-      props.targetMenu.includes(item.menuPath) ||
-      item.menuPath == props.targetMenu
-  )
-  return {
-    isShow: find?.isToolbox || false,
-    img: find?.menuImg,
-    name: find?.menuTipText,
-    text:
-      "立即生成 · " +
-      globalConfig.value.clientIntegralIcon +
-      props.integral +
-      props.integralName,
-    // +globalConfig.value.clientIntegralName,
-  }
-})
 </script>
 <template>
   <CreationStudioShell
@@ -89,7 +57,6 @@ const pageInfo = computed(() => {
       <button type="button" class="music-generate-action" @click="$emits('createTask')">
         <SvgIcon icon="tabler:sparkles" />
         <span>生成音乐</span>
-        <small>{{ pageInfo.text.replace('立即生成 · ', '') }}</small>
       </button>
     </template>
     <template #content>
@@ -120,5 +87,4 @@ const pageInfo = computed(() => {
 .music-generate-action { display: flex; width: 100%; min-height: 46px; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; border: 0; border-radius: 6px; color: #080808; background: #edcf83; font-size: 12px; font-weight: 750; cursor: pointer; transition: filter 160ms ease, transform 160ms ease; }
 .music-generate-action:hover { filter: brightness(1.06); }
 .music-generate-action:active { transform: scale(.985); }
-.music-generate-action small { font-size: 9px; font-weight: 600; opacity: .62; }
 </style>

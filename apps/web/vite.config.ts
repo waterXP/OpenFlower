@@ -60,9 +60,12 @@ export default defineConfig((env) => {
 		plugins: setupPlugins(viteEnv),
 		server: {
 			host: '127.0.0.1',
-			port: 1002,
+			port: 12002,
 			open: false,
 			proxy: {
+				'/service_file/': {
+					target: 'http://127.0.0.1:9522',
+				},
 				'/api': {
 					target: `http://127.0.0.1:9522`,
 					ws: true,

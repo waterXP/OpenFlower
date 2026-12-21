@@ -22,7 +22,7 @@ export default ({ mode, command }) => {
     server: {
       host: "127.0.0.1",
       open: true,
-      port: 9000,
+      port: 12003,
       proxy: {
         "/proxy": {
           target: env.VITE_APP_API_BASEURL,
@@ -43,6 +43,9 @@ export default ({ mode, command }) => {
       },
     },
     define: {
+      ...(command === "serve" && env.VITE_OPEN_PROXY === "true"
+        ? { "import.meta.env.VITE_APP_API_BASEURL": JSON.stringify("/proxy") }
+        : {}),
       __SYSTEM_INFO__: JSON.stringify({
         pkg: {
           version: pkg.version,

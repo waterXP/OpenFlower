@@ -20,7 +20,7 @@ export function runtimeSwaggerEnabled(env: RuntimeEnvironment = process.env): bo
 export function parseCorsOrigins(env: RuntimeEnvironment = process.env): string[] {
   const configured = (env.OPENFLOWER_CORS_ORIGINS ?? env.OPENMOSAIC_CORS_ORIGINS)?.split(',').map((origin) => origin.trim()).filter(Boolean);
   if (configured?.length) return configured;
-  return env.NODE_ENV === 'production' ? [] : ['http://localhost:1002', 'http://localhost:5173'];
+  return env.NODE_ENV === 'production' ? [] : ['http://localhost:12002', 'http://localhost:5173'];
 }
 
 export function resolveAdminBootstrap(env: RuntimeEnvironment = process.env): AdminBootstrap | null {

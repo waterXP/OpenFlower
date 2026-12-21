@@ -3,9 +3,38 @@ vi.mock('../src/api/modelDisplayConfig', () => ({ fetchModelDisplayConfig: vi.fn
 vi.mock('../src/utils/request', () => ({ post: vi.fn() }))
 import { parseAgentPlan, buildAgentContext } from '../src/views/creativeChat/agent/protocol'
 import { readChatStream } from '../src/views/creativeChat/agent/api'
+import { choosePlanner, loadAgentCatalog } from '../src/views/creativeChat/agent/catalog'
+import { fetchAudioModels, fetchModelDisplayConfig } from '../src/api/modelDisplayConfig'
 import { prepareTool, readEvents } from '../src/views/creativeChat/agent/tools'
 import { buildCreativeRequest } from '../src/views/creativeChat/generation'
 import type { AgentCall, AgentModel, AgentRun } from '../src/views/creativeChat/agent/types'
+describe('Creative chat model selection', () => {
+  const choices = [{ value: 'deepseek-flash-official' }, { value: 'gpt-5-mini' }]
+  it('follows KM catalog order and keeps an available manual choice', () => {
+    expect(choosePlanner(choices, '', true)).toBe('deepseek-flash-official')
+    expect(choosePlanner(choices, 'gpt-5-mini', true)).toBe('gpt-5-mini')
+    expect(choosePlanner([{ value: 'admin-first' }, ...choices], 'removed', true)).toBe('admin-first')
+    expect(choosePlanner([], 'removed', true)).toBe('')
+  })
+  it('retains the original preference outside KM', () => {
+    expect(choosePlanner(choices, '', false)).toBe('gpt-5-mini')
+  })
+  it('keeps personal KM catalogs in saved order without adding unrelated workbench models', async () => {
+    vi.mocked(fetchModelDisplayConfig).mockImplementation(async scene => ({
+      data: scene === 'image' ? ['seedream', 'gpt-image-2'].map(model => ({ model, scene, enabled: 1, visible: 1 })) : [],
+    }) as any)
+    vi.mocked(fetchAudioModels).mockResolvedValue({ data: [] } as any)
+    const config = { tripo3dStatus: '1' }
+    const personal = await loadAgentCatalog(config, true)
+    expect(fetchAudioModels).not.toHaveBeenCalled()
+    expect(personal.models.map(m => m.model)).toEqual(['seedream', 'gpt-image-2'])
+    const context = JSON.parse(buildAgentContext({ runs: [] } as any, run(), personal.models, []))
+    expect(context.catalog.map((m: any) => m.preferred)).toEqual([true, undefined])
+    const normal = await loadAgentCatalog(config)
+    expect(normal.models.some(m => m.tool === 'create_music')).toBe(true)
+    expect(normal.models.some(m => m.tool === 'create_3d')).toBe(true)
+  })
+})
 const models: AgentModel[] = [
   { key: 'create_text:writer', tool: 'create_text', model: 'writer', name: 'Writer', capabilities: {} },
   {
@@ -114,6 +143,33 @@ describe('Agent validated plan boundary', () => {
   })
 })
 describe('Stream completion and UTF-8 handling', () => {
+  it('accepts cumulative snapshots over 2 MB in total, even in one network chunk', async () => {
+    const answer = '温馨小屋'
+    const detail = '字'.repeat(664)
+    const lines = Array.from({ length: 900 }, (_, i) =>
+      JSON.stringify({
+        text: answer.slice(0, Math.floor(i / 225)),
+        reasoningContent: detail,
+        reasoning_content: detail,
+      }),
+    )
+    lines.push(JSON.stringify({ text: answer, is_end: true }))
+    const bytes = new TextEncoder().encode(lines.join('\n'))
+    expect(bytes.byteLength).toBeGreaterThan(2_000_000)
+    for (const chunks of [[bytes], [bytes.slice(0, 1_800_000), bytes.slice(1_800_000)]]) {
+      const onText = vi.fn()
+      await expect(readChatStream(stream(chunks), new AbortController().signal, onText)).resolves.toBe(answer)
+      expect(onText).toHaveBeenLastCalledWith(answer)
+    }
+  })
+  it('limits individual records by UTF-8 bytes, including an unterminated record spanning chunks', async () => {
+    const bytes = new TextEncoder().encode(JSON.stringify({ text: '字'.repeat(670_000), is_end: true }) + '\n')
+    for (const chunks of [[bytes], [bytes.slice(0, 1_500_000), bytes.slice(1_500_000, -1)]]) {
+      const onText = vi.fn()
+      await expect(readChatStream(stream(chunks), new AbortController().signal, onText)).rejects.toThrow('单条响应过大')
+      expect(onText).not.toHaveBeenCalled()
+    }
+  })
   it('handles byte-split UTF-8 and only accepts a billing-complete final marker', async () => {
     const bytes = new TextEncoder().encode(
       JSON.stringify({ text: '你好世界' }) + '\n' + JSON.stringify({ text: '你好世界', is_end: true }),
@@ -128,6 +184,10 @@ describe('Stream completion and UTF-8 handling', () => {
   it('surfaces an error after partial output and never accepts partial success', async () => {
     const bytes = new TextEncoder().encode('{"text":"partial"}\n{"code":500,"message":"provider failed"}\n')
     await expect(readChatStream(stream([bytes]), new AbortController().signal)).rejects.toThrow('provider failed')
+  })
+  it('distinguishes a 503 from a model permission error', async () => {
+    const bytes = new TextEncoder().encode('{"code":503,"message":"AI-PaaS 对话调用失败，请检查模型权限或稍后重试"}')
+    await expect(readChatStream(stream([bytes]), new AbortController().signal)).rejects.toThrow(/暂时不可用.*503/)
   })
   it('parses SSE event boundaries and multilingual results split across bytes', async () => {
     const bytes = new TextEncoder().encode('data: {"state":"completed","text":"你好"}\n\n')

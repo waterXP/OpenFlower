@@ -1,10 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, reactive } from 'vue'
-import { flushPromises } from '@vue/test-utils'
+import { flushPromises, shallowMount } from '@vue/test-utils'
 import { webcrypto } from 'node:crypto'
 import { useCreativeAgent } from '../src/views/creativeChat/agent/useCreativeAgent'
 import { callChat } from '../src/views/creativeChat/agent/api'
 import { submitTool, watchTool, prepareTool } from '../src/views/creativeChat/agent/tools'
+import { fetchModelDisplayConfig, fetchAudioModels } from '@/api/modelDisplayConfig'
+import AgentWorkspace from '../src/views/creativeChat/agent/AgentWorkspace.vue'
+vi.mock('@/api/directUpload', () => ({ uploadFileDirect: vi.fn() }))
+vi.mock('@/store', () => ({
+  useAuthStore: () => ({
+    token: `header.${btoa(JSON.stringify({ id: 42, exp: 4102444800 }))}.signature`,
+    userInfo: { km: {} },
+    globalConfig: {},
+    getglobalConfig: vi.fn(),
+    getUserInfo: vi.fn(),
+  }),
+}))
 const storage = vi.hoisted(() => ({ values: new Map<string, any>(), getItem: vi.fn(), setItem: vi.fn() }))
 vi.mock('localforage', () => ({ default: { createInstance: () => storage } }))
 vi.mock('../src/views/creativeChat/agent/api', () => ({ callChat: vi.fn() }))
@@ -20,6 +32,7 @@ vi.mock('../src/utils/request', () => ({ post: vi.fn() }))
 const models: any[] = [
   { key: 'create_text:writer', tool: 'create_text', model: 'writer', name: 'writer', capabilities: {} },
   { key: 'create_image:image', tool: 'create_image', model: 'image', name: 'image', capabilities: {} },
+  { key: 'create_text:backup', tool: 'create_text', model: 'backup', name: 'backup', capabilities: {} },
 ]
 const call = (id = 'image') => ({
   id,
@@ -82,6 +95,52 @@ async function setup() {
   return { agent, identity, scope }
 }
 describe('Bounded durable creative Agent', () => {
+  it('shows the KM default on the resume button before retrying a saved GPT failure', async () => {
+    const rows = ['deepseek-flash-official', 'gpt-5-mini'].map((model, id) => ({
+      id, model, displayName: model, scene: 'chat' as const, sort: id, enabled: 1, visible: 1,
+    }))
+    vi.mocked(fetchModelDisplayConfig).mockImplementation(async scene => ({ data: scene === 'chat' ? rows : [] }))
+    vi.mocked(fetchAudioModels).mockResolvedValue({ data: [] })
+    const paused = {
+      id: 'run', model: 'gpt-5-mini', prompt: '温馨小屋', state: 'paused', rounds: 1, error: 'HTTP 503',
+      messages: [], steps: [], references: [],
+    }
+    storage.values.set('user:42', {
+      version: 1, activeId: 'chat', sessions: [{ id: 'chat', title: '温馨小屋', runs: [paused] }],
+    })
+    vi.mocked(callChat).mockReset().mockResolvedValue(plan([]))
+    const wrapper = shallowMount(AgentWorkspace, { global: { stubs: { RouterLink: true } } })
+    try {
+      await flushPromises()
+      const button = wrapper.get('.ca-run-actions .ca-primary')
+      expect(button.text()).toBe('改用 deepseek-flash-official 继续')
+      expect(callChat).not.toHaveBeenCalled()
+      await button.trigger('click')
+      await until(() => wrapper.text().includes('本轮完成'))
+      expect(vi.mocked(callChat).mock.calls.map(args => args[0])).toEqual(['deepseek-flash-official'])
+      expect(wrapper.text()).not.toContain('HTTP 503')
+      expect(submitTool).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+  it('switches the planner only on explicit resume after a failed call, including after reload', async () => {
+    vi.mocked(callChat).mockReset().mockRejectedValueOnce(new Error('HTTP 503')).mockResolvedValue(plan([]))
+    const first = await setup()
+    await first.agent.send('温馨小屋', 'writer', [], false)
+    await until(() => !first.agent.busy.value)
+    first.scope.stop()
+    const { agent } = await setup()
+    const run = agent.activeSession.value!.runs[0]
+    expect(run.state).toBe('paused')
+    expect(callChat).toHaveBeenCalledOnce()
+    await agent.resume(run, 'backup')
+    expect(vi.mocked(callChat).mock.calls.map(args => args[0])).toEqual(['writer', 'backup'])
+    expect(run.state).toBe('completed')
+    expect(run.error).toBeFalsy()
+    expect(storage.values.get('user:42').sessions[0].runs[0].model).toBe('backup')
+    expect(submitTool).not.toHaveBeenCalled()
+  })
   it('completes a plan, saves submission before charging, feeds observations back and blocks double-click', async () => {
     const { agent } = await setup()
     vi.mocked(submitTool).mockImplementation(async () => {
@@ -117,7 +176,8 @@ describe('Bounded durable creative Agent', () => {
     const run = second.agent.activeSession.value!.runs[0]
     expect(run.state).toBe('paused')
     expect(run.steps[0].task?.id).toBe('42')
-    await second.agent.resume(run)
+    await second.agent.resume(run, 'backup')
+    expect(run.model).toBe('writer')
     expect(submitTool).toHaveBeenCalledOnce()
     expect(watchTool).toHaveBeenCalledTimes(2)
     expect(run.state).toBe('completed')

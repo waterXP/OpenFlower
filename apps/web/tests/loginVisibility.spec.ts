@@ -1,176 +1,139 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount, type VueWrapper } from '@vue/test-utils'
-import { nextTick, reactive, ref } from 'vue'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { nextTick, reactive } from 'vue'
+import { kmRequest } from '@/api'
 import ModernLogin from '../src/layout/components/Login/ModernLogin.vue'
 import loginBackdrop from '@openflower/ui/home/assets/flower-bloom.jpg'
 import LoginPage from '../src/views/login/index.vue'
 
-let authStore: any
-const isMobile = ref(false)
-
+const authStore = reactive({
+  globalConfig: {} as Record<string, unknown>,
+  globalConfigLoading: false,
+  loginDialog: true,
+  isLogin: false,
+  setLoginDialog: vi.fn(),
+})
+const push = vi.fn()
 vi.mock('@/store', () => ({ useAuthStore: () => authStore }))
-vi.mock('@/hooks/useBasicLayout', () => ({ useBasicLayout: () => ({ isMobile }) }))
-vi.mock('@/hooks/useIsDark', () => ({ useIsDark: () => ref(false) }))
-vi.mock('vue-router', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useRoute: () => ({ path: '/login', fullPath: '/login', query: {} }),
-}))
-vi.mock('@/views/login/components/Login/Email.vue', () => ({
-  default: {
-    props: ['allowLogin', 'allowRegister'],
-    template: '<div data-testid="email-form" :data-login="allowLogin" :data-register="allowRegister" />',
-  },
-}))
-vi.mock('@/views/login/components/Login/Phone.vue', () => ({
-  default: {
-    props: ['allowLogin', 'allowRegister'],
-    template: '<div data-testid="phone-form" :data-login="allowLogin" :data-register="allowRegister" />',
-  },
-}))
-vi.mock('@/views/login/components/Login/InputCode.vue', () => ({
-  default: { template: '<button @click="$emit(\'changeLoginType\', \'phoneVerify\')">返回登录</button>' },
-}))
+vi.mock('@/utils/storage', () => ({ ss: { get: vi.fn() } }))
+vi.mock('@/api', () => ({ kmRequest: vi.fn() }))
+vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 
-const wrappers: VueWrapper[] = []
-const render = (component: typeof ModernLogin | typeof LoginPage) => {
-  const wrapper = mount(component, {
+const render = (component: typeof ModernLogin | typeof LoginPage) =>
+  mount(component, {
     global: { stubs: { Modal: { template: '<div><slot /></div>' } } },
   })
-  wrappers.push(wrapper)
-  return wrapper
-}
 
 beforeEach(() => {
-  vi.spyOn(navigator, 'language', 'get').mockReturnValue('zh-CN')
-  isMobile.value = false
-  authStore = reactive({
-    globalConfig: {},
-    globalConfigLoading: false,
-    loginDialog: true,
-    isLogin: false,
-    setLoginDialog: vi.fn(),
-  })
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  authStore.globalConfig = {}
+  authStore.globalConfigLoading = false
+  authStore.isLogin = false
 })
-
+enableAutoUnmount(afterEach)
 afterEach(() => {
-  wrappers.splice(0).forEach(wrapper => wrapper.unmount())
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  vi.clearAllMocks()
 })
 
 describe.each([
   ['login dialog', ModernLogin],
   ['login page', LoginPage],
-] as const)('%s configuration', (_name, component) => {
-  it('hides phone registration and login when both switches are off, selecting email', () => {
-    authStore.globalConfig = { phoneLoginStatus: '0', phoneRegisterStatus: '0', emailLoginStatus: '1' }
-    const wrapper = render(component)
+] as const)('%s', (_name, component) => {
+  it.each([{}, { kmLogin: { enabled: false }, emailLoginStatus: '1', phoneLoginStatus: '0' }])(
+    'uses KM even if the API returns missing or legacy flags %o',
+    (config) => {
+      authStore.globalConfig = config
+      const wrapper = render(component)
+      expect(wrapper.get('h2').text()).toBe('登录新媒体平台')
+      expect(wrapper.get('input[type="tel"]').exists()).toBe(true)
+      expect(wrapper.get('input[type="password"]').exists()).toBe(true)
+      expect(wrapper.text()).not.toMatch(/ModelSell|Google|邮箱登录|钉钉扫码登录/)
+      expect(wrapper.find('[data-login-provider]').exists()).toBe(false)
+    },
+  )
 
-    expect(wrapper.text()).not.toContain('手机号')
-    expect(wrapper.find('[data-testid="phone-form"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="email-form"]').exists()).toBe(true)
-  })
-
-  it.each([
-    ['1', '0', '手机号登录', 'true', 'false'],
-    ['0', '1', '手机号注册', 'false', 'true'],
-    [1, 1, '手机号登录', 'true', 'true'],
-  ])('honors phone login=%s and register=%s', (login, register, label, allowLogin, allowRegister) => {
-    authStore.globalConfig = { phoneLoginStatus: login, phoneRegisterStatus: register }
-    const wrapper = render(component)
-
-    expect(wrapper.text()).toContain(label)
-    expect(wrapper.get('[data-testid="phone-form"]').attributes()).toMatchObject({
-      'data-login': allowLogin,
-      'data-register': allowRegister,
-    })
-    expect(wrapper.find('[data-testid="email-form"]').exists()).toBe(false)
-  })
-
-  it('supports email registration without exposing email login', () => {
-    authStore.globalConfig = { emailLoginStatus: '0', emailRegisterStatus: '1' }
-    const wrapper = render(component)
-
-    expect(wrapper.text()).toContain('邮箱注册')
-    expect(wrapper.text()).not.toContain('邮箱登录')
-    expect(wrapper.get('[data-testid="email-form"]').attributes()).toMatchObject({
-      'data-login': 'false',
-      'data-register': 'true',
-    })
-  })
-
-  it('removes a disabled active phone form and falls back to email when configuration changes', async () => {
-    authStore.globalConfig = { phoneLoginStatus: '1' }
-    const wrapper = render(component)
-    expect(wrapper.find('[data-testid="phone-form"]').exists()).toBe(true)
-
-    authStore.globalConfig = { phoneLoginStatus: '0', phoneRegisterStatus: '0', emailLoginStatus: '1' }
-    await nextTick()
-
-    expect(wrapper.text()).not.toContain('手机号')
-    expect(wrapper.find('[data-testid="phone-form"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="email-form"]').exists()).toBe(true)
-  })
-
-  it('does not show unconfigured methods while loading and selects the available method once loaded', async () => {
+  it('adds configured DingTalk and account links without replacing the form while loading', async () => {
     authStore.globalConfigLoading = true
     const wrapper = render(component)
-    expect(wrapper.find('[data-testid="phone-form"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="email-form"]').exists()).toBe(false)
-
-    authStore.globalConfig = { emailLoginStatus: '1' }
+    const phone = wrapper.get('input[type="tel"]')
+    await phone.setValue('13800000000')
+    expect(wrapper.text()).not.toContain('钉钉扫码登录')
+    authStore.globalConfig = { kmLogin: { enabled: true, dingtalk: true, reset: '/reset', register: '/register' } }
     authStore.globalConfigLoading = false
     await nextTick()
-    expect(wrapper.find('[data-testid="email-form"]').exists()).toBe(true)
-
-    authStore.globalConfig = {}
-    await nextTick()
-    expect(wrapper.find('[data-testid="email-form"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="phone-form"]').exists()).toBe(false)
+    expect(wrapper.get('input[type="tel"]').element).toBe(phone.element)
+    expect(wrapper.text()).toContain('钉钉扫码登录')
+    expect(wrapper.get('a[href="/reset"]').text()).toBe('忘记密码')
+    expect(wrapper.get('a[href="/register"]').text()).toBe('注册账号')
   })
 
-  it('ignores a stale WeChat flag and continues offering ModelSell', () => {
-    authStore.globalConfig = { wechatRegisterStatus: '1', wechatSilentLoginStatus: '1' }
+  it('opens the DingTalk authorization URL and can cancel scanning', async () => {
+    authStore.globalConfig = { kmLogin: { enabled: true, dingtalk: true } }
+    const popup = { location: { replace: vi.fn() }, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window)
+    const url = 'https://login.dingtalk.com/oauth2/auth?state=fixture'
+    vi.mocked(kmRequest).mockResolvedValueOnce({ data: { url, state: 'fixture', proof: 'local' } } as any)
     const wrapper = render(component)
-    expect(wrapper.text()).not.toMatch(/微信|wechat/i)
-    expect(wrapper.get('a[data-login-provider="modelsell"]').exists()).toBe(true)
+    const scan = wrapper.findAll('button').find(button => button.text() === '钉钉扫码登录')!
+    await scan.trigger('click')
+    await flushPromises()
+    expect(kmRequest).toHaveBeenCalledWith('start', {})
+    expect(popup.location.replace).toHaveBeenCalledWith(url)
+    expect(wrapper.get('[role="status"]').text()).toContain('扫码')
+    await wrapper.findAll('button').find(button => button.text() === '取消扫码')!.trigger('click')
+    expect(popup.close).toHaveBeenCalledOnce()
+    expect(wrapper.text()).toContain('钉钉扫码登录')
   })
 
-  it('offers ModelSell sign-in even when local login and registration methods are disabled', () => {
+  it('uses the selected organization and exchanges the ticket without resending the password', async () => {
+    const organizations = [{ corpId: 'one', corpName: '甲' }, { corpId: 'two', corpName: '乙' }]
+    vi.mocked(kmRequest)
+      .mockResolvedValueOnce({ data: { ticket: 'ticket', preferred: 'two', organizations } } as any)
+      .mockRejectedValueOnce(new Error('组织选择已过期'))
     const wrapper = render(component)
-    const link = wrapper.get('a[data-login-provider="modelsell"]')
-    expect(link.text()).toBe('ModelSell')
-    expect(link.attributes('aria-label')).toBe('使用 ModelSell 账号登录')
-    expect(link.attributes('href')).toBe('/api/auth/modelsell/start?redirect=%2Fprojects')
-    expect(wrapper.text()).not.toContain('暂未开放注册或登录')
+    await wrapper.get('input[type="tel"]').setValue('13800000000')
+    await wrapper.get('input[type="password"]').setValue('fixture-password')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('select').element.value).toBe('two')
+    await wrapper.get('select').setValue('one')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(kmRequest).toHaveBeenLastCalledWith('login', { ticket: 'ticket', corpId: 'one' })
+    expect(wrapper.get('[role="alert"]').text()).toBe('组织选择已过期')
+    expect(wrapper.get<HTMLInputElement>('input[type="password"]').element.value).toBe('')
   })
 
-  it('offers ModelSell sign-in even when local login and registration methods are disabled', () => {
+  it('submits to KM and displays the returned error', async () => {
+    vi.mocked(kmRequest).mockRejectedValueOnce(new Error('账号或密码有误'))
     const wrapper = render(component)
-    const link = wrapper.get('a[data-login-provider="modelsell"]')
-    expect(link.text()).toBe('ModelSell')
-    expect(link.attributes('aria-label')).toBe('使用 ModelSell 账号登录')
-    expect(link.attributes('href')).toBe('/api/auth/modelsell/start?redirect=%2Fprojects')
-    expect(wrapper.text()).not.toContain('暂未开放注册或登录')
+    await wrapper.get('input[type="tel"]').setValue('13800000000')
+    await wrapper.get('input[type="password"]').setValue('fixture-password')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(kmRequest).toHaveBeenCalledWith('login', { mobile: '13800000000', password: 'fixture-password' })
+    expect(wrapper.get('[role="alert"]').text()).toBe('账号或密码有误')
   })
 })
 
 it('uses a bundled login backdrop and only shows a video when explicitly provided', async () => {
   const wrapper = render(ModernLogin)
-  expect(wrapper.get('.bg-cover').attributes('style')).toContain(loginBackdrop)
+  expect(wrapper.get('.brand').attributes('style')).toContain(loginBackdrop)
   expect(wrapper.find('video').exists()).toBe(false)
   await wrapper.setProps({ leftVideoSrc: '/intro.mp4', leftVideoPoster: '/poster.jpg' })
   expect(wrapper.get('video').attributes()).toMatchObject({ src: '/intro.mp4', poster: '/poster.jpg' })
 })
 
-it.each([false, true])('keeps disabled phone entry hidden for English users on mobile=%s', async (mobile) => {
-  isMobile.value = mobile
-  vi.spyOn(navigator, 'language', 'get').mockReturnValue('en-US')
-  authStore.globalConfig = { emailLoginStatus: '1', phoneLoginStatus: '0', phoneRegisterStatus: '0' }
+it('closes the KM dialog with the close button', async () => {
   const wrapper = render(ModernLogin)
-  await nextTick()
+  await wrapper.get('[aria-label="关闭登录"]').trigger('click')
+  expect(authStore.setLoginDialog).toHaveBeenCalledWith(false)
+})
 
-  expect(wrapper.text()).toContain('Email Login')
-  expect(wrapper.get('a[data-login-provider="modelsell"]').attributes('aria-label')).toBe('Continue with ModelSell')
-  expect(wrapper.text()).not.toContain('Phone Login')
-  expect(wrapper.find('[data-testid="phone-form"]').exists()).toBe(false)
+it('redirects signed-in users away from the login page', () => {
+  authStore.isLogin = true
+  render(LoginPage)
+  expect(push).toHaveBeenCalledWith('/')
 })

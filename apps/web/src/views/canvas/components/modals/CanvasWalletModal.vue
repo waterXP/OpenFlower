@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Wallet from '@/views/userCenter/components/wallet.vue'
+import { accountFeatures } from '@/constants/accountFeatures'
 
 const props = defineProps<{
   show: boolean
@@ -12,6 +13,7 @@ const emit = defineEmits<{
 
 <template>
   <n-modal
+    v-if="accountFeatures.rights"
     :show="props.show"
     preset="card"
     title="我的权益"

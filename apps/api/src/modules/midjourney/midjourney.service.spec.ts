@@ -1,13 +1,15 @@
 import { promises as dns } from 'dns';
 import axios from 'axios';
 import { MidjourneyService } from './midjourney.service';
+import { kmConnection, kmMediaContext } from '../auth/km-models';
+import { UploadService } from '../upload/upload.service';
 
 jest.mock('axios');
 
 beforeEach(() => jest.spyOn(dns, 'lookup').mockResolvedValue([{ address: '93.184.215.14', family: 4 }] as never));
 afterEach(() => jest.restoreAllMocks());
 
-function makeService(uploadService: any = {}) {
+function makeService(uploadService: any = { requireImageStorage: jest.fn().mockResolvedValue('local') }) {
   const midjourneyEntity = {
     findOne: jest.fn(),
     findAndCount: jest.fn(),
@@ -109,6 +111,19 @@ describe('MidjourneyService configured image storage', () => {
 });
 
 describe('MidjourneyService addDrawQueue', () => {
+  test.each([
+    [{}, '图片存储'],
+    [{ storageStatus: '0', storageType: 'local', localStatus: '1' }, '图片存储'],
+    [{ storageType: 'local', storageStatus: '1' }, '本地存储'],
+  ] as const)('rejects unusable storage %j before creating a billable image job', async (config, reason) => {
+    const upload = new UploadService({
+      getConfigs: async (keys: string[]) => keys.length === 1 ? config[keys[0]] : config,
+    } as any);
+    const { service, midjourneyEntity } = makeService(upload);
+    await expect(service.addDrawQueue({ prompt: 'a cottage', mode: 'dola-seedream-5-0-pro-260628' })).rejects.toThrow(reason);
+    expect(midjourneyEntity.save).not.toHaveBeenCalled();
+  });
+
   test('uses the default channel for a new non-Midjourney image request without a type', async () => {
     const { service, midjourneyEntity } = makeService();
 
@@ -209,6 +224,25 @@ describe('MidjourneyService sendDrawCommand reference images', () => {
     await service.sendDrawCommand(saved, { type: 'fast' });
     const body = (axios.post as jest.Mock).mock.calls[0][1];
     expect(body).toMatchObject({ model: modelName, [sizeField]: expectedSize, image: ['https://example.com/ref.png'], output_format: 'png' });
+  });
+
+  test('submits a queued Seedream Pro image with the selected KM gateway model and parameters', async () => {
+    const { service } = makeService();
+    const model = 'dola-seedream-5-0-pro-260628';
+    const upstream = 'doubao-seedream-5-0-pro-260628';
+    const gateway = {
+      read: async () => ({ models: [{ type: 'image', id: upstream, systemCode: 'model-info' }] }),
+      modelKey: async () => 'fixture',
+    };
+    const connection = await kmConnection({ gateway: gateway as any, owner: 3, jti: 'test' }, 3, 'image', model);
+    const saved = await service.addDrawQueue({
+      userId: 3, model, mode: model, version: model, catalogModel: model, prompt: 'a cottage', image: [], outputFormat: 'png',
+    });
+    (axios.post as jest.Mock).mockResolvedValueOnce({ data: { data: [{ url: 'https://example.com/result.png' }] } });
+    await kmMediaContext.run({ ...connection, binding: 'test' }, () => service.sendDrawCommand(saved, { type: 'fast' }));
+    expect(axios.post).toHaveBeenCalledWith('https://model-info.forwe.store/v1/images/generations', {
+      model: upstream, prompt: 'a cottage', size: '2K', output_format: 'png', response_format: 'url', watermark: false,
+    }, expect.any(Object));
   });
 
   test('persists advanced Seedream controls and preserves auto layer size', async () => {

@@ -60,8 +60,6 @@ const createImg = async (type: Tp.speedType) => {
 		<drawBtns
 			relax-name="常规合成"
 			fast-name="快速合成"
-			:relax-price="mjDrawConfig.relaxMixedGraphMjPrice"
-			:fast-price="mjDrawConfig.fastMixedGraphMjPrice"
 			@create-img="createImg" />
 
 		<ul class="text-[12px] text-[#7B7D80] flex flex-col gap-1">

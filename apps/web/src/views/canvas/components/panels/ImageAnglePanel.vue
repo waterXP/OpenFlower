@@ -3,7 +3,6 @@ import { ref, watch, computed, nextTick, onBeforeUnmount } from 'vue'
 import { NModal, NButton, NSlider } from 'naive-ui'
 import * as THREE from 'three'
 import { t } from '@/locales'
-import { useAuthStore } from '@/store'
 
 type AngleValue = {
   horizontal_angle: number
@@ -18,13 +17,6 @@ const containerRef = ref<HTMLDivElement | null>(null)
 const isDragging = ref(false)
 const lastPos = ref<{ x: number; y: number } | null>(null)
 const current = ref<AngleValue>({ horizontal_angle: 20, vertical_angle: 20, zoom: 5 })
-const authStore = useAuthStore()
-function toNum(v: any, d = 0) { const n = Number(v); return Number.isFinite(n) ? n : d }
-const multiAngleCost = computed(() => {
-  const v = (authStore.globalConfig as any)?.imgMultiAnglePrice
-  return toNum(v, 1)
-})
-
 let renderer: THREE.WebGLRenderer | null = null
 let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
@@ -416,17 +408,10 @@ onBeforeUnmount(() => {
               </div>
             </div>
             <div class="mt-auto flex items-center justify-end pt-2">
-              <div class="flex items-center gap-1 px-2 py-1 rounded-full bg-white/10 border border-white/10 text-white/80 text-[11px]">
-                <SvgIcon icon="tabler:bolt" class="w-3.5 h-3.5" />
-                <span>{{ multiAngleCost }}</span>
-                <span class="opacity-70">{{ t('canvas.imagePanel.power') }}</span>
-              </div>
-              <div class="flex items-center gap-2 ml-2">
-                <NButton size="small" type="primary" class="!px-5 !py-3 !rounded-full text-[13px]" :loading="props.loading" @click="confirmGenerate">
-                  <SvgIcon icon="tabler:check" class="w-4 h-4 mr-1" />
-                  <span class="font-semibold">{{ t('canvas.nodes.confirmGenerate') }}</span>
-                </NButton>
-              </div>
+              <NButton size="small" type="primary" class="!px-5 !py-3 !rounded-full text-[13px]" :loading="props.loading" @click="confirmGenerate">
+                <SvgIcon icon="tabler:check" class="w-4 h-4 mr-1" />
+                <span class="font-semibold">{{ t('canvas.nodes.confirmGenerate') }}</span>
+              </NButton>
             </div>
           </div>
         </div>

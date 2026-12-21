@@ -6,7 +6,7 @@ import { ss } from '@/utils/storage'
 import { kmRequest } from '@/api'
 import backdrop from '@openflower/ui/home/assets/flower-bloom.jpg'
 
-defineProps<{ modal?: boolean; video?: string }>()
+defineProps<{ modal?: boolean; video?: string; poster?: string }>()
 const emit = defineEmits<{ close: [] }>()
 const auth = useAuthStore()
 const router = useRouter()
@@ -123,22 +123,40 @@ function receive(event: MessageEvent) {
   if (event.data.code) void login({ state: event.data.state, proof, code: event.data.code })
   else error.value = '授权已取消，请重试'
 }
+function hasSameOriginOpener() {
+  try {
+    return window.opener.location.origin === location.origin
+  } catch {
+    // Browsers disallow reading the opener's location across origins.
+    return false
+  }
+}
 onMounted(() => {
   window.addEventListener('message', receive)
+  const callback = location.pathname === '/auth/dingtalk/callback'
+  if (!callback && location.pathname !== '/login') return
   const loopback = location.hash.startsWith('#kmState=')
   const params = new URLSearchParams(loopback ? location.hash.slice(1) : location.search)
   const state = params.get(loopback ? 'kmState' : 'state')
-  if (location.pathname !== '/login' || !state) return
+  if (!state || !/^[a-f0-9]{64}$/.test(state)) return
   const code = params.get('authCode') || params.get('code')
   history.replaceState(history.state, '', '/login')
+  const saved = !window.opener && sessionStorage.getItem(storageKey)
+  const pending = saved && JSON.parse(saved)
+  // The local DingTalk app returns to 127.0.0.1 even when login began on localhost.
+  // Return to the original origin before accessing its sessionStorage or posting the code.
+  if (import.meta.env.DEV && callback && location.origin === 'http://127.0.0.1:12002'
+    && !(window.opener ? hasSameOriginOpener() : pending?.state === state)) {
+    const hash = new URLSearchParams({ kmState: state, code: code || '' })
+    location.replace('http://localhost:12002/login#' + hash)
+    return
+  }
   if (window.opener) {
     window.opener.postMessage({ state, code }, location.origin)
     waiting.value = true
     return
   }
-  const saved = sessionStorage.getItem(storageKey)
   sessionStorage.removeItem(storageKey)
-  const pending = saved && JSON.parse(saved)
   if (pending?.state === state && code) void login({ state, proof: pending.proof, code })
   else error.value = '授权已取消或过期，请重试'
 })
@@ -152,7 +170,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="km" :class="{ compact: modal }">
     <section class="brand" :style="{ backgroundImage: 'url(' + backdrop + ')' }">
-      <video v-if="video && !reduced" :src="video" autoplay muted loop playsinline />
+      <video v-if="video && !reduced" :src="video" :poster="poster" autoplay muted loop playsinline />
       <div class="identity"><b>KM</b> 新媒体平台</div>
       <div>
         <h1>让每一个灵感，<br />成为好内容。</h1>
@@ -220,7 +238,7 @@ onBeforeUnmount(() => {
   font-size: 14px;
 }
 .compact {
-  min-height: 550px;
+  min-height: min(550px, 94dvh);
   border-radius: 20px;
   overflow: hidden;
   max-height: 94dvh;
@@ -285,8 +303,12 @@ small {
   align-items: center;
   justify-content: center;
 }
+.compact .brand,
 .compact .entry {
   padding: 42px;
+}
+.compact h1 {
+  font-size: clamp(32px, 4vw, 48px);
 }
 form {
   width: 100%;

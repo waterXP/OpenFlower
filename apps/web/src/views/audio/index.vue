@@ -10,6 +10,7 @@ import CreationStudioShell from '@/components/creation/CreationStudioShell.vue'
 import { copyText } from '@/utils/format'
 import { downloadFileSimple } from '@/utils/wishCommon'
 import { useModelsellMode } from '@/composables/useModelsellMode'
+import { accountFeatures } from '@/constants/accountFeatures'
 import { allowedSampleRates, audioAccept, buildAudioPayload, createAudioForm, createsReusableVoice, matchingVoices, normalizeAudioDataUrl, reconcileAudioSettings, stringOptions, supportsAudioBitRate, validateAudioFile, validateAudioForm } from './audioForm'
 
 const message = useMessage()
@@ -69,11 +70,6 @@ const reusableVoice = computed(() => createsReusableVoice(currentModel.value))
 const isVoiceMode = computed(() => mode.value === 'voice_clone' || mode.value === 'voice_design')
 const needsAudio = computed(() => !form.voicePresetId && (mode.value === 'asr' || mode.value === 'voice_clone' || mode.value === 'audio_chat' || capabilities.value.supportsReferenceAudio))
 const showVoice = computed(() => !isVoiceMode.value && mode.value !== 'asr' && (voiceOptions.value.length > 0 || capabilities.value.requireCustomVoice || capabilities.value.voiceSource === 'custom'))
-const priceText = computed(() => {
-  if (modelsellStatus.value?.executionMode === 'modelsell_key') return '自有 Key 计费'
-  const price = Number(currentModel.value?.price)
-  return Number.isFinite(price) && price >= 0 ? `${Math.ceil(price)} 积分` : '按后台配置计费'
-})
 const inputFormatText = computed(() => stringOptions(capabilities.value.inputFormats).map(value => value.toUpperCase()).join('、') || '音频文件')
 const textMaxLength = computed(() => capabilities.value.textLimitUnit === 'tokens' ? undefined : Number(capabilities.value.maxTextLength) || undefined)
 const controls = computed(() => new Set(stringOptions(capabilities.value.controls)))
@@ -316,7 +312,7 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
       </section>
       <section class="audio-section"><button type="button" class="music-entry" @click="router.push('/music')"><SvgIcon icon="tabler:music" /><span><b>歌曲与音乐工具</b><small>查看歌曲创作与已开放音乐工具</small></span><SvgIcon icon="tabler:arrow-right" /></button></section>
     </template>
-    <template #action><button type="button" class="generate-action" :disabled="generating || !currentModel || !Number(currentModel.enabled)" @click="generate"><SvgIcon :icon="generating ? 'svg-spinners:blocks-shuffle-2' : modes.find(item => item.value === mode)?.icon || 'tabler:sparkles'" /><span>{{ generating ? '处理中...' : operationLabel }}</span><small>{{ priceText }}</small></button></template>
+    <template #action><button type="button" class="generate-action" :disabled="generating || !currentModel || !Number(currentModel.enabled)" @click="generate"><SvgIcon :icon="generating ? 'svg-spinners:blocks-shuffle-2' : modes.find(item => item.value === mode)?.icon || 'tabler:sparkles'" /><span>{{ generating ? '处理中...' : operationLabel }}</span><small v-if="accountFeatures.personalKey && modelsellStatus?.executionMode === 'modelsell_key'">自有 Key 计费</small></button></template>
     <template #content>
       <div v-if="activeWorkspace === 'generations'" class="audio-workspace">
         <div class="result-tabs"><button type="button" :class="{ 'is-active': resultView === 'audio' }" @click="resultView = 'audio'">音频与识别记录</button><button type="button" :class="{ 'is-active': resultView === 'voices' }" @click="resultView = 'voices'; loadVoices()">我的音色 · {{ voices.length }}</button><button type="button" class="refresh-results" aria-label="刷新音频记录" @click="loadGenerations(); loadVoices()"><SvgIcon icon="tabler:refresh" /></button></div>

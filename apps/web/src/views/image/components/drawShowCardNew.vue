@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {} from 'vue'
 // import avatarImg from "@/assets/avatar.png";
-// import { useAuthStore } from "@/store";
 import { drawReImg, fetchDownloadImg, getSeedFromText ,translateChina } from '@/api'
 import type { ResData } from '@/api/types'
 import { downloadFileSimple } from '@/utils/wishCommon'
@@ -20,7 +19,6 @@ import { useBasicLayout } from '@/hooks/useBasicLayout'
 // import { removeImgUrl } from '@/utils/wishCommon'
 import { removeImgUrl, removeSrefCref } from '@/utils/wishCommon'
 import WishGridCard from '@/components/common/WishGridCard.vue'
-import { useAuthStore } from '@/store'
 import useModelWidth from '@/useHooks/useModelWidth'
 import useLoading from '@/useHooks/useLoading'
 import drawerPriview from './drawerPriview.vue'
@@ -31,8 +29,6 @@ import {
 import { useRouter } from 'vue-router'
 const router = useRouter()
 
-const authStore = useAuthStore()
-const globalConfig = computed(() => authStore.globalConfig)
 const width = document.documentElement.clientWidth - 50 //获取屏幕宽度
 const dialog = useDialog()
 const { isMobile } = useBasicLayout()
@@ -60,7 +56,6 @@ async function handleDeleteDraw(item?: Tp.DrawImgInfo) {
 	ms.success('删除绘制记录成功！')
 	$emits('queryData')
 }
-// const authStore = useAuthStore();
 const statusType = computed(() => {
 	const { status } = props.info
 	if (status === 2 || status == 1) return 'info'
@@ -122,56 +117,31 @@ type CateMenuBtn = {
 	icon: string
 	cate: cateBtnName
 	btns?: Tp.Button[]
-  // 扣除积分
-	price?: Ref<number | undefined> | string
 }
-const isFast = computed(() => {
-	return props.info.channelType == 'fast'
-})
-
 const renderCateMenus: CateMenuBtn[] = [
   {
 		cate: '变幻',
 		icon: 'mingcute:magic-2-line',
-    // 扣除积分
-    price: isFast.value
-      ? globalConfig.value.fastVariantsMjPrice
-      : globalConfig.value.relaxVariantsMjPrice,
   },
   {
 		cate: '扩展',
 		icon: 'mingcute:artboard-line',
-    price: isFast.value
-      ? globalConfig.value.fastVariantsMjPrice
-      : globalConfig.value.relaxVariantsMjPrice,
   },
   {
 		cate: '平移',
 		icon: 'mingcute:direction-arrow-line',
-    price: isFast.value
-      ? globalConfig.value.fastArrowMjPrice
-      : globalConfig.value.relaxArrowMjPrice,
   },
   {
 		cate: '放大',
 		icon: 'mingcute:fullscreen-line',
-    price: isFast.value
-      ? globalConfig.value.fastZoomInMjPrice
-      : globalConfig.value.relaxZoomInMjPrice,
   },
   {
 		cate: '微调',
 		icon: 'mingcute:magic-1-line',
-    price: isFast.value
-      ? globalConfig.value.fastVariantsMjPrice
-      : globalConfig.value.relaxVariantsMjPrice,
   },
   {
 		cate: '重绘',
 		icon: 'mingcute:repeat-line',
-    price: isFast.value
-      ? globalConfig.value.fastReMjPrice
-      : globalConfig.value.relaxReMjPrice,
   },
 ]
 const computedCateMenus = computed(() => {
@@ -517,11 +487,7 @@ onMounted(() => {
 	getSeed()
 })
 const renderFn = (tar: CateMenuBtn) => {
-	const { cate: name, price } = tar
-  // console.log(
-  // 	`cateBtns.${name}.btns`,
-  // 	props.info.messageInfo && JSON.parse(props.info.messageInfo as string), price
-  // )
+	const { cate: name } = tar
 	const btns = cateBtns.value[name].btns
 	if (btns.length == 0) return h('div', {}, '暂无' + name)
   const btnsArr = btns.map((btn) => {
@@ -538,15 +504,7 @@ const renderFn = (tar: CateMenuBtn) => {
               onClick: () => resetDraw(btn),
             },
             {
-              default: () =>
-                h(
-									'div',
-                  {},
-									getKeysToChinese(btn) == '局部重绘' && isFast.value
-                    ? getKeysToChinese(btn) +
-                        globalConfig.value.fastLocalRedrawMjPrice
-                    : getKeysToChinese(btn)
-                ),
+              default: () => getKeysToChinese(btn),
             }
           ),
       }
@@ -558,16 +516,7 @@ const renderFn = (tar: CateMenuBtn) => {
 			class: 'flex flex-col space-y-2 p-4',
     },
     [
-			h('div', { class: 'flex item-center text-[12px] font-bold' }, [
-				h('div', {}, `${name}需消耗`),
-        h(
-					'div',
-          {
-						class: 'text-[--primaryColor]',
-          },
-          `(${price}${globalConfig.value.clientIntegralName})`
-        ),
-      ]),
+      h('div', { class: 'text-[12px] font-bold' }, name),
       h(
         NGrid,
         {

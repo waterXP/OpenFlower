@@ -7,8 +7,8 @@ import { fetchQueryModelsListAPI } from '@/api/models'
 import { useAuthStore } from '@/store'
 import { t } from '@/locales'
 import { pastePlainText } from '../../utils/pastePlainText'
-type ModelOption = { label: string; value: string; icon?: string; desc?: string; deduct?: number; eta?: string; order?: number }
-const props = defineProps<{ activeId: string | null; pos: { x: number; y: number } | null; prompt: string; model: string; options?: any[]; isLoading: boolean; renderLabel?: (option: any) => any; readonly?: boolean; mediaRefs?: string[]; textRefs?: Array<{ id: string; label: string; content: string }>; embedded?: boolean; canvasId?: string; refreshBalance?: () => void | Promise<void> }>()
+type ModelOption = { label: string; value: string; icon?: string; desc?: string; eta?: string; order?: number }
+const props = defineProps<{ activeId: string | null; pos: { x: number; y: number } | null; prompt: string; model: string; options?: any[]; isLoading: boolean; readonly?: boolean; mediaRefs?: string[]; textRefs?: Array<{ id: string; label: string; content: string }>; embedded?: boolean; canvasId?: string; refreshBalance?: () => void | Promise<void> }>()
 const emit = defineEmits<{ (e: 'update:prompt', v: string): void; (e: 'update:model', v: string): void; (e: 'send'): void; (e: 'stop'): void; (e: 'prompt-blur'): void; (e: 'preview-media', url: string): void; (e: 'drag-start', i: number): void; (e: 'drop', i: number): void; (e: 'text-drag-start', i: number): void; (e: 'text-drop', i: number): void }>()
 const authStore = useAuthStore()
 const groups = ref<any[]>([])
@@ -19,7 +19,7 @@ const flatOptions = computed<ModelOption[]>(() => {
   for (const g of src as any[]) {
     const children = (g?.children || g?.options || []) as any[]
     for (const c of children) {
-      out.push({ label: c?.label, value: c?.value, icon: c?.icon, desc: c?.desc, deduct: c?.deduct, eta: c?.eta, order: Number((c as any)?.order || 0) })
+      out.push({ label: c?.label, value: c?.value, icon: c?.icon, desc: c?.desc, eta: c?.eta, order: Number((c as any)?.order || 0) })
     }
   }
   const km = authStore.userInfo.km
@@ -90,7 +90,7 @@ onMounted(async () => {
       if (!(m && (m.isShow === '1' || m.isShow === 1 || m.isShow === true))) continue
       const cid = String(m?.category_id || '')
       if (!grouped[cid]) grouped[cid] = []
-      grouped[cid].push({ label: m?.modelName || m?.name || m?.model || '', value: m?.model || m?.key || m?.name || '', icon: m?.icon, deduct: m?.deduct, desc: m?.desc, order: Number(m?.order || 0) })
+      grouped[cid].push({ label: m?.modelName || m?.name || m?.model || '', value: m?.model || m?.key || m?.name || '', icon: m?.icon, desc: m?.desc, order: Number(m?.order || 0) })
     }
     const arr: any[] = []
     for (const cid of Object.keys(grouped)) {
@@ -102,7 +102,7 @@ onMounted(async () => {
     if (!arr.length) {
       const flatChildren = (all || [])
         .filter((m: any) => m && (m.isShow === '1' || m.isShow === 1 || m.isShow === true))
-        .map((m: any) => ({ label: m?.modelName || m?.name || m?.model || '', value: m?.model || m?.key || m?.name || '', icon: m?.icon, deduct: m?.deduct, desc: m?.desc, order: Number(m?.order || 0) }))
+        .map((m: any) => ({ label: m?.modelName || m?.name || m?.model || '', value: m?.model || m?.key || m?.name || '', icon: m?.icon, desc: m?.desc, order: Number(m?.order || 0) }))
         .filter((x: any) => x.value && x.label)
       const children = flatChildren.sort((a: any, b: any) => Number(b.order||0) - Number(a.order||0))
       if (children.length) arr.push({ type: 'group', label: t('canvas.nodes.model'), key: 'models', children })
@@ -206,11 +206,6 @@ onMounted(async () => {
                     <span v-if="option.desc" class="text-xs text-gray-500">{{ option.desc }}</span>
                   </div>
                 </div>
-                <div class="flex flex-col items-end gap-1 text-xs text-gray-500">
-                  <div v-if="typeof option.deduct === 'number'" class="flex items-center gap-1">
-                    <span>{{ option.deduct === 0 ? '免费' : `x${option.deduct}` }}</span>
-                  </div>
-                </div>
            </div>
         </div>
       </NPopover>
@@ -293,13 +288,7 @@ onMounted(async () => {
                 <span v-if="option.desc" class="text-xs text-gray-400 dark:text-gray-400">{{ option.desc }}</span>
               </div>
             </div>
-            <div class="flex flex-col items-end gap-1 text-xs text-gray-400 dark:text-gray-400">
-              <div v-if="typeof option.deduct === 'number'" class="flex items-center gap-1 text-gray-400">
-                <svg v-if="option.deduct > 0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" role="img" class="text-[12px] iconify iconify--lets-icons inline align-middle" width="1em" height="1em" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2S2 6.477 2 12s4.477 10 10 10m-1.87-8.2h1.37c.236 0 .354 0 .427.073s.073.191.073.427v4.43c0 .89 0 1.336.196 1.38c.197.042.383-.362.758-1.17l2.731-5.9c.592-1.278.888-1.917.593-2.378s-1-.462-2.408-.462H12.5c-.236 0 -.354 0 -.427-.073S12 9.936 12 9.7V5.27c0-.89 0-1.336-.196-1.38c-.197-.042-.383.362-.758 1.17l-2.731 5.9c-.592 1.278-.888 1.917-.593 2.378s1 .462 2.408.462" clip-rule="evenodd"></path></svg>
-                <span class="align-middle">{{ option.deduct === 0 ? '免费' : `x${option.deduct}` }}</span>
-              </div>
-              <div v-if="option.eta">{{ option.eta }}</div>
-            </div>
+            <div v-if="option.eta" class="text-xs text-gray-400">{{ option.eta }}</div>
           </div>
         </div>
       </NPopover>

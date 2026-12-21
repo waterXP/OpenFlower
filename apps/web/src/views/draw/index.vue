@@ -58,8 +58,8 @@ const imageSizeList = [
 ]
 
 const qualityList = [
-	{ label: '标准(2积分)', value: 'standard' },
-	{ label: '优质(4积分)', value: 'hd' },
+	{ label: '标准', value: 'standard' },
+	{ label: '优质', value: 'hd' },
 ]
 
 // const imageNumList = [
@@ -190,9 +190,7 @@ onMounted(() => {
 			des="基于DALL-E的绘画、速度较快、同步等待到结束后在我的绘画中可以看到结果！"
 			:padding="isMobile ? 2 : 20" />
 		<div :class="isMobile ? ['px-2'] : ['px-20']">
-			<!-- <NAlert :show-icon="false" type="success" class="mt-5">
-        <span class="text-[#67c23a]">每生成一张图片需要扣除您的两个基础绘画积分、我们建议您输入转为英文！</span>
-      </NAlert> -->
+
 			<div class="flex my-5">
 				<b
 					class="text-primary cursor-pointer select-none flex-shrink-0"

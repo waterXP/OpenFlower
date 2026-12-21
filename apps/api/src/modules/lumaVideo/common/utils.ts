@@ -1263,12 +1263,12 @@ export default class Utils {
         ? buildSeedance20Payload(request)
         : buildSeedanceNativePayload({ ...request, watermark: request.watermark ?? false });
 
-    const payload = km ? kmSeedancePayload(nativePayload) : nativePayload;
+    const payload = km ? await kmSeedancePayload(nativePayload, GlobalConfigService) : nativePayload;
     videoProviderLogger.debug(`[Seedance创建视频] 请求URL: ${url}`, 'seedanceCreateVideo');
-    videoProviderLogger.debug(`[Seedance创建视频] 请求Body: ${JSON.stringify(payload)}`, 'seedanceCreateVideo');
+    videoProviderLogger.debug('seedance_submit', { model: payload.model, contentTypes: payload.content.map(item => item.type) });
     const resp: any = unwrapSeedanceResponse(await baseRequest<any>({ url, method: 'POST', data: payload, headers }));
-    videoProviderLogger.debug(`[Seedance创建视频] 响应: ${JSON.stringify(resp)}`, 'seedanceCreateVideo');
     const taskId = resp?.id || resp?.task_id || resp?.data?.id || resp?.data?.task_id;
+    videoProviderLogger.debug('seedance_submit_response', { hasTaskId: Boolean(taskId) });
     if (!taskId) {
       throw new HttpException(`创建Seedance任务失败! resp: ${JSON.stringify(resp)}`, HttpStatus.BAD_REQUEST);
     }

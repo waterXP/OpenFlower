@@ -18,6 +18,7 @@ import AccountSettings from '@/views/userCenter/components/user.vue'
 import ModelsellSettings from '@/components/common/Setting/Modelsell.vue'
 import type { ModelsellExecutionMode } from '@/api/modelsell'
 import { useModelsellMode } from '@/composables/useModelsellMode'
+import { accountFeatures } from '@/constants/accountFeatures'
 
 import { t } from '@/locales';
 
@@ -70,18 +71,20 @@ const executionModeLabel = computed(() => {
 })
 const isApiMode = computed(() => modelsellStatus.value?.executionMode === 'modelsell_key')
 const isPlatformMode = computed(() => modelsellStatus.value?.executionMode === 'platform_subscription')
+const showSubscriptions = computed(() => accountFeatures.subscriptions && isPlatformMode.value)
+const showRights = computed(() => accountFeatures.rights && isPlatformMode.value)
 const payModalShow = ref(false);
 const walletModalShow = ref(false);
 const userCenterModalShow = ref(false);
 const accountModalShow = ref(false);
 const accountTab = ref<'subscribe' | 'personal' | 'modelsell' | 'team' | 'rights'>('personal')
 const accountMenuOptions = computed(() => [
-  { label: t('userCenter.accountManagement'), key: 'personal', platformOnly: false },
-  { label: '模型配置', key: 'modelsell', platformOnly: false },
-  { label: t('userCenter.subscription'), key: 'subscribe', platformOnly: true },
-  { label: t('userCenter.myRights'), key: 'rights', platformOnly: true },
-  { label: t('userCenter.teamSettings'), key: 'team', platformOnly: true },
-].filter(item => !item.platformOnly || isPlatformMode.value))
+  { label: t('userCenter.accountManagement'), key: 'personal' },
+  { label: '模型配置', key: 'modelsell' },
+  { label: t('userCenter.subscription'), key: 'subscribe', show: showSubscriptions.value },
+  { label: t('userCenter.myRights'), key: 'rights', show: showRights.value },
+  { label: t('userCenter.teamSettings'), key: 'team', show: isPlatformMode.value },
+].filter(item => item.show !== false))
 
 const packageList = ref<any[]>([])
 async function queryPackages() {
@@ -125,7 +128,7 @@ function progressPercent(item: any) {
   return `${pct}%`
 }
 watch(accountTab, (v) => {
-  if (v === 'subscribe') queryPackages()
+  if (v === 'subscribe' && showSubscriptions.value) queryPackages()
 })
 watch(isApiMode, (apiMode) => {
   if (!apiMode) return
@@ -139,6 +142,7 @@ const showAvatarMenu = ref(false)
 
 const message = useMessage()
 async function selectExecutionMode(mode: ModelsellExecutionMode) {
+  if (!accountFeatures.personalKey) return
   if (mode === executionMode.value) return
   if (mode === 'modelsell_key' && !modelsellStatus.value?.hasApiKey) {
     accountTab.value = 'modelsell'
@@ -270,7 +274,7 @@ const renderMenus = computed(() => [
     show: () =>
       props.showUser &&
       isLogin.value &&
-      isPlatformMode.value &&
+      showRights.value &&
       globalConfig.value.signInStatus == "1",
     event: () => router.push("/user-center?tab=signing"),
     componet: () =>
@@ -352,7 +356,7 @@ const openTeamHandler = () => {
   accountModalShow.value = true
 }
 const openSubscribeHandler = () => {
-  if (isApiMode.value) return
+  if (!showSubscriptions.value) return
   accountTab.value = 'subscribe'
   accountModalShow.value = true
 }
@@ -372,17 +376,14 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <div class="userInfo flex items-center cursor-pointer">
-    <!-- Special Login Pill -->
-    <div
+    <button
       v-if="!isLogin"
-      class="credit-pill ml-2"
+      type="button"
+      class="header-login-button ml-2"
       @click="authStore.setLoginDialog(true)"
     >
-      <svg viewBox="0 0 24 24">
-        <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path>
-      </svg>
-      <span>{{ t('activity.marketing.pill') }}</span>
-    </div>
+      {{ t('userCenter.login') }}
+    </button>
 
     <blockquote v-for="(item, i) in renderMenus" v-show="!props.accountOnly" :key="i" @click="item.event">
       <div
@@ -454,7 +455,7 @@ onBeforeUnmount(() => {
     <div v-if="isLogin" class="relative ml-2" @mouseenter="showAvatarMenu = true" @mouseleave="showAvatarMenu = false">
       <div class="avatar-mode-trigger cursor-pointer">
         <WishAvatar :round="false" />
-        <span class="header-mode-badge" :class="executionMode === 'modelsell_key' && modelsellStatus ? 'is-key' : 'is-platform'">
+        <span v-if="userInfo.km || accountFeatures.personalKey" class="header-mode-badge" :class="!userInfo.km && executionMode === 'modelsell_key' && modelsellStatus ? 'is-key' : 'is-platform'">
           <span class="header-mode-badge__dot"></span>
           {{ userInfo.km ? 'KM' : executionModeLabel }}
         </span>
@@ -470,21 +471,11 @@ onBeforeUnmount(() => {
             <div class="avatar-menu__identity">
               <strong>{{ userInfo.username || userInfo.email || '用户' }}</strong>
               <span v-if="userInfo.km">{{ userInfo.km.corpName || userInfo.km.corpId }}</span>
-              <span v-else>当前：{{ executionModeLabel }}</span>
+              <span v-else-if="accountFeatures.personalKey">当前：{{ executionModeLabel }}</span>
             </div>
           </div>
 
-          <details v-if="userInfo.km" class="px-4 py-3 text-sm text-white/80">
-            <summary class="cursor-pointer">{{ userInfo.km.unavailable ? '模型目录暂不可查' : '上游可用模型（' + userInfo.km.models.length + '）' }}</summary>
-            <div class="max-h-48 overflow-auto mt-2">
-              <div v-for="model in userInfo.km.models" :key="model.type + ':' + model.id" :title="model.id">
-                {{ model.name }} · {{ model.type }}
-              </div>
-              <p class="mt-2 text-xs">画布仅展示已适配并启用的模型。</p>
-              <button type="button" class="mt-2" @click.stop="authStore.getUserInfo().catch(() => message.error('刷新失败'))">刷新用户信息</button>
-            </div>
-          </details>
-          <div v-else class="avatar-menu__mode">
+          <div v-if="accountFeatures.personalKey && !userInfo.km" class="avatar-menu__mode">
             <div class="avatar-menu__mode-title">
               <span>使用模式</span>
               <span v-if="modelsellModeLoading || modelsellModeSwitching">同步中...</span>
@@ -528,12 +519,12 @@ onBeforeUnmount(() => {
             class="w-full flex items-center px-4 py-3 text-white hover:bg-white/5 transition-colors"
             @click="accountTab = 'modelsell'; accountModalShow = true; showAvatarMenu = false"
           >
-            <span class="text-[15px]">模型配置<span v-if="isApiMode && modelsellStatus?.supplierSelectionSupported"> · {{ modelsellStatus.supplierGroup === 'auto' ? '智能路由' : modelsellStatus.supplierGroup || '供应商与价格' }}</span></span>
+            <span class="text-[15px]">模型配置<span v-if="accountFeatures.personalKey && isApiMode && modelsellStatus?.supplierSelectionSupported"> · {{ modelsellStatus.supplierGroup === 'auto' ? '智能路由' : modelsellStatus.supplierGroup || '供应商与价格' }}</span></span>
           </button>
 
           <!-- 订阅套餐 -->
           <button
-            v-if="isPlatformMode"
+            v-if="showSubscriptions"
             class="w-full flex items-center px-4 py-3 text-white hover:bg-white/5 transition-colors"
             @click="accountTab = 'subscribe'; accountModalShow = true; showAvatarMenu = false"
           >
@@ -571,8 +562,8 @@ onBeforeUnmount(() => {
       </Transition>
     </div>
 
-  <PayModal v-model:show="payModalShow" />
-  <NModal v-model:show="walletModalShow" preset="card" :title="t('userCenter.myWallet')" :mask-closable="true" style="width: min(1100px, 92vw)">
+  <PayModal v-if="showSubscriptions" v-model:show="payModalShow" />
+  <NModal v-if="showRights" v-model:show="walletModalShow" preset="card" :title="t('userCenter.myWallet')" :mask-closable="true" style="width: min(1100px, 92vw)">
     <div style="max-height: 80vh; overflow: auto">
       <Wallet />
     </div>
@@ -589,21 +580,21 @@ onBeforeUnmount(() => {
           <path d="M18 6L6 18M6 6l12 12"></path>
         </svg>
       </button>
-      <div style="width: 180px; flex-shrink: 0; position: relative; height: 100%" class=" text-center pt-[20px]">
+      <div class="account-sidebar text-center pt-[20px]">
         <NMenu :options="accountMenuOptions" :value="accountTab" @update:value="(v:any)=>accountTab=v" />
         <div class="absolute bottom-4 left-0 w-full flex flex-col items-center gap-2">
           <div class="text-[12px] text-gray-400">v0.2.0</div>
           <NButton quaternary type="error" size="small" @click="handleLogout">{{ t('userCenter.logout') }}</NButton>
         </div>
       </div>
-      <div class="flex-1 account-right" style="height: 100%; overflow: auto; padding: 16px">
+      <div class="flex-1 account-right">
         <div v-if="accountTab==='personal'">
           <AccountSettings />
         </div>
         <div v-else-if="accountTab==='modelsell'">
           <ModelsellSettings />
         </div>
-        <div v-else-if="isPlatformMode && accountTab==='subscribe'" class="flex flex-col gap-4">
+        <div v-else-if="showSubscriptions && accountTab==='subscribe'" class="flex flex-col gap-4">
           <div class="flex flex-col items-center gap-3">
             <div class="flex flex-col md:flex-row items-center justify-start w-full max-w-[920px] mb-4 gap-6">
               <span class="text-base font-medium text-white">{{ t('userCenter.chooseYourPlan') }}</span>
@@ -691,8 +682,8 @@ onBeforeUnmount(() => {
                 <div class="w-full bg-gray-700/50 h-1.5 rounded-full overflow-hidden mb-3">
                   <div class="bg-[#edcf83] h-full rounded-full" :style="{ width: progressPercent(item) }"></div>
                 </div>
-                <div class="text-[11px] text-gray-500">
-                  {{ item.isEnterprise ? t('userCenter.customCreditsPool') : t('userCenter.generateUpTo').replace('{images}', String(Number(item.drawMjCount))).replace('{videos}', String(Math.floor(Number(item.drawMjCount) / 3))) }}
+                <div v-if="item.isEnterprise" class="text-[11px] text-gray-500">
+                  {{ t('userCenter.customCreditsPool') }}
                 </div>
               </div>
 
@@ -707,7 +698,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-        <div v-else-if="isPlatformMode && accountTab==='rights'" class="flex flex-col gap-3">
+        <div v-else-if="showRights && accountTab==='rights'" class="flex flex-col gap-3">
           <Wallet />
         </div>
         <div v-else-if="isPlatformMode && accountTab==='team'" class="flex flex-col gap-3">
@@ -723,6 +714,13 @@ onBeforeUnmount(() => {
   background: #151518;
   color: #fff;
   padding-top: 12px;
+}
+.account-modal-body .account-sidebar { width: 180px; flex-shrink: 0; position: relative; height: 100%; }
+.account-modal-body .account-right { min-width: 0; height: 100%; overflow: auto; padding: 16px; }
+@media (max-width: 640px) {
+  .account-modal-body .account-sidebar { width: 104px; }
+  .account-modal-body .account-sidebar .n-menu-item-content { padding-inline: 6px !important; }
+  .account-modal-body .account-right { margin-top: 44px; height: calc(100% - 44px); padding: 0 12px 12px; }
 }
 .account-modal-body .account-close {
   position: absolute;
@@ -812,14 +810,13 @@ onBeforeUnmount(() => {
   .avatar-menu { width: min(292px, calc(100vw - 24px)); }
 }
 
-/* credit-pill style from request */
-.credit-pill {
+.header-login-button {
   --accent: #edcf83;
   --accent-glow: rgba(237,207,131, 0.4);
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  white-space: nowrap;
   padding: 6px 16px;
   background: rgba(0,0,0,0.6);
   border: 1px solid var(--accent);
@@ -835,14 +832,7 @@ onBeforeUnmount(() => {
   height: 32px;
 }
 
-.credit-pill svg {
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
-  filter: drop-shadow(0 0 5px var(--accent));
-}
-
-.credit-pill::before {
+.header-login-button::before {
   content: '';
   position: absolute;
   top: 0;
@@ -859,13 +849,13 @@ onBeforeUnmount(() => {
   animation: electricShimmer 3s infinite;
 }
 
-.credit-pill:hover {
+.header-login-button:hover {
   background: var(--accent);
   color: #000;
   box-shadow: 0 0 20px var(--accent-glow);
 }
 
-.credit-pill:hover::before {
+.header-login-button:hover::before {
   opacity: 0;
 }
 

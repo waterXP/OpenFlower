@@ -2,7 +2,6 @@
 import { ref, computed, watch, nextTick } from 'vue'
 import { NModal, NSpin } from 'naive-ui'
 import { t } from '@/locales'
-import { useAuthStore } from '@/store'
 
 const props = defineProps<{
   show: boolean
@@ -30,12 +29,6 @@ const startPoint = ref<{ x: number; y: number } | null>(null)
 const currentRect = ref<{ x: number; y: number; w: number; h: number } | null>(null)
 const selectedAreas = ref<Array<{ x: number; y: number; w: number; h: number }>>([])
 let rafId: number | null = null  // requestAnimationFrame ID for performance
-
-const authStore = useAuthStore()
-const watermarkCost = computed(() => {
-  const v = Number((authStore.globalConfig as any)?.watermarkPrice)
-  return Number.isFinite(v) ? v : 20
-})
 
 const canConfirm = computed(() => selectedAreas.value.length > 0 && imageLoaded.value)
 
@@ -316,12 +309,6 @@ const modalStyle = computed(() => ({
           <SvgIcon icon="tabler:trash" class="text-white text-base" />
           <span>清除选区</span>
         </button>
-
-        <!-- Cost indicator -->
-        <div class="w-9 h-9 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] flex items-center justify-center shadow-md text-white text-[11px]" title="消耗算力">
-          <SvgIcon icon="solar:bolt-linear" class="text-white text-base" />
-          <span class="ml-0.5">{{ watermarkCost }}</span>
-        </div>
 
         <button
           class="w-[120px] h-9 rounded-full bg-[#edcf83] hover:bg-[#edcf83]/80 flex items-center justify-center gap-1 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg text-sm text-black"

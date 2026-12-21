@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { parseEnv } from 'node:util';
 import { resolve } from 'node:path';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
@@ -72,12 +75,52 @@ test('PM2 deployment keeps server and runtime credentials in an ignored local en
     'DB_PASS',
     'REDIS_PASSWORD',
     'JWT_SECRET',
+    'KM_API_BASE_URL',
+    'KM_DINGTALK_CLIENT_ID',
+    'KM_DINGTALK_REDIRECT_URI',
+    'KM_REGISTER_URL',
+    'KM_RESET_URL',
+    'KM_MODEL_PREFERENCES',
     'OPENFLOWER_TURNSTILE_SITE_KEY',
     'OPENFLOWER_TURNSTILE_SECRET_KEY',
   ]) {
     assert.ok(example.includes(`${key}=`), `missing deployment variable: ${key}`);
   }
   assert.doesNotMatch(example, /BEGIN [A-Z ]+PRIVATE KEY|sk-[A-Za-z0-9_-]{20,}/);
+});
+
+test('PM2 reuses only the local public DingTalk ID and keeps deployment overrides intact', (t) => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'openflower-km-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(resolve(dir, 'apps/api'), { recursive: true });
+  writeFileSync(resolve(dir, 'apps/api/.env'), [
+    'KM_DINGTALK_CLIENT_ID=fixture-app',
+    'KM_DINGTALK_REDIRECT_URI=http://127.0.0.1:12002/auth/dingtalk/callback',
+    'KM_MODEL_PREFERENCES={"local":{}}',
+    'JWT_SECRET=fixture-only',
+  ].join('\n'));
+  const writeEnv = read('scripts/deploy-openflower.sh').match(/^write_runtime_env\(\) \{[\s\S]*?^\}/m)[0];
+  const target = resolve(dir, 'api.env');
+  function generate(overrides = {}) {
+    execFileSync('bash', ['-euc', writeEnv + '\nwrite_runtime_env "$1"', 'fixture', target], {
+      env: { PATH: process.env.PATH, ROOT_DIR: dir, DEPLOY_APP_PORT: '9522', ...overrides },
+    });
+    return parseEnv(readFileSync(target, 'utf8'));
+  }
+  const defaults = generate();
+  assert.equal(defaults.KM_DINGTALK_CLIENT_ID, 'fixture-app');
+  assert.equal(defaults.KM_DINGTALK_REDIRECT_URI, '');
+  assert.equal(defaults.KM_MODEL_PREFERENCES, undefined);
+  assert.equal(defaults.JWT_SECRET, '');
+  const preferences = { subject: { chat: ["user's-model"], image: [], video: [] } };
+  const custom = generate({
+    KM_DINGTALK_CLIENT_ID: 'other-app',
+    KM_DINGTALK_REDIRECT_URI: 'https://studio.example.com/auth/dingtalk/callback',
+    KM_MODEL_PREFERENCES: JSON.stringify(preferences),
+  });
+  assert.equal(custom.KM_DINGTALK_CLIENT_ID, 'other-app');
+  assert.equal(custom.KM_DINGTALK_REDIRECT_URI, 'https://studio.example.com/auth/dingtalk/callback');
+  assert.deepEqual(JSON.parse(custom.KM_MODEL_PREFERENCES), preferences);
 });
 
 test('single native deploy script follows the new-api release and rollback flow', () => {
@@ -105,6 +148,7 @@ test('single native deploy script follows the new-api release and rollback flow'
     'validate_runtime_secrets',
     'validate_service_host DB_HOST',
     'validate_service_host REDIS_HOST',
+    'KM_API_BASE_URL KM_DINGTALK_CLIENT_ID KM_DINGTALK_REDIRECT_URI KM_REGISTER_URL KM_RESET_URL',
     'GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_CALLBACK_URL',
     'OPENFLOWER_PRIVATE_MEDIA_DIR OPENFLOWER_MEDIA_ORIGIN',
     'ALIYUN_CAPTCHA_ACCESS_KEY_ID ALIYUN_CAPTCHA_ACCESS_KEY_SECRET ALIYUN_CAPTCHA_SCENE_ID',

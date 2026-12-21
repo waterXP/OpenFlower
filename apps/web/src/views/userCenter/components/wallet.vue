@@ -21,6 +21,7 @@ import { fetchGetPackageAPI, fetchUseCramiAPI } from "@/api/crami"
 import type { ResData } from "@/api/types"
 import { formatDate } from "@/utils/date"
 import { t } from '@/locales'
+import { accountFeatures } from '@/constants/accountFeatures'
 
 const { isSmallMd } = useBasicLayout()
 const authStore = useAuthStore()
@@ -152,20 +153,10 @@ const rechargeColumns = computed(() => {
   ]
 })
 
-// 直接渲染数值，不显示占比条
-function renderAmount(amount: number) {
-  return h('span', { class: 'text-sm text-gray-200' }, `${amount}`)
-}
-
 const usageColumns = computed(() => {
   if (dimension.value === 'project') {
     return [
       { title: t('userCenter.summaryProjectName'), key: 'name', render: (row: any) => row.name || '未归类' },
-      {
-        title: '总消耗算力',
-        key: 'totalAmount',
-        render: (row: any) => renderAmount(Number(row.totalAmount))
-      },
       { title: t('userCenter.summaryCallCount'), key: 'callCount' },
     ]
   }
@@ -173,22 +164,12 @@ const usageColumns = computed(() => {
     return [
       { title: t('userCenter.summaryCanvasName'), key: 'name', render: (row: any) => row.name || '未归类' },
       { title: t('userCenter.summaryBelongsTo'), key: 'extra', render: (row: any) => row.extra || '-' },
-      {
-        title: '总消耗算力',
-        key: 'totalAmount',
-        render: (row: any) => renderAmount(Number(row.totalAmount))
-      },
       { title: t('userCenter.summaryCallCount'), key: 'callCount' },
     ]
   }
   if (dimension.value === 'operator') {
     return [
       { title: t('userCenter.operator'), key: 'name', render: (row: any) => row.name || '-' },
-      {
-        title: '总消耗算力',
-        key: 'totalAmount',
-        render: (row: any) => renderAmount(Number(row.totalAmount))
-      },
       { title: t('userCenter.summaryCallCount'), key: 'callCount' },
     ]
   }
@@ -216,14 +197,6 @@ const usageColumns = computed(() => {
       width: 100,
       render(row: UsageLog) {
         return t(`userCenter.usageTypes.${row.type}`) || row.type
-      },
-    },
-    {
-      title: t('userCenter.changeAmount'),
-      key: "amount",
-      width: 100,
-      render(row: UsageLog) {
-        return row.amount
       },
     },
     {
@@ -483,7 +456,7 @@ onMounted(() => {
           </NButton>
         </n-input-group>
       </div>
-      <NButton type="primary" secondary class="!bg-teal-500/10 !text-teal-400 border border-teal-500/20" @click="openDrawer">
+      <NButton v-if="accountFeatures.subscriptions" type="primary" secondary class="!bg-teal-500/10 !text-teal-400 border border-teal-500/20" @click="openDrawer">
         <template #icon><SvgIcon icon="mingcute:vip-1-line" /></template>
         {{ t('userCenter.subscribe') }}
       </NButton>
@@ -560,10 +533,6 @@ onMounted(() => {
           </div>
           <!-- Summary Cards：全维度常驻 -->
           <div class="flex items-center gap-8 mb-4 px-1">
-            <div class="flex items-baseline gap-2">
-              <span class="text-sm text-gray-400">总消耗算力：</span>
-              <span class="text-2xl font-bold text-teal-400">{{ summary.totalAmount }}</span>
-            </div>
             <div class="flex items-baseline gap-2">
               <span class="text-sm text-gray-400">{{ t('userCenter.summaryTotalCalls') }}：</span>
               <span class="text-2xl font-bold text-teal-400">{{ summary.totalCallCount }}</span>

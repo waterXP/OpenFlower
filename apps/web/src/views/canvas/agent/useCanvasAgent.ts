@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import localforage from 'localforage'
 import { fetchCanvasAgentTurn, type CanvasAgentContext, type CanvasAgentHistoryItem, type CanvasAgentTurnRequest, type CanvasAgentTurnResponse } from '@/api/canvasAgent'
-import { createCanvasAgentExecutor, type CanvasAgentAction } from './canvasAgentCommands'
+import { createCanvasAgentExecutor, type CanvasAgentAction, type CanvasAgentExecutionReport } from './canvasAgentCommands'
 
 export interface CanvasAgentMessage {
   id: string
@@ -29,6 +29,14 @@ const newId = () => globalThis.crypto.randomUUID()
 const actionLabels: Record<string, string> = {
   create_node: '创建节点', update_node: '修改节点', move_node: '移动节点', connect_nodes: '连接节点',
   delete_node: '删除节点', generate: '提交生成', read_node: '读取节点', get_status: '查看进度', select_nodes: '选择节点',
+}
+
+function describeInterruption({ status, results }: CanvasAgentExecutionReport) {
+  const failed = results.find(result => result.status === 'error')
+  if (status === 'stopped' || !failed) return '已停止后续操作。'
+  const label = actionLabels[failed.type] || '画布操作'
+  const skippedGeneration = results.some(result => result.type === 'generate' && result.status === 'skipped')
+  return `“${label}”未完成${skippedGeneration ? '，后续生成任务未提交' : ''}。${failed.message || ''}`
 }
 
 /** Keep IDs and outcomes intact while bounding the text sent back to the planner. */
@@ -195,7 +203,7 @@ export function useCanvasAgent(deps: AgentDeps) {
         persist()
         if (execution.status !== 'completed') {
           phase.value = execution.status === 'stopped' ? '已停止后续操作' : '部分操作未完成'
-          append({ role: 'assistant', content: '已保留成功执行的操作，其余操作已停止。请查看操作记录后继续。' })
+          append({ role: 'assistant', content: describeInterruption(execution) })
           return
         }
       }

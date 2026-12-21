@@ -67,16 +67,16 @@ describe('audio studio interactions', () => {
     expect(routerPush).toHaveBeenCalledWith('/music')
   })
 
-  it('uses the shared execution mode for BYOK billing and rounds platform credits exactly', async () => {
+  it('hides key labels and credit estimates in both modes', async () => {
     mocks.fetchAudioModels.mockResolvedValue({ data: [{ ...makeModel('tts', 'priced-audio'), price: 0.25 }] })
     const wrapper = createWrapper(); await flushPromises()
-    expect(wrapper.find('.generate-action small').text()).toBe('1 积分')
+    expect(wrapper.find('.generate-action small').exists()).toBe(false)
     modeState.status.value = { executionMode: 'modelsell_key', enabled: true, hasApiKey: true }
     await flushPromises()
-    expect(wrapper.find('.generate-action small').text()).toBe('自有 Key 计费')
+    expect(wrapper.find('.generate-action small').exists()).toBe(false)
     modeState.status.value = { executionMode: 'platform_subscription', enabled: false, hasApiKey: true }
     await flushPromises()
-    expect(wrapper.find('.generate-action small').text()).toBe('1 积分')
+    expect(wrapper.find('.generate-action small').exists()).toBe(false)
   })
 
   it('selects the first enabled model and exposes unavailable reasons without allowing submission', async () => {

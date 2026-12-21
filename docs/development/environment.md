@@ -12,11 +12,17 @@ Run `pnpm dev:setup` to create missing configuration from each application's `.e
 | `apps/web/.env.local` | Public API base URL; `/api` uses the Vite development proxy |
 | `apps/admin/.env.local` | Public API base URL and Admin path |
 
-Existing installations must review their own files: setup preserves every byte. The default API port is `9522`, Web is `1002`, and Admin is `9000`. Browser applications must never receive server secrets. If using `127.0.0.1` instead of `localhost` in the browser, add that exact browser origin to `OPENFLOWER_CORS_ORIGINS`.
+Existing installations must review their own files: setup preserves every byte. The default API port is `9522`, Web is `12002`, and Admin is `12003`. Browser applications must never receive server secrets. If using `127.0.0.1` instead of `localhost` in the browser, add that exact browser origin to `OPENFLOWER_CORS_ORIGINS`.
 
 New templates set `OPENFLOWER_BIND_HOST=127.0.0.1` for the local API. Check this value in existing installations. Production Compose binds the API to the container network, forces production mode and disables database synchronization. Use separate credentials for each environment.
 
 If you enable Aliyun SMS captcha, set `ALIYUN_CAPTCHA_ACCESS_KEY_ID`, `ALIYUN_CAPTCHA_ACCESS_KEY_SECRET` and `ALIYUN_CAPTCHA_SCENE_ID` on the API. Set the same public scene ID in `VITE_ALIYUN_CAPTCHA_SCENE_ID` and the public prefix in `VITE_ALIYUN_CAPTCHA_PREFIX` on Web, then rebuild it. Never put the access key or secret in a `VITE_*` variable.
+
+## Local image storage
+
+Before generating images on a fresh database, enable storage in Admin, select local storage, enable it and save the Web origin (by default `http://localhost:12002`) as the domain. These settings live in the database. The API writes to `apps/api/public/service_file/` and the Web development server proxies `/service_file/` to the API. Open Web at the configured origin so the browser can load the files.
+
+Local addresses work on the development machine. For external providers that need to fetch reference images, configure storage with a publicly reachable URL.
 
 ## Local data services
 

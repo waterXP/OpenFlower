@@ -242,6 +242,8 @@ export class MidjourneyService {
 
   /* 添加一条等待中的绘制任务 */
   async addDrawQueue(params: MjDrawDto) {
+    // Check before enqueueing and billing. A description only returns text.
+    if (params.operation !== 'describe') await this.uploadService.requireImageStorage();
     let {
       mode,
       scale,

@@ -55,8 +55,8 @@ describe('Node 24 LTS / Nest 12 HTTP compatibility', () => {
     expect((await response.json()).data).toEqual({ filter: { type: 'image' } });
   });
   it('exposes the risk challenge response header to a trusted frontend origin', async () => {
-    const response = await fetch(`${base}/api/compat/query`, { headers: { Origin: 'http://localhost:1002' } });
-    expect(response.headers.get('access-control-allow-origin')).toBe('http://localhost:1002');
+    const response = await fetch(`${base}/api/compat/query`, { headers: { Origin: 'http://localhost:12002' } });
+    expect(response.headers.get('access-control-allow-origin')).toBe('http://localhost:12002');
     expect(response.headers.get('access-control-expose-headers')?.toLowerCase()).toContain(TURNSTILE_CHALLENGE_HEADER.toLowerCase());
   });
   it('validates DTOs, transforms valid JSON and removes unlisted properties', async () => {

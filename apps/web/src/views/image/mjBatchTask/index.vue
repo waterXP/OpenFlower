@@ -302,7 +302,7 @@
                 :loading="loading"
                 @click="handleSubmit"
               >
-                创建任务 (算力: {{ totalCost }})
+                创建任务
               </NButton>
             </div>
           </div>
@@ -709,21 +709,6 @@ const detailColumns: DataTableColumns<MjBatchTaskDetail> = [
 // 获取最大任务数限制
 const maxTasks = computed(() => globalConfig.value?.mjBatchMaxTasks || 10)
 console.log('maxTasks', maxTasks.value)
-
-// Add this computed property after other computed properties
-const costPerTask = computed(() => {
-  // Get costs from global config
-  const relaxCost = globalConfig.value?.mjBatchRelaxCost || 0
-  const fastCost = globalConfig.value?.mjBatchFastCost || 0
-
-  // Return cost based on selected mode
-  return formValue.value.mjType === 'relax' ? relaxCost : fastCost
-})
-
-// Add computed for total cost
-const totalCost = computed(() => {
-  return costPerTask.value * formValue.value.planCount
-})
 
 async function handleSubmit() {
   try {

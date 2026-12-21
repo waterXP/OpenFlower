@@ -18,8 +18,8 @@ describe('runtime security', () => {
   });
 
   it('parses an explicit CORS allowlist', () => {
-    expect(parseCorsOrigins({ OPENFLOWER_CORS_ORIGINS: 'http://localhost:1002, https://example.com ' })).toEqual([
-      'http://localhost:1002',
+    expect(parseCorsOrigins({ OPENFLOWER_CORS_ORIGINS: 'http://localhost:12002, https://example.com ' })).toEqual([
+      'http://localhost:12002',
       'https://example.com',
     ]);
   });

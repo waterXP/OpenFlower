@@ -2,11 +2,25 @@ import { fetchModelDisplayConfig, fetchAudioModels } from '@/api/modelDisplayCon
 import { isEnabled, modelSettings } from '../generation'
 import { canvasAgentVideoUnavailableReason } from '../../canvas/agent/canvasAgentVideo'
 import type { AgentModel, ToolName } from './types'
+
+export function choosePlanner(choices: { value: string }[], current: string, km: boolean) {
+  if (choices.some(({ value }) => value === current)) return current
+  // The KM API already ranks authorized models, including administrator overrides.
+  if (km) return choices[0]?.value || ''
+  return choices.find(({ value }) => /gpt-5.*mini/i.test(value))?.value ||
+    choices.find(({ value }) => /gemini.*flash|deepseek.*chat|gpt-4o-mini/i.test(value))?.value ||
+    choices[0]?.value || ''
+}
+
 export async function loadAgentCatalog(
   config: Record<string, any>,
+  hasModelPreferences = false,
 ): Promise<{ models: AgentModel[]; errors: string[] }> {
   const scenes = ['chat', 'image', 'video'] as const
-  const responses = await Promise.allSettled([...scenes.map(fetchModelDisplayConfig), fetchAudioModels()])
+  const responses = await Promise.allSettled([
+    ...scenes.map(fetchModelDisplayConfig),
+    ...(hasModelPreferences ? [] : [fetchAudioModels()]),
+  ])
   const models: AgentModel[] = [],
     errors: string[] = []
   responses.forEach((result, index) => {
@@ -14,6 +28,7 @@ export async function loadAgentCatalog(
       errors.push(['对话', '图片', '视频', '音频'][index])
       return
     }
+    let preferred = hasModelPreferences
     for (const row of result.value.data || []) {
       if (!isEnabled(row.enabled) || !isEnabled(row.visible)) continue
       const tool: ToolName =
@@ -40,6 +55,7 @@ export async function loadAgentCatalog(
         model: row.model,
         name: row.displayName || row.model,
         tool,
+        ...(preferred && !disabledReason ? { preferred: true } : {}),
         description: row.description,
         disabledReason,
         capabilities: {
@@ -58,8 +74,10 @@ export async function loadAgentCatalog(
         },
         ...(index < 3 ? { config: row as any } : {}),
       })
+      if (!disabledReason) preferred = false
     }
   })
+  if (hasModelPreferences) return { models, errors }
   // These are the versioned adapters actually exposed by the site's existing workbenches.
   models.push({
     key: 'create_music:suno-v6',

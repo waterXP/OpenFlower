@@ -13,6 +13,7 @@ import WishLayoutSilder from "@/components/common/WishLayoutSilder.vue";
 import SignIng from "./components/SignIng.vue";
 import ModelsellSettings from '@/components/common/Setting/Modelsell.vue'
 import { useModelsellMode } from '@/composables/useModelsellMode'
+import { accountFeatures } from '@/constants/accountFeatures'
 import { t } from "@/locales";
 
 const authStore = useAuthStore();
@@ -84,7 +85,7 @@ const menuList = computed(() => [
     title: t('userCenter.myWallet'),
     icon: "material-symbols:wallet",
     component: Wallet,
-    show: !isApiMode.value && globalConfig.value.packageStatus == "1",
+    show: accountFeatures.rights && !isApiMode.value && globalConfig.value.packageStatus == "1",
   },
   {
     key: "signing" as MenuType,
@@ -112,14 +113,9 @@ const activeComponent = computed(() => {
 onMounted(() => {
   checkRoute();
   if (isLogin.value) loadModelsellMode().catch(() => undefined)
-  activeMenu.value = (route.query.tab as MenuType) || "user";
-  mobileActiveMenu.value = (route.query.tab as MenuType) || "user";
-
-  const { tab } = route.query;
-  tab && changeMenu(tab as MenuType);
-  if (isMobile) {
-    mobileActiveMenu.value = undefined;
-  }
+  const tab = rendermenuList.value.find(menu => menu.key === route.query.tab)
+  activeMenu.value = tab?.key ?? 'user'
+  mobileActiveMenu.value = isMobile.value ? tab?.key : undefined
 });
 watch(isApiMode, (apiMode) => {
   if (apiMode && !['user', 'modelsell'].includes(activeMenu.value)) changeMenu('modelsell')
@@ -185,7 +181,7 @@ watch(isApiMode, (apiMode) => {
         <userInfoCard />
         <div class="flex flex-col py-3">
           <userCenterMenu
-            :menuList="menuList"
+            :menuList="rendermenuList"
             :activeMenu="activeMenu"
             @changeMenu="changeMenu"
           />

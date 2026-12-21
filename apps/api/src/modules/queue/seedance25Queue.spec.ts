@@ -1,4 +1,6 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, Logger } from '@nestjs/common';
+import * as requests from '@/common/utils/baseRequest';
+import { kmMediaContext } from '../auth/km-models';
 import { QueueService } from './queue.service';
 import Utils from '../lumaVideo/common/utils';
 
@@ -30,6 +32,64 @@ describe('Seedance 2.5 queued generation', () => {
     const upstream = jest.spyOn(Utils, 'seedanceCreateVideo').mockResolvedValue({ id: 'upstream-25', state: 'processing' } as any);
     return { service, upstream, globalConfigService, userBalanceService, lumaVideoService, canvasRepo, canvasAccess, teamService, lumaQueue };
   }
+
+  describe('KM generated image links', () => {
+    const local = 'http://localhost:12002/service_file/cabin.png';
+    const original = 'https://ark.tos-cn-beijing.volces.com/cabin.png?X-Tos-Date=20261221T064858Z&X-Tos-Expires=86400&X-Tos-Signature=test%2Bvalue';
+    const model = 'doubao-seedance-2-5-260628';
+    const submit = (service: QueueService) => kmMediaContext.run({ km: { upstream: model }, ownerUserId: 7 } as any, () =>
+      service.addLumaVideoQueue({ model: 'seedance-2.5', mode: 'seedanceModel', user_prompt: '咖啡馆', seconds: 4,
+        images: [local, 'https://cdn.example/other.png'] } as any, { user: { id: 7 }, query: {}, headers: {} } as any));
+
+    function fixture(source = original) {
+      jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-21T07:00:00Z'));
+      const state = setup();
+      const images = [{ cosUrl: local + '.other', originalUrl: original + 'other' }, { cosUrl: local, originalUrl: source }];
+      const find = jest.fn(async () => [{ fileInfo: JSON.stringify({ images }) }]);
+      Object.assign(state.service, { midjourneyEntity: { find } });
+      Object.assign((state.service as any).modelsellJobRunner, { bindVideo: jest.fn() });
+      return { ...state, find };
+    }
+
+    test('prefers the exact original URL from the current user and only sends it to the model', async () => {
+      const { service, find, upstream, globalConfigService, lumaVideoService, lumaQueue } = fixture();
+      upstream.mockRestore();
+      const getConfig = globalConfigService.getConfigs.getMockImplementation();
+      globalConfigService.getConfigs.mockImplementation(async keys => keys[0] === 'seedanceToken' ? 'test' : getConfig(keys));
+      const post = jest.spyOn(requests, 'baseRequest').mockResolvedValue({ id: 'task' });
+      await submit(service);
+      expect(find).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ userId: 7, status: 3, isDelete: 0 }) }));
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(post.mock.calls[0][0].data.content.slice(1)).toEqual([
+        { type: 'image_url', role: 'reference_image', image_url: { url: original } },
+        { type: 'image_url', role: 'reference_image', image_url: { url: 'https://cdn.example/other.png' } },
+      ]);
+      expect(JSON.stringify([lumaVideoService.add.mock.calls, lumaQueue.add.mock.calls])).not.toContain('X-Tos-Signature');
+    });
+
+    test('does not echo a rejected signed URL or submit a second paid request', async () => {
+      const { service, upstream } = fixture();
+      const log = jest.spyOn(Logger, 'error').mockImplementation(() => {});
+      upstream.mockRejectedValue(new Error('resource download failed ' + original));
+      await expect(submit(service)).rejects.toThrow(/^视频模型无法读取参考图/);
+      expect(upstream).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(log.mock.calls)).not.toContain('X-Tos-Signature');
+    });
+
+    test.each([
+      original.replace('86400', '600'),
+      original.replace('86400', '1262'),
+      original + '&X-Tos-Expires=86400',
+      original.replace('volces.com', 'volces.com.example'),
+      original.replace('X-Tos-Signature', 'Other'),
+      local,
+    ])('keeps local fallback for expired, short-lived or unsupported URL %#', async source => {
+      const { service, upstream } = fixture(source);
+      await submit(service);
+      expect(upstream.mock.calls[0][1].images[0]).toBe(local);
+      expect(JSON.stringify(upstream.mock.calls[0][1])).not.toContain('X-Tos-Signature');
+    });
+  });
 
   test('stops generation when the canvas membership check denies access', async () => {
     const { service, upstream, userBalanceService, lumaVideoService, canvasRepo, canvasAccess, lumaQueue } = setup();

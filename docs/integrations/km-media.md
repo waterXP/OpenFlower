@@ -6,13 +6,14 @@
 
 ## 第一阶段的启用和验证
 
-已接入 KM Media 的 AI-PaaS 接口。配置入口为 [API 环境变量模板](../../apps/api/.env.example)，无需在管理后台填写用户密码或用户令牌。管理员入口继续使用原有认证。用户端在未配置统一认证时保留原登录页。
+已接入 KM Media 的 AI-PaaS 接口。配置入口为 [API 环境变量模板](../../apps/api/.env.example)，无需在管理后台填写用户密码或用户令牌。管理员入口继续使用原有认证。用户端的弹窗和登录页始终使用 KM 登录。手机号密码登录默认可用，无需每次部署设置网关。
 
 | API 环境变量 | 设置方式 |
 |---|---|
-| `KM_API_BASE_URL` | 启用统一登录。填写与 KM Media 一致的 AI-PaaS HTTPS 根地址，保留路径前缀，如 `https://example.com/aipaas`。仅允许本机开发使用 HTTP |
-| `KM_DINGTALK_CLIENT_ID`、`KM_DINGTALK_REDIRECT_URI` | 同时配置才显示钉钉扫码。本机开发可复用 KM Media 的 `http://127.0.0.1:43827/auth/dingtalk/callback`，将 `CLIENT_HOME_PATH` 设为访问页面的实际来源（当前为 `http://localhost:11002`）。发起扫码时临时监听，回调完成或五分钟后释放。部署时回调必须与当前 Web 同源，路径为 `/login`，如 `https://studio.example.com/login`。在钉钉应用登记完全一致的地址，并确认网关可交换该应用的授权码 |
+| `KM_API_BASE_URL` | 可选。未设置或留空时使用 `https://aipaas.forwe.store/aipaas`。切换网关时填写含路径前缀的 HTTPS 根地址。仅允许本机开发使用 HTTP |
+| `KM_DINGTALK_CLIENT_ID`、`KM_DINGTALK_REDIRECT_URI` | 配置应用 ID 后，未指定回调时使用 `CLIENT_HOME_PATH` 的站点地址加 `/auth/dingtalk/callback`。在钉钉应用中登记实际回调。PM2 部署优先使用部署文件里的应用 ID，未填写时沿用本项目 `apps/api/.env` 中的公开应用 ID，不复制开发回调。本机开发时在钉钉应用的「登录与分享」中新增 `http://127.0.0.1:12002/auth/dingtalk/callback`，将 `KM_DINGTALK_REDIRECT_URI` 设为同一地址。保留 KM Media 原有的 `43827` 回调。OpenFlower 的 Web 服务直接处理新回调，支持从 `http://localhost:12002` 和 `http://127.0.0.1:12002` 发起登录。生产回调应与 Web 同源，例如 `https://studio.example.com/login`。确认网关可交换该应用的授权码 |
 | `KM_REGISTER_URL`、`KM_RESET_URL` | 统一账号中心的注册、找回密码页面，留空隐藏相应链接 |
+| `KM_MODEL_PREFERENCES` | 可选的个人模型清单。按 `users.kmSubject` 匹配认证平台、组织和用户，留空或未匹配的用户沿用组织目录 |
 | `MODELSELL_CREDENTIAL_ENCRYPTION_KEY` | 复用项目已有服务端加密密钥，保持稳定。不要覆盖已有环境的密钥 |
 
 数据库需要 [KmIdentity 迁移](../../apps/api/src/migrations/1795600000000-KmIdentity.ts)。在开发环境启用表结构同步时可由 TypeORM 创建字段。生产按仓库迁移流程执行，禁止启用开发同步。切换认证平台根地址会改变身份映射，先确认部署环境。登录保护沿用原 Turnstile 配置，将 Web 和管理端使用的验证域名填入 `OPENFLOWER_TURNSTILE_HOSTNAMES`，多个主机名用英文逗号分隔，不含协议和端口，未配置时沿用 openflower.cc。
@@ -21,9 +22,19 @@
 
 - [登录组件](../../apps/web/src/views/login/KmLogin.vue)用于独立页和全局弹窗。密码与钉钉都由 [KM 网关](../../apps/api/src/modules/auth/km-gateway.ts)向 AI-PaaS 换取身份。尚未接入独立 KMClaw 认证协议。
 - 本地映射按认证地址、组织和上游用户 ID 隔离。不同组织分别保存画布，不自动关联老账号或创建本地团队。切换组织需退出并重新登录。
-- `GET /api/auth/getInfo` 返回本地 `userInfo.id` 和 `userInfo.km`。后者含用户 ID、账号 ID、显示名、联系方式、组织、模型数组和目录异常标记。头像菜单可查看组织和上游模型。上游访问令牌仅在服务端加密缓存。
+- `GET /api/auth/getInfo` 返回本地 `userInfo.id` 和 `userInfo.km`。后者含用户 ID、账号 ID、显示名、联系方式、组织、模型数组和目录异常标记。头像菜单显示当前组织，进入「模型配置」可按类型查看和刷新可用模型。上游访问令牌仅在服务端加密缓存。
 - 本地 KM 会话最长 8 小时，仍受原 JWT 有效期约束。读取用户信息或模型目录时，成功结果缓存 60 秒，目录失败缓存 15 秒。上游确认登录过期时要求重新登录，本阶段未做自动续期。
 - `/models/list`、`/models/baseConfig` 和 `/modelDisplayConfig/list` 按当前组织的可见目录生成选项。未登录和原有账号继续使用原逻辑。
+
+### 按 KM Media 个人配置筛选模型
+
+在 API 本地 `.env` 或目标环境专用的 `deploy/.env.deploy.local` 里填入个人设置的快照，使用单引号包住 JSON。PM2 部署不会自动复制开发机的个人偏好。将示例中的 `<kmSubject>` 替换为该用户在 OpenFlower 的 `users.kmSubject`。只填写已保存并启用的上游模型 ID，按偏好排序，不填写地址或密钥。
+
+```dotenv
+KM_MODEL_PREFERENCES='{"<kmSubject>":{"chat":["deepseek-flash-official"],"image":["doubao-seedream-5-0-pro-260628"],"video":["doubao-seedance-2-0-fast-260128"]}}'
+```
+
+三个数组都要填写，空数组会停用对应类别。读取时会剔除重复项和当前组织未授权的模型。创作菜单还会过滤未适配的协议，并保留后台的启用、可见和排序设置。创作助手优先选用每类中排在最前且适合任务的模型，不再额外加入音频、音乐或 3D 工具。修改 KM Media 个人设置后需更新这份快照，API 进程重新加载环境变量后生效。
 
 ## 画布模型接入与管理范围
 
@@ -35,6 +46,10 @@
 | 画布图片生成 | GPT Image 2、2.5、2.6、部分 Gemini、Seedream 5 和千问 Image 2.0。千问当前仅适配 1024 或 2048 方图文生图。Gemini 预览版按像素尺寸提交，Nano Banana 2.1 按比例和分辨率档位提交。Gemini 和 GPT Image 2.6 限一张参考图。GPT Image 2.6 支持多部分表单编辑，暂不支持蒙版、标注、流式或 SVG 输出 |
 | 画布视频生成 | Seedance 2.0、2.0 Fast、2.5，按目录真实 ID 提交并轮询任务。自动时长按 4 秒处理，2.5 渠道将旧版 480p 请求归一为 720p，暂不支持草稿、编辑、延长 |
 
+上述 Seedance 渠道提交参考图和首尾帧时，优先复用图片模型提供的原始链接。服务端在当前用户已完成、未删除的图片生成记录中精确匹配 `/service_file/` 地址。仅当对应的 `originalUrl` 是可识别的火山 TOS HTTPS 签名链接、且有效期还剩 10 分钟以上时，才在提交视频模型时使用该链接。画布继续保存持久化地址，模型拒绝请求后不会自动重复提交。
+
+没有可复用链接时，服务端只读取 `localhostLink` 或 `localProxyLink` 指向的本机或内网 IP 下的 `/service_file/` 图片，将其作为完整的 Data URL 提交。其他公网链接、已有 Data URL 和 `asset://` 引用沿用原值。本地图片支持 PNG、JPEG、WebP，单张须小于 30 MB。为限制单次请求的内存使用，OpenFlower 将本次读取的原图总大小限制在 64 MB 以内。
+
 服务端发起生成时，按当前会话和组织从 `/api/aiznt/list` 返回的前 10 条记录中选择首个已启用且未脱敏的 Key。费用由 AI-PaaS 结算，已接入路径跳过本地积分。缺少 Key、模型无权限或支付人和登录人不一致时拒绝提交。图片、视频队列仅携带随机引用，凭证在 Redis 中加密保存两小时，过期后无法再凭此引用查询上游。对话使用当前请求的凭证。
 
 2026-12-20 只读核对的测试组织可匹配 106 个对话、12 个图片和 3 个视频模型。实际可用数随组织、上游目录和本地开关变化。其中 87 个走 Chat Completions，19 个走 Messages。普通对话保留自由文本和多轮消息，不强制 KM Media 结构化任务使用的 JSON 输出。上游返回用量时优先采用，缺失时兼容接口保留估算标记。图片、视频的默认请求已用 KM Media 网关适配器离线核对。目录匹配不代表所有模型和参数都通过了付费实测。
@@ -42,7 +57,7 @@
 **联调步骤**
 
 1. 检查手机号登录、扫码、取消、回调重放和多组织选择。确认同一组织下重复登录复用同一本地 ID，跨组织不会看到原画布。
-2. 对照上游 `/api/aiznt/manager/model/catalog/visible` 与头像菜单，再比对画布下拉项。使用空目录、故障目录和不同组织验证列表隔离。
+2. 对照上游 `/api/aiznt/manager/model/catalog/visible` 与「模型配置」中的可用模型，再比对画布下拉项。使用空目录、故障目录和不同组织验证列表隔离。
 3. 验证退出后刷新需重新登录、管理员原入口仍可用。确认部署域名的人机验证、弹窗和同源回调正常。
 
 4. 获准使用计费账号后分别验证对话、文生图、参考图编辑和视频生成。核对上游任务、组织账单、本地积分不扣减，以及无有效 Key 时不会使用公共额度。

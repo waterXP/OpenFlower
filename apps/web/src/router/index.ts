@@ -240,6 +240,7 @@ const routes: RouteRecordRaw[] = [
 	},
 	{
 		path: '/login',
+		alias: '/auth/dingtalk/callback',
 		name: 'Login',
 		component: () => import('@/views/login/index.vue'),
 	},

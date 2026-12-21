@@ -9,9 +9,13 @@ import {
   type ModelsellExecutionMode,
 } from '@/api/modelsell'
 import { useModelsellMode } from '@/composables/useModelsellMode'
+import { useAuthStore } from '@/store'
+import { accountFeatures } from '@/constants/accountFeatures'
 import ModelsellSuppliers from './ModelsellSuppliers.vue'
+import KmModelCatalog from './KmModelCatalog.vue'
 
 const message = useMessage()
+const auth = useAuthStore()
 const loading = ref(false)
 const saving = ref(false)
 const testing = ref(false)
@@ -124,12 +128,14 @@ async function remove() {
   message.success('自有KEY已删除')
 }
 
-onMounted(loadStatus)
+onMounted(() => {
+  if (accountFeatures.personalKey || !auth.userInfo.km) return loadStatus()
+})
 </script>
 
 <template>
   <NSpin :show="loading">
-    <div class="modelsell-panel">
+    <div v-if="accountFeatures.personalKey" class="modelsell-panel">
       <div class="modelsell-heading">
         <div>
           <div class="modelsell-title">模型使用模式</div>
@@ -206,6 +212,17 @@ onMounted(loadStatus)
           删除后将关闭自有KEY模式，是否继续？
         </NPopconfirm>
       </div>
+
+      <KmModelCatalog />
+    </div>
+    <div v-else class="modelsell-panel">
+      <KmModelCatalog v-if="auth.userInfo.km" />
+      <template v-else>
+        <div class="modelsell-title">模型使用模式</div>
+        <div v-if="!loading" class="modelsell-subtitle">
+          {{ status.executionMode === 'platform_subscription' ? '当前使用平台提供的模型服务。' : '当前沿用已保存的模型配置。' }}
+        </div>
+      </template>
     </div>
   </NSpin>
 </template>
@@ -234,5 +251,10 @@ onMounted(loadStatus)
 .mode-card__check { color: transparent; font-weight: 800; }
 .mode-card.selected .mode-card__check { color: #edcf83; }
 .modelsell-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-@media (max-width: 640px) { .mode-grid { grid-template-columns: 1fr; } }
+@media (max-width: 640px) {
+  .modelsell-panel { padding: 12px 0; gap: 12px; }
+  .modelsell-status { display: none; }
+  .mode-grid { grid-template-columns: 1fr; gap: 8px; }
+  .mode-card { padding: 10px; gap: 8px; min-height: 70px; }
+}
 </style>

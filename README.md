@@ -52,8 +52,8 @@ pnpm dev
 
 | 服务 | 地址 | 单独启动 |
 | --- | --- | --- |
-| 用户端 | <http://localhost:1002/home> | `pnpm --filter @openflower/web dev` |
-| 管理端 | <http://localhost:9000> | `pnpm --filter @openflower/admin dev` |
+| 用户端 | <http://localhost:12002/home> | `pnpm --filter @openflower/web dev` |
+| 管理端 | <http://localhost:12003> | `pnpm --filter @openflower/admin dev` |
 | API | <http://localhost:9522/api/config/queryFronet> | `pnpm --filter @openflower/api dev` |
 | 静态介绍页 | <http://localhost:4173> | `pnpm dev:landing` |
 

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { shallowRef, watch } from 'vue'
 import { createCanvasAgentExecutor, type CanvasAgentDependencies, type CanvasAgentNode, type CanvasAgentExecutionOptions, validateCanvasAgentAction } from '../src/views/canvas/agent/canvasAgentCommands'
+import { createCanvasAgentNodeHandler } from '../src/views/canvas/agent/canvasAgentNode'
 
 const scope: CanvasAgentExecutionOptions = { userId: 'user-1', canvasId: 'canvas-1', runId: 'run-1' }
 
@@ -30,6 +32,68 @@ function fixture() {
   const executor = createCanvasAgentExecutor(deps)
   return { executor, deps, state, nodes, locked }
 }
+
+describe('canvas Agent node creation', () => {
+  const actions = [
+    { id: 'create', type: 'create_node', nodeId: 'draft', nodeType: 'video' },
+    { id: 'generate', type: 'generate', nodeId: 'draft', prompt: '安静的咖啡馆' },
+  ]
+
+  it('waits for the canvas update before looking up and generating on the new video node', async () => {
+    const { executor, deps, nodes } = fixture()
+    // Vue Flow indexes nodes when the parent passes down its updated node list.
+    const added = shallowRef<CanvasAgentNode>()
+    watch(added, node => { if (node) nodes.set(node.id, node) }, { once: true })
+    const onCreated = vi.fn()
+    deps.createNode = createCanvasAgentNodeHandler({
+      create: input => {
+        added.value = { id: 'video-1', type: input.nodeType }
+        return added.value.id
+      },
+      findNode: deps.getNode,
+      onCreated,
+    })
+    const report = await executor.execute(actions, scope)
+    expect(report.results.map(result => result.status)).toEqual(['success', 'success'])
+    expect(onCreated).toHaveBeenCalledWith('video-1')
+    expect(deps.generate).toHaveBeenCalledExactlyOnceWith('video-1', { prompt: '安静的咖啡馆' }, expect.any(Object))
+  })
+
+  it('skips generation if the canvas rolled back the node but returned its ID', async () => {
+    const { executor, deps } = fixture()
+    const onCreated = vi.fn()
+    deps.createNode = createCanvasAgentNodeHandler({ create: () => 'rolled-back', findNode: deps.getNode, onCreated })
+    const report = await executor.execute(actions, scope)
+    expect(report.results.map(result => result.status)).toEqual(['error', 'skipped'])
+    expect(report.results[0].message).toContain('重新发送')
+    expect(report.nodeIdMap).toEqual({})
+    expect(onCreated).not.toHaveBeenCalled()
+    expect(deps.generate).not.toHaveBeenCalled()
+  })
+
+  it.each(['switch', 'stop'])('does not register the new node after a %s during the update', async action => {
+    const { executor, deps, state, nodes } = fixture()
+    const controller = new AbortController()
+    const onCreated = vi.fn()
+    deps.createNode = createCanvasAgentNodeHandler({
+      create: () => {
+        nodes.set('video-1', { id: 'video-1', type: 'video' })
+        queueMicrotask(() => {
+          if (action === 'switch') state.canvasId = 'canvas-2'
+          else controller.abort()
+        })
+        return 'video-1'
+      },
+      findNode: deps.getNode,
+      onCreated,
+    })
+    const report = await executor.execute(actions, { ...scope, signal: controller.signal })
+    expect(report.status).toBe(action === 'switch' ? 'failed' : 'stopped')
+    expect(report.nodeIdMap).toEqual({})
+    expect(onCreated).not.toHaveBeenCalled()
+    expect(deps.generate).not.toHaveBeenCalled()
+  })
+})
 
 describe('canvas Agent command execution', () => {
   it('maps a proposed node ID to its actual ID across actions and later tool rounds', async () => {

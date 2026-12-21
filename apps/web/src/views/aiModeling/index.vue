@@ -569,7 +569,7 @@ onMounted(() => {
     </template>
     <template #action>
       <n-button type="primary" :loading="loading" @click="createTask">
-        生成模型({{ globalConfig.clientIntegralIcon }}{{ globalConfig.tripo3dPrice }}{{ authStore.getPriceTypeName(globalConfig.tripo3d_integral_type) }})
+        生成模型
       </n-button>
     </template>
     <template #content>

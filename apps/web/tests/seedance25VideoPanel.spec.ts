@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import VideoPanel from '../src/views/canvas/components/panels/VideoPanel.vue'
 import { seedance25VideoCapabilities } from '../src/views/video/genericVideoPanel'
 
-vi.mock('@/store', () => ({ useAuthStore: () => ({ globalConfig: {} }) }))
+vi.mock('@/store', () => ({ useAuthStore: () => ({ globalConfig: {}, userInfo: {} }) }))
 vi.mock('@/locales', () => ({ t: (key: string) => key }))
 vi.mock('@/api/modelDisplayConfig', () => ({ fetchModelDisplayConfig: () => Promise.resolve([]) }))
 vi.mock('@/components/creation/ModelsellSupplierSelect.vue', () => ({ default: { template: '<div />' } }))
@@ -30,6 +30,16 @@ function panel(overrides: Record<string, any> = {}) {
 }
 
 describe('Seedance 2.5 canvas request', () => {
+  it('hides credit estimates while keeping the active generation stoppable', async () => {
+    const wrapper = panel({
+      isLoading: true,
+      modelOptions: [{ label: 'Seedance 2.5', value: 'seedance-2.5', deduct: 5, priceLabel: '5~20', capabilities: seedance25VideoCapabilities }],
+    })
+    expect(wrapper.text()).not.toMatch(/5~20|canvas.videoPanel.power/)
+    await wrapper.get('button.rounded-full.w-8').trigger('click')
+    expect(wrapper.emitted('stop')).toHaveLength(1)
+  })
+
   it('preserves all reference media and output controls on the canvas request path', () => {
     const wrapper = panel({
       refImages: Array.from({ length: 30 }, (_, n) => `https://example.com/${n}.png`),

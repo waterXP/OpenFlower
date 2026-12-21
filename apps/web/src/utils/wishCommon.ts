@@ -1,6 +1,5 @@
 import { SvgIcon } from "@/components/common"
 import axios from "axios"
-import { useAuthStore } from "@/store"
 import { useBasicLayout } from "@/hooks/useBasicLayout"
 import { resolveLobeIconUrl } from '@/utils/lobeIcon'
 
@@ -172,49 +171,9 @@ export const clearUpAllModeDataCate = (
 }
 // 模型渲染label
 export const renderModeLabel = (info: any) => {
-  const authStore = useAuthStore()
-  const globaelConfig = authStore.globalConfig
   const { childInfo, label, name, icon } = info
   if (label) {
-    const {
-      modelName,
-      deduct,
-      isMultimodal,
-      deductType,
-      icon,
-      maxModelTokens,
-      deductToken,
-      billingSource,
-    } = childInfo
-    // console.log('childInfo', info)
-    let modeType = authStore.getPriceTypeName(deductType)
-    // switch (deductType) {
-    // 	case 1:
-    // 		modeType = '普通'
-    // 		break
-    // 	case 2:
-    // 		modeType = '高级'
-    // 		break
-    // }
-    switch (maxModelTokens) {
-      case 1:
-        modeType = "普通"
-        break
-      case 2:
-        modeType = "高级"
-        break
-    }
-    // let token = 0
-    // if (maxModelTokens > 1000 && maxModelTokens < 1999) {
-    // 	token = 1
-    // } else if (maxModelTokens > 2000 && maxModelTokens < 2999) {
-    // 	token = 2
-    // } else if (maxModelTokens > 3000 && maxModelTokens < 3999) {
-    // 	token = 3
-    // } else if (maxModelTokens > 4000 && maxModelTokens < 4999) {
-    // 	token = 4
-    // }
-    // console.log('childInfo', childInfo)
+    const { modelName, isMultimodal, icon, maxModelTokens, billingSource } = childInfo
     return h(
       "div",
       {
@@ -290,19 +249,10 @@ export const renderModeLabel = (info: any) => {
                       ),
                     ]
                   ),
-                  h(
-                    "div",
-                    {
-                      class:
-                        "flex items-center justify-center gap-[5px] bg-[#FFEFF4] primaryRadius px-[5px] py-[1px] text-[black] border pt-[2px]",
-                    },
-                    [
-                      h("span", { class: "text-xs" }, [
-                        billingSource === "user_custom_api"
-                          ? "自定义 API"
-                          : `${globaelConfig.clientIntegralIcon} ${deductToken} tokens/ ${deduct} ${modeType}`,
-                      ]),
-                    ]
+                  billingSource === "user_custom_api" && h(
+                    "span",
+                    { class: "bg-[#FFEFF4] primaryRadius px-[5px] py-[1px] text-xs text-black border" },
+                    "自定义 API"
                   ),
                 ]
               ),

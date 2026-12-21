@@ -331,6 +331,7 @@ export default {
     themeSwitch: '主题切换',
     accountSettings: '账户管理',
     openMembership: '开通会员',
+    login: '登录',
     logout: '退出登录',
     myWallet: '我的钱包',
     personalCenter: '个人中心',
@@ -1504,7 +1505,6 @@ export default {
       noAssets: '暂无营销素材',
     },
     marketing: {
-      pill: '登陆免费领取算力',
       toastTitle: '新用户福利',
       toastDesc: '立即注册即可解锁 Sora 2 生成工具的全部访问权限',
       later: '稍后再说',

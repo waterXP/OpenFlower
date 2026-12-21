@@ -38,9 +38,7 @@ const createImg = async (type: Tp.speedType) => {
 		</div>
 		<drawBtns
 			relax-name="常规解析"
-			:relax-price="mjDrawConfig.relaxSpellParsingMjPrice"
 			fast-name="快速解析"
-			:fast-price="mjDrawConfig.fastSpellParsingMjPrice"
 			@create-img="createImg" />
 
 		<ul class="text-[12px] text-[#7B7D80] flex flex-col gap-1">

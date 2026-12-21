@@ -79,6 +79,36 @@ describe('canvas agent multi-turn runner', () => {
     expect(agent.messages.value.some(message => message.content === '节点被锁定')).toBe(true)
     expect(agent.phase.value).toBe('部分操作未完成')
   })
+  it('explains why generation was skipped and how to retry without referring to an operation log', async () => {
+    const { agent, requestTurn, execute } = await setup()
+    requestTurn.mockResolvedValueOnce({ message: '生成视频', done: false, actions: [
+      { id: 'a', type: 'create_node', nodeId: 'draft', nodeType: 'video' },
+      { id: 'b', type: 'generate', nodeId: 'draft', prompt: '安静的咖啡馆' },
+    ] })
+    execute.mockResolvedValueOnce({ status: 'failed', nodeIdMap: {}, results: [
+      { actionId: 'a', type: 'create_node', status: 'error', message: '未找到新节点，请稍后重新发送指令。' },
+      { actionId: 'b', type: 'generate', status: 'skipped', message: '前序动作失败，未执行' },
+    ] })
+    await agent.send('生成个视频吧')
+    const summary = agent.messages.value.at(-1)?.content
+    expect(summary).toContain('创建节点')
+    expect(summary).toContain('生成任务未提交')
+    expect(summary).toContain('请稍后重新发送指令')
+    expect(summary).not.toMatch(/操作记录|已保留/)
+  })
+  it('preserves an uncertain submission outcome without telling the user to resubmit', async () => {
+    const { agent, requestTurn, execute } = await setup()
+    requestTurn.mockResolvedValueOnce({ message: '生成视频', done: false, actions: [
+      { id: 'a', type: 'generate', nodeId: 'video', prompt: '安静的咖啡馆' },
+    ] })
+    execute.mockResolvedValueOnce({ status: 'failed', nodeIdMap: {}, results: [
+      { actionId: 'a', type: 'generate', status: 'error', message: '提交超时，请先确认任务状态' },
+    ] })
+    await agent.send('生成视频')
+    const summary = agent.messages.value.at(-1)?.content
+    expect(summary).toContain('提交超时，请先确认任务状态')
+    expect(summary).not.toMatch(/未提交|重新发送|重试/)
+  })
   it('bounds consecutive planning calls and does not auto-resume saved history', async () => {
     const { agent, requestTurn } = await setup()
     requestTurn.mockResolvedValue(plan)

@@ -23,7 +23,7 @@ vi.mock('@/components/creation/CreationModelSelect.vue', () => ({ default: { tem
 vi.mock('@/components/creation/ModelsellSupplierSelect.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/prompt/PromptPresetSelect.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/views/canvas/components/prompt/FocusPromptInput.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('@/store', () => ({ useAuthStore: () => ({ globalConfig: {} }) }))
+vi.mock('@/store', () => ({ useAuthStore: () => ({ globalConfig: {}, userInfo: {} }) }))
 vi.mock('@/views/canvas/composables/useFocusEdit', async () => {
   const { ref } = await import('vue')
   return { useFocusEdit: () => ({ isPickingMode: ref(false), selectedChips: ref([]) }) }
@@ -101,6 +101,7 @@ describe('Seedream 5.5 creation controls', () => {
       global: { stubs: { SvgIcon: true } },
     })
     await flushPromises()
+    expect(wrapper.text()).not.toContain('canvas.imagePanel.power')
     const selects = wrapper.findAllComponents(NSelect)
     const resolution = selects.find(select => select.props('options')?.some(option => option.value === '1.5K'))!
     const background = selects.find(select => select.props('options')?.some(option => option.value === 'transparent'))!

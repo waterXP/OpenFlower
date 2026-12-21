@@ -135,13 +135,16 @@ export function buildAgentContext(
     )
   const context = JSON.stringify({
     userRequest: run.prompt,
-    preferredModel: pinnedModel || '自动选择适合任务的模型',
+    preferredModel: pinnedModel || (models.some(model => model.preferred)
+      ? '用户没有指定模型时，优先使用各工具中标记为 preferred 且支持任务要求的模型'
+      : '自动选择适合任务的模型'),
     limits: { remainingTools: MAX_TOOL_CALLS - run.steps.length, remainingRounds: MAX_AGENT_ROUNDS - run.rounds },
     catalog: models
       .filter((model) => !model.disabledReason)
       .map((model) => ({
         tool: model.tool,
         model: model.model,
+        preferred: model.preferred,
         name: model.name,
         capabilities: compactCaps(model.capabilities),
       })),

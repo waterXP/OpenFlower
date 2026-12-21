@@ -10,6 +10,7 @@ import { useAppStore, useAuthStore, useGlobalStoreWithOut } from '@/store'
 import { useBasicLayout } from '@/hooks/useBasicLayout'
 import { useToRefsAppStore } from '@/store/wishAppStore'
 import { normalizeMenuItems } from '@/router/paths'
+import { accountFeatures } from '@/constants/accountFeatures'
 const Setting = defineAsyncComponent(
 	() => import('@/components/common/Setting/index.vue')
 )
@@ -148,7 +149,7 @@ const isCollapse = ref(false)
 
 const oprate = ref([
 	{ id: 1, tit: '通知', icon: 'ep:bell' },
-	{ id: 3, tit: '会员', icon: 'icon-park-outline:vip-one' },
+	...(accountFeatures.subscriptions ? [{ id: 3, tit: '会员', icon: 'icon-park-outline:vip-one' }] : []),
 ])
 function otherClick(item: (typeof oprate.value)[number]) {
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { MediaTaskStream } from '@/api/sse/mediaTaskStream'
 import { createParser } from 'eventsource-parser'
-import { ref, type Ref, onMounted, watch, onBeforeUnmount, h, nextTick, computed, defineAsyncComponent, provide } from 'vue'
+import { ref, type Ref, onMounted, watch, onBeforeUnmount, nextTick, computed, defineAsyncComponent, provide } from 'vue'
 import ELK from 'elkjs/lib/elk.bundled.js'
 import { useVueFlow, type Node, type Edge } from '@vue-flow/core'
 import '@vue-flow/core/dist/style.css'
@@ -163,6 +163,7 @@ import { useInpaintEdit } from './composables/useInpaintEdit'
 import CanvasAgentPanel from './components/panels/CanvasAgentPanel.vue'
 import { useCanvasAgent } from './agent/useCanvasAgent'
 import { createCanvasAgentExecutor, type CanvasAgentCommandContext } from './agent/canvasAgentCommands'
+import { createCanvasAgentNodeHandler } from './agent/canvasAgentNode'
 import { buildCanvasAgentContext, canvasAgentNodeFingerprint } from './agent/canvasAgentContext'
 import { buildCanvasAgentVideoRequest } from './agent/canvasAgentVideo'
 import { buildCanvasAgentImageRequest } from './agent/canvasAgentImage'
@@ -1287,80 +1288,6 @@ function onLLMPromptBlur() {
 
 const authStore2 = useAuthStore()
 const globalConfig = computed<Readonly<Record<string, unknown>>>(() => authStore2.globalConfig || {})
-function toNum(v: any, d = 0) { const n = Number(v); return isNaN(n) ? d : n }
-
-
-const seedanceDeduct = computed(() => {
-  const cfg = globalConfig.value
-  const mode = videoMode.value
-  if (!(mode === 'seedance-lite' || mode === 'seedance-pro')) return undefined
-  const dur = String(videoSeconds.value || 5)
-  const res = String(videoResolution.value || '720p')
-  const key = `${mode === 'seedance-lite' ? 'seedanceLitePrice' : 'seedanceProPrice'}_${dur}_${res}`
-  const v = cfg[key]
-  const n = Number(v)
-  return isNaN(n) ? undefined : n
-})
-
-const viduDeduct = computed(() => {
-  const cfg = globalConfig.value
-  const mode = videoMode.value
-  if (!(mode === 'viduq2' || mode === 'viduq2-pro' || mode === 'viduq2-turbo' || mode === 'viduq3-pro' || mode === 'viduq3-turbo')) return undefined
-  // 按 5/10 两档计费：≤5s 用 _5_ 档，>5s 用 _10_ 档（与后端保持一致）
-  const dur = Number(videoSeconds.value || 5) <= 5 ? '5' : '10'
-  const res = String(videoResolution.value || '720p')
-  const mdl = mode === 'viduq3-pro' ? 'viduQ3ProPrice' : (mode === 'viduq3-turbo' ? 'viduQ3TurboPrice' : (mode === 'viduq2-pro' ? 'viduQ2ProPrice' : (mode === 'viduq2-turbo' ? 'viduQ2TurboPrice' : 'viduQ2Price')))
-  const key = `${mdl}_${dur}_${res}`
-  const v = cfg[key]
-  const n = Number(v)
-  return isNaN(n) ? undefined : n
-})
-
-const wanDeduct = computed(() => {
-  const cfg = globalConfig.value
-  const mode = videoMode.value
-  if (mode === 'happyhorse') {
-    // HappyHorse 按秒计费（720P 9/s，1080P 16/s）
-    const s = Number(videoSeconds.value || 5)
-    const r = String(videoResolution.value || '720P').toUpperCase()
-    if (r === '1080P') {
-      const rate = toNum(cfg.happyhorseRate1080P, 16)
-      return Math.ceil(s * rate)
-    } else {
-      const rate = toNum(cfg.happyhorseRate720P, 9)
-      return Math.ceil(s * rate)
-    }
-  }
-  if (mode === 'wan2.7') {
-    // Wan2.7 动态公式计费
-    const s = Number(videoSeconds.value || 5)
-    const r = String(videoResolution.value || '1080P').toUpperCase()
-    if (r === '1080P') {
-      const base = toNum(cfg.wan27Base1080P, 20)
-      const step = toNum(cfg.wan27Step1080P, 10)
-      return base + Math.max(0, s - 2) * step
-    } else {
-      const base = toNum(cfg.wan27Base720P, 12)
-      const step = toNum(cfg.wan27Step720P, 6)
-      return base + Math.max(0, s - 2) * step
-    }
-  }
-  if (mode !== 'wan2.5') return undefined
-  const dur = String(videoSeconds.value || 5)
-  const res = String(videoResolution.value || '720P').toUpperCase()
-  const candidates = [
-    `wan25Price_${dur}_${res}`,
-    `wan2_5Price_${dur}_${res}`,
-    `wanPrice_${dur}_${res}`,
-    `wanVideoPrice_${dur}_${res}`,
-  ]
-  for (const k of candidates) {
-    const n = Number(cfg[k])
-    if (!isNaN(n)) return n
-  }
-  return undefined
-})
-
 function orderConnectedRefs(connected: string[], savedOrder: string[]) {
   const current = Array.from(new Set((connected || []).map((u) => String(u || '').trim()).filter(Boolean)))
   const saved = Array.from(new Set((savedOrder || []).map((u) => String(u || '').trim()).filter(Boolean)))
@@ -2155,17 +2082,6 @@ function shouldFreezeSizeWriteDuringGroupDrag(id: string) {
   if (!g) return false
   return g.groups.some((group) => group.members.some((m) => String(m.id || '') === String(id)))
 }
-function renderModelLabel(option: any) {
-  const left = h('div', { style: 'display:flex;align-items:center;gap:8px;' }, [
-    option.icon ? h('img', { src: String(option.icon).replace(/`/g, ''), style: 'width:18px;height:18px;border-radius:4px;object-fit:cover;' }) : null,
-    h('span', null, option.label || ''),
-  ])
-  const hasCost = typeof option.deduct === 'number'
-  const costText = hasCost ? (option.deduct === 0 ? '免费' : `⚡x${option.deduct}`) : null
-  const right = hasCost ? h('span', { style: 'color:#94a3b8;font-size:12px;margin-left:auto;' }, costText as any) : null
-  return h('div', { style: 'display:flex;align-items:center;gap:8px;justify-content:space-between;width:100%;' }, right ? [left, right] : [left])
-}
-
 function registerNodeEl(id: string, el: Element | null) {
   if (nodeObservers[id]) nodeObservers[id].disconnect()
   if (!el) return
@@ -8502,15 +8418,17 @@ const agentExecutor = createCanvasAgentExecutor({
       if (before && node && before !== canvasAgentNodeFingerprint(node)) throw new Error('节点在助手思考期间已发生变化，请重新发送指令')
     }
   },
-  createNode: (input, context) => {
-    context.assertCurrent()
-    const rightmost = (nodes.value as any[]).reduce((right, node) => Math.max(right, Number(node.position?.x || 0) + Number(node.dimensions?.width || 320)), -420)
-    const id = createNodeAt(input.nodeType, { title: input.title, content: input.content }, { flowPos: { x: input.x ?? rightmost + 100, y: input.y ?? 0 } })
-    if (!findNode(id)) throw new Error('创建节点未完成，请等待画布同步后再试')
-    agentCreatedNodes.add(id)
-    rememberAgentNode(id)
-    return id
-  },
+  createNode: createCanvasAgentNodeHandler({
+    create: input => {
+      const rightmost = (nodes.value as any[]).reduce((right, node) => Math.max(right, Number(node.position?.x || 0) + Number(node.dimensions?.width || 320)), -420)
+      return createNodeAt(input.nodeType, { title: input.title, content: input.content }, { flowPos: { x: input.x ?? rightmost + 100, y: input.y ?? 0 } })
+    },
+    findNode,
+    onCreated: id => {
+      agentCreatedNodes.add(id)
+      rememberAgentNode(id)
+    },
+  }),
   updateNode: (id, patch, context) => {
     context.assertCurrent()
     const before = { ...((findNode(id) as any)?.data || {}) }
@@ -8945,7 +8863,6 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
         :textRefs="llmTextRefs"
         :mediaRefs="(llmActiveNodeId ? getConnectedImageRefs(llmActiveNodeId) : [])"
         :isLoading="isNodeLoading(llmActiveNodeId)"
-        :renderLabel="renderModelLabel"
         @update:prompt="(v:string)=>llmPrompt=v"
         @prompt-blur="onLLMPromptBlur"
         @update:model="(v:string)=>llmModel=v"
@@ -9035,9 +8952,6 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
         :seedanceOptions="videoSeedanceOptions"
         @update:seedanceOptions="updateSeedanceOptions"
         :seedanceAdvancedEnabled="videoSeedanceAdvancedEnabled"
-        :seedanceDeduct="seedanceDeduct as any"
-        :wanDeduct="wanDeduct as any"
-        :viduDeduct="viduDeduct as any"
         :resolution="videoResolution"
         :soraVersion="videoSoraVersion"
         :soraHd="videoSoraHd"

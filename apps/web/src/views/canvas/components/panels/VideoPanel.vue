@@ -15,11 +15,11 @@ import GenericVideoPanel from '@/views/video/components/GenericVideoPanel.vue'
 import { buildGenericVideoPayload, createGenericVideoForm, normalizeGenericVideoCapabilities, seedance25VideoCapabilities, validateGenericVideoForm } from '@/views/video/genericVideoPanel'
 import { isSeedance25CanvasMode, normalizeSeedance25Options, type Seedance25CanvasOptions } from '../../composables/utils/seedance25Canvas'
 
-type ModelOption = { label: string; value: string; icon?: string; desc?: string; deduct?: number; eta?: string; priceLabel?: string; capabilities?: Record<string, any> }
+type ModelOption = { label: string; value: string; icon?: string; desc?: string; eta?: string; capabilities?: Record<string, any> }
 type SubjectOption = { id: string; name: string; desc?: string; voice_id?: string; images: string[]; scope: 'mine' | 'team'; assetId: string }
 type MediaMentionOption = { token: string; label: string; mediaType: 'image' | 'video' | 'audio'; url: string; index: number; sourceNodeId?: string; title?: string }
 
-const props = defineProps<{ activeId: string | null; pos: { x: number; y: number } | null; headImage: string | null; tailImage: string | null; refImages: string[]; refVideos?: string[]; referenceAudioMetas?: SeedanceReferenceAudioMeta[]; textRefs?: Array<{ id: string; label: string; content: string }>; prompt: string; mode: string; aspect: string; seconds: number; resolution?: string; wanShotType?: 'single'|'multi'; wanPromptExtend?: boolean; wanAudioUrl?: string; seedanceDeduct?: number; wanDeduct?: number; viduDeduct?: number; modelOptions?: ModelOption[]; isLoading: boolean; soraVersion?: 'sora-2'|'sora-2-pro'; soraHd?: boolean; readonly?: boolean; embedded?: boolean; subjectOptions?: SubjectOption[]; focusRefs?: FocusChip[]; videoInputType?: 'head-tail' | 'reference'; seedanceGenerateAudio?: boolean; seedanceOptions?: Seedance25CanvasOptions; seedanceAdvancedEnabled?: boolean; mediaMentionOptions?: MediaMentionOption[]; referencedImageIndices?: number[]; referencedVideoIndices?: number[]; canvasId?: string; refreshBalance?: () => void | Promise<void> }>()
+const props = defineProps<{ activeId: string | null; pos: { x: number; y: number } | null; headImage: string | null; tailImage: string | null; refImages: string[]; refVideos?: string[]; referenceAudioMetas?: SeedanceReferenceAudioMeta[]; textRefs?: Array<{ id: string; label: string; content: string }>; prompt: string; mode: string; aspect: string; seconds: number; resolution?: string; wanShotType?: 'single'|'multi'; wanPromptExtend?: boolean; wanAudioUrl?: string; modelOptions?: ModelOption[]; isLoading: boolean; soraVersion?: 'sora-2'|'sora-2-pro'; soraHd?: boolean; readonly?: boolean; embedded?: boolean; subjectOptions?: SubjectOption[]; focusRefs?: FocusChip[]; videoInputType?: 'head-tail' | 'reference'; seedanceGenerateAudio?: boolean; seedanceOptions?: Seedance25CanvasOptions; seedanceAdvancedEnabled?: boolean; mediaMentionOptions?: MediaMentionOption[]; referencedImageIndices?: number[]; referencedVideoIndices?: number[]; canvasId?: string; refreshBalance?: () => void | Promise<void> }>()
 const emit = defineEmits<{ (e: 'drop-head'): void; (e: 'drop-tail'): void; (e: 'drop-refs', i?: number): void; (e: 'drag-start', type: 'head'|'tail'|'refs', i: number | null, url: string): void; (e: 'reorder-refs', urls: string[]): void; (e: 'remove-ref', payload: { type: 'image' | 'video'; url: string }): void; (e: 'refs-reordered', mediaType: 'image' | 'video' | 'audio'): void; (e: 'update:prompt', v: string): void; (e: 'update:mode', v: string): void; (e: 'update:aspect', v: string): void; (e: 'update:seconds', v: number): void; (e: 'update:resolution', v: string): void; (e: 'update:wanShotType', v: 'single'|'multi'): void; (e: 'update:wanPromptExtend', v: boolean): void; (e: 'update:wanAudioUrl', v: string): void; (e: 'update:refVideos', v: string[]): void; (e: 'update:referenceAudioMetas', v: SeedanceReferenceAudioMeta[]): void; (e: 'update:soraVersion', v: 'sora-2'|'sora-2-pro'): void; (e: 'update:soraHd', v: boolean): void; (e: 'send', payload?: any): void; (e: 'stop'): void; (e: 'preview', url: string): void; (e: 'prompt-blur'): void; (e: 'text-drag-start', i: number): void; (e: 'text-drop', i: number): void; (e: 'update:focusRefs', v: FocusChip[]): void; (e: 'enter-focus-pick'): void; (e: 'update:videoInputType', v: 'head-tail' | 'reference'): void; (e: 'update:seedanceGenerateAudio', v: boolean): void; (e: 'update:seedanceOptions', v: Seedance25CanvasOptions): void; (e: 'update:seedanceAdvancedEnabled', v: boolean): void; (e: 'media-mention', option: MediaMentionOption): void }>()
 
 // ── 焦点编辑 ──
@@ -252,7 +252,6 @@ function onResolutionChange(v: string) {
 
 const authStore = useAuthStore()
 const globalConfig = computed<Readonly<Record<string, unknown>>>(() => authStore.globalConfig || {})
-function toNum(v: unknown, d = 0) { const n = Number(v); return isNaN(n) ? d : n }
 
 const promptExtraEl = ref<HTMLElement | null>(null)
 const promptExtraElOld = ref<HTMLElement | null>(null)
@@ -503,139 +502,37 @@ onMounted(() => {
     .catch(() => {})
 })
 
-// Price calculation helpers
-function getPriceRange(baseKey: string, modelType: 'vidu' | 'kling' | 'wan' | 'seedance' | 'minimax' = 'vidu'): string {
-  const base = toNum(globalConfig.value[baseKey], 0)
-
-  if (modelType === 'vidu') {
-    let prefix = ''
-    if (baseKey === 'videoViduPrice') prefix = 'viduQ2Price'
-    if (baseKey === 'videoViduProPrice') prefix = 'viduQ2ProPrice'
-    if (baseKey === 'videoViduTurboPrice') prefix = 'viduQ2TurboPrice'
-    if (baseKey === 'videoViduQ3ProPrice') prefix = 'viduQ3ProPrice'
-    if (baseKey === 'videoViduQ3TurboPrice') prefix = 'viduQ3TurboPrice'
-
-    if (prefix) {
-       const p5_540 = globalConfig.value[`${prefix}_5_540p`] || base
-       const p10_1080 = globalConfig.value[`${prefix}_10_1080p`]
-       if (p10_1080 && Number(p10_1080) > Number(p5_540)) {
-         return `${p5_540}~${p10_1080}`
-       }
-    }
-  }
-
-  if (modelType === 'kling') {
-    // Kling keys: kelingStdPrice5, kelingStdPrice10, kelingProPrice5, kelingProPrice10, etc.
-    // Determine prefix based on baseKey
-    // Kling 1.6: kelingV16...
-    // Kling 2.1: kelingV21...
-    // Kling 2.5: kelingV25Turbo...
-    // Default fallback to base keling...
-
-    let prefix = 'keling'
-    if (baseKey === 'videoKling16Price') prefix = 'kelingV16'
-    if (baseKey === 'videoKling21Price') prefix = 'kelingV21'
-    if (baseKey === 'videoKling25Price') prefix = 'kelingV25Turbo' // Assuming 2.5 maps to V25Turbo based on config
-    if (baseKey === 'videoKling26Price') prefix = 'kelingV26'
-    if (baseKey === 'videoKlingO1Price') prefix = 'kelingO1'
-
-    // Check Std 5s vs Pro 10s (max range)
-    const p5 = globalConfig.value[`${prefix}StdPrice5`] || globalConfig.value[`${prefix}Price5`] || base
-    const p10 = globalConfig.value[`${prefix}ProPrice10`] || globalConfig.value[`${prefix}Price10`]
-
-    // If we can't find specific V16/V21 keys, try generic kelingStdPrice5
-    const minP = p5
-    const maxP = p10 || globalConfig.value[`${prefix}StdPrice10`]
-
-    if (maxP && Number(maxP) > Number(minP)) {
-      return `${minP}~${maxP}`
-    }
-  }
-
-  if (modelType === 'wan') {
-    // Wan keys: wan25Price_5_480P (Note Uppercase P)
-    let prefix = 'wan25Price'
-    if (baseKey === 'videoWan21Price') prefix = 'wan22Price' // If we had a separate key
-    if (baseKey === 'wan26Price') prefix = 'wan26Price'
-
-    if (prefix === 'wan26Price') {
-       const p5_720 = globalConfig.value[`${prefix}_5_720P`] || base
-       const p15_1080 = globalConfig.value[`${prefix}_15_1080P`]
-       if (p15_1080 && Number(p15_1080) > Number(p5_720)) {
-         return `${p5_720}~${p15_1080}`
-       }
-    } else {
-        const p5_480 = globalConfig.value[`${prefix}_5_480P`] || base
-        const p10_1080 = globalConfig.value[`${prefix}_10_1080P`]
-
-        if (p10_1080 && Number(p10_1080) > Number(p5_480)) {
-          return `${p5_480}~${p10_1080}`
-        }
-    }
-  }
-
-  if (modelType === 'seedance') {
-    // Seedance keys: seedanceLitePrice_5_480p
-    let prefix = 'seedanceLitePrice'
-    if (baseKey === 'videoSeedanceProPrice') prefix = 'seedanceProPrice'
-    if (baseKey === 'videoSeedance20Price') prefix = 'seedance20Price'
-
-    const p5_480 = globalConfig.value[`${prefix}_5_480p`] || base
-    const p10_1080 = globalConfig.value[`${prefix}_10_1080p`]
-
-    if (p10_1080 && Number(p10_1080) > Number(p5_480)) {
-      return `${p5_480}~${p10_1080}`
-    }
-  }
-
-  if (modelType === 'minimax') {
-    // Hailuo keys: minimaxHailuo23Price768P6
-    // Hailuo-Fast keys: minimaxHailuo23FastPrice768P6
-    let prefix = 'minimaxHailuo23Price'
-    if (baseKey === 'minimaxHailuo23FastPrice') prefix = 'minimaxHailuo23FastPrice'
-
-    const p6_768 = globalConfig.value[`${prefix}768P6`] || base
-    const p10_1080 = globalConfig.value[`${prefix}1080P10`]
-
-    if (p10_1080 && Number(p10_1080) > Number(p6_768)) {
-      return `${p6_768}~${p10_1080}`
-    }
-  }
-
-  return ''
-}
-
 const defaultModelOptions = computed<ModelOption[]>(() => {
   const opts: ModelOption[] = [
-    { label: 'Seedance 2.5', value: 'seedance-2.5', desc: '多模态视频生成、编辑与延长', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/jimeng-color.png', deduct: toNum(Reflect.get(globalConfig.value, 'videoSeedance20Price'), 5), eta: '3min', capabilities: seedance25VideoCapabilities },
-    { label: 'Seedance 2.0', value: 'seedance-2.0', desc: '即梦 多模态视频生成', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/jimeng-color.png', deduct: toNum(globalConfig.value.videoSeedance20Price, 5), priceLabel: getPriceRange('videoSeedance20Price', 'seedance'), eta: '3min' },
-    { label: 'Seedance 2.0 Fast', value: 'seedance-2.0-fast', desc: '即梦 2.0 极速版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/jimeng-color.png', deduct: toNum(globalConfig.value.videoSeedance20Price, 5), priceLabel: getPriceRange('videoSeedance20Price', 'seedance'), eta: '2min' },
-    { label: 'HappyHorse 1.0', value: 'happyhorse', desc: '阿里 HappyHorse 1.0 文生/图生视频，720P/1080P 高质量，按秒计费', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/bailian-color.png', deduct: toNum(globalConfig.value.happyhorseRate720P, 9), priceLabel: '', eta: '2min' },
-    { label: 'Sora 2.0', value: 'sora2', desc: 'OpenAI 发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/openai.png', deduct: toNum(globalConfig.value.sora2Price, 5), eta: '5min' },
-    { label: 'Veo 3.1', value: 'veo3.1', desc: 'Google Veo 3.1 文生视频', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', deduct: toNum(globalConfig.value.veo31Price, 2), eta: '1-3min' },
-    { label: 'Veo 3.1 Pro', value: 'veo3.1-pro', desc: 'Veo 3.1 Pro 高质量', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', deduct: toNum(globalConfig.value.veo31ProPrice, 3), eta: '1-3min' },
-    { label: 'Veo 3.1 Components', value: 'veo3.1-components', desc: 'Veo 3.1 多图参考', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', deduct: toNum(globalConfig.value.veo31ComponentsPrice, 2), eta: '1-3min' },
-    { label: 'Hailuo 2.3', value: 'minimax-hailuo-2.3', desc: 'MiniMax Hailuo 2.3 视频生成', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/minimax-color.png', deduct: toNum(globalConfig.value.minimaxHailuo23Price768P6, 4), priceLabel: getPriceRange('minimaxHailuo23Price', 'minimax'), eta: '2min' },
-    { label: 'Hailuo 2.3 Fast', value: 'minimax-hailuo-2.3-fast', desc: 'MiniMax Hailuo 2.3 Fast 极速版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/minimax-color.png', deduct: toNum(globalConfig.value.minimaxHailuo23FastPrice768P6, 4), priceLabel: getPriceRange('minimaxHailuo23FastPrice', 'minimax'), eta: '1min' },
-    { label: 'Hailuo S2V-01', value: 'minimax-s2v-01', desc: 'MiniMax S2V-01 视频生成', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/minimax-color.png', deduct: toNum(globalConfig.value.minimaxS2V01Price, 4), eta: '2min' },
-    { label: 'Kling 2.6', value: 'kling-video-v2-6', desc: '打通“音”“画”两个世界：音画同出，高度协调节奏、情绪与叙事表达', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/kling-color.png', deduct: toNum(globalConfig.value.videoKlingPrice, 5), priceLabel: getPriceRange('videoKling26Price', 'kling'), eta: '3min' },
-    // { label: 'Kling O1', value: 'kling-video-o1', desc: '输入任何内容，支持多模态视频生成 · 统一创作与修改 · 解决视频一致性问题 · 强大组合，创意更多', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/kling-color.png', deduct: toNum(globalConfig.value.videoKlingPrice, 5), priceLabel: getPriceRange('videoKlingO1Price', 'kling'), eta: '3min' },
-    { label: 'Kling 2.5', value: 'kling-2.5', desc: '快手发布的视频生成模型 2.5', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/kling-color.png', deduct: toNum(globalConfig.value.videoKlingPrice, 5), priceLabel: getPriceRange('videoKling25Price', 'kling'), eta: '3min' },
-    { label: 'Kling 2.1', value: 'kling-2.1', desc: '快手发布的视频生成模型 2.1', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/kling-color.png', deduct: toNum(globalConfig.value.videoKlingPrice, 5), priceLabel: getPriceRange('videoKling21Price', 'kling'), eta: '3min' },
-    { label: 'Kling 1.6', value: 'kling-v1-6', desc: '快手发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/kling-color.png', deduct: toNum(globalConfig.value.videoKlingPrice, 5), priceLabel: getPriceRange('videoKling16Price', 'kling'), eta: '3min' },
-    { label: 'Seedance Lite', value: 'seedance-lite', desc: '即梦 Lite', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/jimeng-color.png', deduct: toNum(globalConfig.value.videoSeedanceLitePrice, 4), priceLabel: getPriceRange('videoSeedanceLitePrice', 'seedance'), eta: '2min' },
-    { label: 'Seedance Pro', value: 'seedance-pro', desc: '即梦 Pro', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/jimeng-color.png', deduct: toNum(globalConfig.value.videoSeedanceProPrice, 6), priceLabel: getPriceRange('videoSeedanceProPrice', 'seedance'), eta: '3min' },
-    { label: 'Luma Ray 2', value: 'ray-2', desc: 'Luma 发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/luma.png', deduct: toNum(globalConfig.value.videoLumaPrice, 4), eta: '3min' },
-    { label: 'Pika 2.0', value: 'pika-2.0', desc: 'Pika 发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/pika.png', deduct: toNum(globalConfig.value.videoPikaPrice, 4), eta: '2min' },
-    { label: 'Runway Gen-3', value: 'gen3a_turbo', desc: 'Runway 发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/runway.png', deduct: toNum(globalConfig.value.videoRunwayPrice, 5), eta: '3min' },
-    { label: 'Vidu Q3 Pro', value: 'viduq3-pro', desc: '高效生成优质音视频内容，让视频内容更生动、更形象、更立体，效果更好', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/vidu-color.png', deduct: toNum(globalConfig.value.videoViduQ3ProPrice, 6), priceLabel: getPriceRange('videoViduQ3ProPrice', 'vidu'), eta: '3min' },
-    { label: 'Vidu Q3 Turbo', value: 'viduq3-turbo', desc: '对比viduq3-pro，生成速度更快', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/vidu-color.png', deduct: toNum(globalConfig.value.videoViduQ3TurboPrice, 3), priceLabel: getPriceRange('videoViduQ3TurboPrice', 'vidu'), eta: '1min' },
-    { label: 'Vidu Q2 Pro', value: 'viduq2-pro', desc: 'Vidu 2.0 高清版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/vidu-color.png', deduct: toNum(globalConfig.value.videoViduProPrice, 6), priceLabel: getPriceRange('videoViduProPrice', 'vidu'), eta: '3min' },
-    { label: 'Vidu Q2 Turbo', value: 'viduq2-turbo', desc: 'Vidu 2.0 极速版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/vidu-color.png', deduct: toNum(globalConfig.value.videoViduTurboPrice, 3), priceLabel: getPriceRange('videoViduTurboPrice', 'vidu'), eta: '1min' },
-    { label: 'Vidu Q2', value: 'viduq2', desc: '生数科技发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/vidu-color.png', deduct: toNum(globalConfig.value.videoViduPrice, 4), priceLabel: getPriceRange('videoViduPrice', 'vidu'), eta: '2min' },
-    { label: 'Wan 2.7', value: 'wan2.7', desc: '阿里万相 2.7，支持文生/图生/参考生/视频编辑，2~15秒灵活时长', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/bailian-color.png', deduct: 12, priceLabel: '12~150', eta: '2min' },
-    { label: 'Wan 2.6', value: 'wan2.6', desc: '阿里万相实验室发布的视频生成模型，支持文生/首尾帧生视频与参考音频/视频', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/bailian-color.png', deduct: toNum(globalConfig.value.videoWanPrice, 4), priceLabel: getPriceRange('wan26Price', 'wan'), eta: '2min' },
-    { label: 'Wan 2.5', value: 'wan2.5', desc: '阿里万相实验室发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/bailian-color.png', deduct: toNum(globalConfig.value.videoWanPrice, 4), priceLabel: getPriceRange('videoWanPrice', 'wan'), eta: '2min' },
+    { label: 'Seedance 2.5', value: 'seedance-2.5', desc: '多模态视频生成、编辑与延长', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/jimeng-color.png', eta: '3min', capabilities: seedance25VideoCapabilities },
+    { label: 'Seedance 2.0', value: 'seedance-2.0', desc: '即梦 多模态视频生成', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/jimeng-color.png', eta: '3min' },
+    { label: 'Seedance 2.0 Fast', value: 'seedance-2.0-fast', desc: '即梦 2.0 极速版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/jimeng-color.png', eta: '2min' },
+    { label: 'HappyHorse 1.0', value: 'happyhorse', desc: '阿里 HappyHorse 1.0 文生/图生视频，720P/1080P 高质量，按秒计费', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/bailian-color.png', eta: '2min' },
+    { label: 'Sora 2.0', value: 'sora2', desc: 'OpenAI 发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/openai.png', eta: '5min' },
+    { label: 'Veo 3.1', value: 'veo3.1', desc: 'Google Veo 3.1 文生视频', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', eta: '1-3min' },
+    { label: 'Veo 3.1 Pro', value: 'veo3.1-pro', desc: 'Veo 3.1 Pro 高质量', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', eta: '1-3min' },
+    { label: 'Veo 3.1 Components', value: 'veo3.1-components', desc: 'Veo 3.1 多图参考', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', eta: '1-3min' },
+    { label: 'Hailuo 2.3', value: 'minimax-hailuo-2.3', desc: 'MiniMax Hailuo 2.3 视频生成', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/minimax-color.png', eta: '2min' },
+    { label: 'Hailuo 2.3 Fast', value: 'minimax-hailuo-2.3-fast', desc: 'MiniMax Hailuo 2.3 Fast 极速版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/minimax-color.png', eta: '1min' },
+    { label: 'Hailuo S2V-01', value: 'minimax-s2v-01', desc: 'MiniMax S2V-01 视频生成', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/minimax-color.png', eta: '2min' },
+    { label: 'Kling 2.6', value: 'kling-video-v2-6', desc: '打通“音”“画”两个世界：音画同出，高度协调节奏、情绪与叙事表达', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/kling-color.png', eta: '3min' },
+    // { label: 'Kling O1', value: 'kling-video-o1', desc: '输入任何内容，支持多模态视频生成 · 统一创作与修改 · 解决视频一致性问题 · 强大组合，创意更多', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/kling-color.png', eta: '3min' },
+    { label: 'Kling 2.5', value: 'kling-2.5', desc: '快手发布的视频生成模型 2.5', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/kling-color.png', eta: '3min' },
+    { label: 'Kling 2.1', value: 'kling-2.1', desc: '快手发布的视频生成模型 2.1', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/kling-color.png', eta: '3min' },
+    { label: 'Kling 1.6', value: 'kling-v1-6', desc: '快手发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/kling-color.png', eta: '3min' },
+    { label: 'Seedance Lite', value: 'seedance-lite', desc: '即梦 Lite', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/jimeng-color.png', eta: '2min' },
+    { label: 'Seedance Pro', value: 'seedance-pro', desc: '即梦 Pro', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/jimeng-color.png', eta: '3min' },
+    { label: 'Luma Ray 2', value: 'ray-2', desc: 'Luma 发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/luma.png', eta: '3min' },
+    { label: 'Pika 2.0', value: 'pika-2.0', desc: 'Pika 发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/pika.png', eta: '2min' },
+    { label: 'Runway Gen-3', value: 'gen3a_turbo', desc: 'Runway 发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/runway.png', eta: '3min' },
+    { label: 'Vidu Q3 Pro', value: 'viduq3-pro', desc: '高效生成优质音视频内容，让视频内容更生动、更形象、更立体，效果更好', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/vidu-color.png', eta: '3min' },
+    { label: 'Vidu Q3 Turbo', value: 'viduq3-turbo', desc: '对比viduq3-pro，生成速度更快', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/vidu-color.png', eta: '1min' },
+    { label: 'Vidu Q2 Pro', value: 'viduq2-pro', desc: 'Vidu 2.0 高清版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/vidu-color.png', eta: '3min' },
+    { label: 'Vidu Q2 Turbo', value: 'viduq2-turbo', desc: 'Vidu 2.0 极速版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/vidu-color.png', eta: '1min' },
+    { label: 'Vidu Q2', value: 'viduq2', desc: '生数科技发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/vidu-color.png', eta: '2min' },
+    { label: 'Wan 2.7', value: 'wan2.7', desc: '阿里万相 2.7，支持文生/图生/参考生/视频编辑，2~15秒灵活时长', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/bailian-color.png', eta: '2min' },
+    { label: 'Wan 2.6', value: 'wan2.6', desc: '阿里万相实验室发布的视频生成模型，支持文生/首尾帧生视频与参考音频/视频', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/bailian-color.png', eta: '2min' },
+    { label: 'Wan 2.5', value: 'wan2.5', desc: '阿里万相实验室发布的视频生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/1.75.0/files/dark/bailian-color.png', eta: '2min' },
   ]
   const cfg = globalConfig.value
   const statusMap: Record<string, unknown> = {
@@ -1048,150 +945,6 @@ function currentGenericVideoForm() {
     generateAudio: seedance20GenerateAudio.value,
   }
 }
-
-const finalPrice = computed(() => {
-  const m = props.mode
-  const s = props.seconds
-  const r = props.resolution
-
-  if (selectedCapabilities.value.runtimeMode === 'grokModel' || String(m).startsWith('grok-imagine-video')) {
-    return toNum(globalConfig.value[s === 10 ? 'grokPrice10' : 'grokPrice6'], 1)
-  }
-
-  // Vidu Pricing Logic
-  if (ui.value.priceKind === 'vidu') {
-    let prefix = ''
-    if (m === 'viduq2') prefix = 'viduQ2Price'
-    else if (m === 'viduq2-pro') prefix = 'viduQ2ProPrice'
-    else if (m === 'viduq2-turbo') prefix = 'viduQ2TurboPrice'
-    else if (m === 'viduq3-pro') prefix = 'viduQ3ProPrice'
-    else if (m === 'viduq3-turbo') prefix = 'viduQ3TurboPrice'
-
-    if (prefix) {
-      // Bucket seconds: 1-5 -> 5, 6-10 -> 10
-      const bucketS = s >= 1 && s <= 5 ? 5 : (s >= 6 && s <= 10 ? 10 : s)
-      const key = `${prefix}_${bucketS}_${r}`
-      const val = globalConfig.value[key]
-      if (val !== undefined && val !== null && val !== '') return toNum(val)
-    }
-  }
-
-  // Kling Pricing Logic
-  if (ui.value.priceKind === 'kling') {
-    let prefix = 'keling'
-    if (m === 'kling-v1-6') prefix = 'kelingV16'
-    else if (m === 'kling-2.1') prefix = 'kelingV21'
-    else if (m === 'kling-2.5') prefix = 'kelingV25Turbo'
-
-    // Kling keys format: prefix + Mode + Price + Seconds (e.g. kelingV16StdPrice5)
-    // Mode is 'Std' or 'Pro'.
-    // Assuming 'std' is default if klingMode not set, but we have klingMode ref.
-    const modeStr = klingMode.value === 'pro' ? 'Pro' : 'Std'
-    const bucketS = s >= 1 && s <= 5 ? 5 : 10
-
-    const key = `${prefix}${modeStr}Price${bucketS}`
-    const val = globalConfig.value[key]
-    if (val !== undefined && val !== null && val !== '') return toNum(val)
-
-    // Fallback to generic keling keys if specific version keys fail
-    if (prefix !== 'keling') {
-       const genericKey = `keling${modeStr}Price${bucketS}`
-       const gVal = globalConfig.value[genericKey]
-       if (gVal !== undefined && gVal !== null && gVal !== '') return toNum(gVal)
-    }
-  }
-
-  // Wan Pricing Logic
-  if (ui.value.priceKind === 'wan') {
-    if (m === 'happyhorse') {
-      // HappyHorse 按秒计费：price = ceil(duration * rate)
-      const cfg = globalConfig.value
-      const rUpper = r ? r.replace('p', 'P') : '720P'
-      if (rUpper === '1080P') {
-        const rate = toNum(cfg.happyhorseRate1080P, 16)
-        return Math.ceil(s * rate)
-      } else {
-        const rate = toNum(cfg.happyhorseRate720P, 9)
-        return Math.ceil(s * rate)
-      }
-    }
-    if (m === 'wan2.7') {
-      // Wan2.7 动态公式计费：从配置读取 base 和 step
-      const cfg = globalConfig.value
-      const rUpper = r ? r.replace('p', 'P') : '1080P'
-      if (rUpper === '1080P') {
-        const base = toNum(cfg.wan27Base1080P, 20)
-        const step = toNum(cfg.wan27Step1080P, 10)
-        return base + Math.max(0, s - 2) * step
-      } else {
-        const base = toNum(cfg.wan27Base720P, 12)
-        const step = toNum(cfg.wan27Step720P, 6)
-        return base + Math.max(0, s - 2) * step
-      }
-    }
-    // Wan keys: wan25Price_5_480P
-    // Assume wan2.5 uses wan25Price prefix
-    let prefix = 'wan25Price'
-    if (m === 'wan2.6') prefix = 'wan26Price'
-
-    let bucketS = 5
-    if (prefix === 'wan26Price') {
-       bucketS = s >= 1 && s <= 5 ? 5 : (s >= 6 && s <= 10 ? 10 : 15)
-    } else {
-       bucketS = s >= 1 && s <= 5 ? 5 : 10
-    }
-
-    // Resolution: Wan config uses Uppercase P (480P), but r might be lowercase (480p)
-    // We should try both or force one. Config showed Uppercase P.
-    const rUpper = r ? r.replace('p', 'P') : (prefix === 'wan26Price' ? '720P' : '480P')
-
-    const key = `${prefix}_${bucketS}_${rUpper}`
-    const val = globalConfig.value[key]
-    if (val !== undefined && val !== null && val !== '') return toNum(val)
-  }
-
-  // Seedream (Jimeng) Pricing Logic
-  if (ui.value.priceKind === 'seedance') {
-    const prefix = (m === 'seedance-2.0' || m === 'seedance-2.0-fast') ? 'seedance20Price' : m === 'seedance-pro' ? 'seedanceProPrice' : 'seedanceLitePrice'
-    // Seedance 2.0 / 2.0 Fast: 4~15s 连续时长，按实际秒数查价（后端为 Token 后结算兜底）
-    const bucketS = (m === 'seedance-2.0' || m === 'seedance-2.0-fast') ? s : (s >= 1 && s <= 5 ? 5 : 10)
-    // Seedance config uses lowercase p (480p)
-    const key = `${prefix}_${bucketS}_${r}`
-    const val = globalConfig.value[key]
-    if (val !== undefined && val !== null && val !== '') return toNum(val)
-    // 兜底：若当前组合未配置价格，取该前缀下所有已配置价格的最大值
-    const cfg = globalConfig.value
-    const maxConfigured = Object.keys(cfg)
-      .filter(k => k.startsWith(`${prefix}_`))
-      .map(k => toNum(cfg[k]))
-      .filter(v => v > 0)
-      .reduce((mx, v) => Math.max(mx, v), 0)
-    if (maxConfigured > 0) return maxConfigured
-  }
-
-  // MiniMax Pricing Logic
-  if (ui.value.priceKind === 'minimax') {
-    let prefix = 'minimaxHailuo23Price'
-    if (m === 'minimax-hailuo-2.3-fast') prefix = 'minimaxHailuo23FastPrice'
-
-    // Config keys: minimaxHailuo23Price768P6
-    const r = props.resolution || '1080P'
-    const s = props.seconds || 6
-
-    const key = `${prefix}${r}${s}`
-    const val = globalConfig.value[key]
-    if (val !== undefined && val !== null && val !== '') return toNum(val)
-  }
-
-  // MiniMax S2V-01 Pricing Logic
-  if (ui.value.priceKind === 'minimax-s2v') {
-    const key = 'minimaxS2V01Price'
-    const val = globalConfig.value[key]
-    if (val !== undefined && val !== null && val !== '') return toNum(val)
-  }
-
-  return selectedModel.value?.deduct || 0
-})
 
 const renderAspectLabel = (option: { label: string; value: string }) => {
   const [w, h_ratio] = String(option.value).split(':').map(Number)
@@ -1807,15 +1560,7 @@ defineExpose({
                       <span v-if="option.desc" class="text-xs text-gray-500">{{ option.desc }}</span>
                     </div>
                   </div>
-                  <div class="flex flex-col items-end gap-1 text-xs text-gray-500">
-                    <div v-if="option.priceLabel" class="text-xs text-gray-500">
-                       {{ option.priceLabel }} {{ t('canvas.videoPanel.power') }}
-                    </div>
-                    <div v-else-if="typeof option.deduct === 'number'" class="flex items-center gap-1">
-                      <span>{{ option.deduct === 0 ? t('canvas.videoPanel.free') : `x${option.deduct}` }}</span>
-                    </div>
-                    <div v-if="option.eta" class="text-[10px] opacity-80">{{ option.eta }}</div>
-                  </div>
+                  <div v-if="option.eta" class="text-[10px] text-gray-500 opacity-80">{{ option.eta }}</div>
                 </div>
             </div>
          </NPopover>
@@ -1949,10 +1694,7 @@ defineExpose({
       </div>
 
       <!-- Right: Send Button -->
-      <div class="flex shrink-0 items-center gap-2.5">
-          <div class="text-xs text-gray-400 font-mono">
-              {{ selectedModel?.priceLabel ? selectedModel.priceLabel : finalPrice }} {{ t('canvas.videoPanel.powerPerVideo') }}
-          </div>
+      <div class="flex shrink-0 items-center">
           <button
               class="w-8 h-8 rounded-full bg-[#edcf83] hover:bg-[#edcf83]/80 flex items-center justify-center transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
               :disabled="readonly || (!isLoading && kmMissing)"
@@ -2119,18 +1861,15 @@ defineExpose({
     <div v-if="ui.priceKind==='seedance'" class="flex items-center gap-2 mt-1.5">
       <NSelect :disabled="readonly" :value="String(seconds)" @update:value="(v:string)=>emit('update:seconds', Number(v))" :options="durationOptions" size="small" class="w-[100px] size-select" />
       <NSelect :disabled="readonly" :value="props.resolution" @update:value="(v:string)=>emit('update:resolution', v)" :options="resolutionOptions" size="small" class="w-[120px] size-select" />
-      <span v-if="typeof props.seedanceDeduct==='number'" class="text-xs text-gray-400">{{ t('canvas.videoPanel.price') }}: {{ props.seedanceDeduct === 0 ? t('canvas.videoPanel.free') : `x${props.seedanceDeduct}` }}</span>
     </div>
     <div v-if="ui.priceKind==='wan'" class="flex items-center gap-2 mt-1.5">
       <NSelect :disabled="readonly" :value="String(seconds)" @update:value="(v:string)=>emit('update:seconds', Number(v))" :options="mode==='wan2.6'?[{label:'5s',value:'5'}]:[{label:'5s',value:'5'},{label:'10s',value:'10'}]" size="small" class="w-[100px] size-select" />
       <NSelect :disabled="readonly" :value="props.resolution?.toUpperCase() || ((mode==='wan2.7'||mode==='happyhorse')?'1080P':(mode==='wan2.6'?'720P':'720P'))" @update:value="(v:string)=>emit('update:resolution', v)" :options="(mode==='wan2.6'||mode==='wan2.7'||mode==='happyhorse')?[{label:'720P',value:'720P'},{label:'1080P',value:'1080P'}]:[{label:'480P',value:'480P'},{label:'720P',value:'720P'},{label:'1080P',value:'1080P'}]" size="small" class="w-[120px] size-select" />
       <NSelect v-if="mode==='wan2.6'" :disabled="readonly" :render-label="renderAspectLabel" :value="aspect" @update:value="(v:string)=>emit('update:aspect', v)" :options="aspectOptions" size="small" class="w-[120px] size-select" />
-      <span v-if="typeof props.wanDeduct==='number'" class="text-xs text-gray-400">{{ t('canvas.videoPanel.price') }}: {{ props.wanDeduct === 0 ? t('canvas.videoPanel.free') : `x${props.wanDeduct}` }}</span>
     </div>
     <div v-if="ui.priceKind==='vidu'" class="flex items-center gap-2 mt-1.5">
       <NSelect :disabled="readonly" :value="String(seconds)" @update:value="(v:string)=>emit('update:seconds', Number(v))" :options="[{label:'1s',value:'1'},{label:'2s',value:'2'},{label:'3s',value:'3'},{label:'4s',value:'4'},{label:'5s',value:'5'},{label:'6s',value:'6'},{label:'7s',value:'7'},{label:'8s',value:'8'},{label:'9s',value:'9'},{label:'10s',value:'10'}]" size="small" class="w-[100px] size-select" />
       <NSelect :disabled="readonly" :value="props.resolution || '720p'" @update:value="(v:string)=>emit('update:resolution', v)" :options="[{label:'540p',value:'540p'},{label:'720p',value:'720p'},{label:'1080p',value:'1080p'}]" size="small" class="w-[120px] size-select" />
-      <span v-if="typeof props.viduDeduct==='number'" class="text-xs text-gray-400">{{ t('canvas.videoPanel.price') }}: {{ props.viduDeduct === 0 ? t('canvas.videoPanel.free') : `x${props.viduDeduct}` }}</span>
     </div>
     <div v-if="mode === 'sora2'" class="flex items-center gap-2 mt-1.5">
       <div class="flex items-center gap-2">
@@ -2166,13 +1905,7 @@ defineExpose({
                 <span v-if="option.desc" class="text-xs text-gray-400 dark:text-gray-400">{{ option.desc }}</span>
               </div>
             </div>
-            <div class="flex flex-col items-end gap-1 text-xs text-gray-400 dark:text-gray-400">
-              <div v-if="typeof option.deduct === 'number'" class="flex items-center gap-1 text-gray-400">
-                <svg v-if="option.deduct > 0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" role="img" class="text-[12px] iconify iconify--lets-icons inline align-middle" width="1em" height="1em" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2S2 6.477 2 12s4.477 10 10 10m-1.87-8.2h1.37c.236 0 .354 0 .427.073s.073.191.073.427v4.43c0 .89 0 1.336.196 1.38c.197.042.383-.362.758-1.17l2.731-5.9c.592-1.278.888-1.917.593-2.378s-1-.462-2.408-.462H12.5c-.236 0-.354 0-.427-.073S12 9.936 12 9.7V5.27c0-.89 0-1.336-.196-1.38c-.197-.042-.383.362-.758 1.17l-2.731 5.9c-.592 1.278-.888 1.917-.593 2.378s1 .462 2.408.462" clip-rule="evenodd"></path></svg>
-                <span class="align-middle">{{ option.deduct === 0 ? t('canvas.videoPanel.free') : `x${option.deduct}` }}</span>
-              </div>
-              <div v-if="option.eta">{{ option.eta }}</div>
-            </div>
+            <div v-if="option.eta" class="text-xs text-gray-400">{{ option.eta }}</div>
           </div>
         </div>
       </NPopover>

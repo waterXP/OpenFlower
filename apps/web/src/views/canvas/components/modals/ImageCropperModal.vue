@@ -4,7 +4,6 @@ import { NModal, NSpin, NDropdown } from 'naive-ui'
 import { VueCropper } from 'vue-cropper'
 import 'vue-cropper/dist/index.css'
 import { t } from '@/locales'
-import { useAuthStore } from '@/store'
 
 const props = defineProps<{
   show: boolean
@@ -44,12 +43,6 @@ const qualityOptions = [
   { label: '4K', key: '4K' },
 ]
 const expandQuality = ref<'2K' | '4K'>('2K')
-const authStore = useAuthStore()
-const nanoBananaProCost = computed(() => {
-  const v = Number((authStore.globalConfig as any)?.imgNanoBananaProPrice)
-  return Number.isFinite(v) ? v : 2
-})
-
 const fixed = ref(false)
 const fixedNumber = ref<[number, number]>([1, 1])
 const ratioNumber = computed<[number, number]>(() => {
@@ -331,10 +324,6 @@ async function confirmCrop() {
             <span>{{ expandQuality }}</span>
           </button>
         </NDropdown>
-        <div v-if="isExpand" class="w-9 h-9 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] flex items-center justify-center shadow-md text-white text-[11px]" title="消耗算力">
-          <SvgIcon icon="solar:bolt-linear" class="text-white text-base" />
-          <span class="ml-0.5">{{ nanoBananaProCost }}</span>
-        </div>
         <button
           class="w-[120px] h-9 rounded-full bg-[#edcf83] hover:bg-[#edcf83]/80 flex items-center justify-center gap-1 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg text-sm text-black"
           :disabled="!canConfirm || loading"

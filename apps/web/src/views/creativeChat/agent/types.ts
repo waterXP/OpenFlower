@@ -24,6 +24,7 @@ export interface AgentModel {
   model: string
   name: string
   tool: ToolName
+  preferred?: boolean
   description?: string
   disabledReason?: string
   config?: ModelDisplayConfig

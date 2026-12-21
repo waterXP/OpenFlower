@@ -133,6 +133,7 @@ write_runtime_env() {
     OPENFLOWER_TURNSTILE_SITE_KEY OPENFLOWER_TURNSTILE_SECRET_KEY
     OPENFLOWER_PRIVATE_MEDIA_DIR OPENFLOWER_MEDIA_ORIGIN
     ALIYUN_CAPTCHA_ACCESS_KEY_ID ALIYUN_CAPTCHA_ACCESS_KEY_SECRET ALIYUN_CAPTCHA_SCENE_ID ALIYUN_CAPTCHA_ENDPOINT
+    KM_API_BASE_URL KM_DINGTALK_CLIENT_ID KM_DINGTALK_REDIRECT_URI KM_REGISTER_URL KM_RESET_URL
     MODELSELL_CREDENTIAL_ENCRYPTION_KEY MODELSELL_SSO_BASE_URL MODELSELL_SSO_CLIENT_SECRET OPENFLOWER_MODELSELL_ORIGINS OPENFLOWER_MODELSELL_AGENT_ORIGINS
     MODELSELL_SSO_CALLBACK_URL MODELSELL_SSO_CALLBACK_URLS GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_CALLBACK_URL CANVAS_SYNC_USE_REDIS CANVAS_MAX_SNAPSHOTS_PER_CANVAS
     CANVAS_SNAPSHOT_DEBOUNCE_MS CANVAS_TRIM_MAXLEN LOG_LEVEL LOG_VERBOSE
@@ -145,12 +146,30 @@ write_runtime_env() {
   OPENMOSAIC_SWAGGER_ENABLED="${OPENFLOWER_SWAGGER_ENABLED-}"
   OPENMOSAIC_ADMIN_EMAIL="${OPENFLOWER_ADMIN_EMAIL-}"
   OPENMOSAIC_ADMIN_PASSWORD="${OPENFLOWER_ADMIN_PASSWORD-}"
+  # Reuse only the public application ID. Loopback callbacks and personal data stay local.
+  if [[ -z "${KM_DINGTALK_CLIENT_ID:-}" && -f "$ROOT_DIR/apps/api/.env" ]]; then
+    KM_DINGTALK_CLIENT_ID="$(node -e '
+      const { parseEnv } = require("node:util");
+      const local = parseEnv(require("node:fs").readFileSync(process.argv[1], "utf8"));
+      process.stdout.write(local.KM_DINGTALK_CLIENT_ID?.trim() || "");
+    ' "$ROOT_DIR/apps/api/.env")"
+  fi
   # Keep an existing binding set by PM2 when upgrading a legacy configuration.
   if [[ -n "${OPENFLOWER_BIND_HOST:-}" ]]; then keys+=(OPENFLOWER_BIND_HOST); fi
   for key in "${keys[@]}"; do
     KEY="$key" VALUE="${!key:-}" node -e \
       'process.stdout.write(`${process.env.KEY}=${JSON.stringify(process.env.VALUE || "")}\n`)' >> "$target"
   done
+  # dotenv keeps backslashes in double-quoted JSON. Quote the compact JSON once instead.
+  if [[ -n "${KM_MODEL_PREFERENCES:-}" ]]; then
+    local preferences
+    preferences="$(VALUE="$KM_MODEL_PREFERENCES" node -e '
+      let parsed;
+      try { parsed = JSON.parse(process.env.VALUE); } catch { process.exit(1); }
+      process.stdout.write(JSON.stringify(parsed).replaceAll("\x27", "\\u0027"));
+    ')" || fail "KM_MODEL_PREFERENCES must be valid JSON"
+    printf "KM_MODEL_PREFERENCES='%s'\n" "$preferences" >> "$target"
+  fi
 }
 
 build_package() {

@@ -119,7 +119,6 @@ onBeforeUnmount(() => timer && clearTimeout(timer))
           @click="createImg('relax')"
         >
           <span>{{ t('creation.image.standardGeneration') }}</span>
-          <small>{{ globalConfig?.relaxDrawingMjPrice || 0 }} {{ globalConfig?.mjDrawName }}</small>
         </button>
         <button
           v-if="Number(globalConfig.mjChannel || 0) !== 1"
@@ -128,7 +127,6 @@ onBeforeUnmount(() => timer && clearTimeout(timer))
           @click="createImg('fast')"
         >
           <span>{{ t('creation.image.fastGeneration') }}</span>
-          <small>{{ globalConfig?.fastDrawingMjPrice || 0 }} {{ globalConfig?.mjDrawName }}</small>
         </button>
       </div>
       <div v-else class="image-actions">

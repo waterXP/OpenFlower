@@ -1,3 +1,4 @@
+import { parseCorsOrigins } from '@/config/runtime-security';
 import { prepareLoopback } from './km-loopback';
 import { BadGatewayException, BadRequestException, ForbiddenException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
@@ -9,13 +10,27 @@ const text = (...values: unknown[]) =>
   values.map((v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '')).find(Boolean) || '';
 const key = () => randomBytes(32).toString('hex');
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
-const base = () => process.env.KM_API_BASE_URL?.trim().replace(/\/+$/, '');
+const DEFAULT_KM_API_BASE_URL = 'https://aipaas.forwe.store/aipaas';
+const base = () => (process.env.KM_API_BASE_URL?.trim() || DEFAULT_KM_API_BASE_URL).replace(/\/+$/, '');
 const blocked = new Set(['veo-3.1-generate-preview', 'veo-3.1-fast-generate-preview', 'veo_3_1', 'veo_3_1-fast']);
+
+function dingtalkCallback(origin?: string) {
+  const registered = process.env.KM_DINGTALK_REDIRECT_URI?.trim();
+  if (registered) return registered;
+  // Only allow a configured loopback alias for the test server's SSH tunnel.
+  const tunnel = process.env.NODE_ENV === 'test' && origin &&
+    /^http:\/\/127\.0\.0\.1:\d+$/.test(origin) && parseCorsOrigins().includes(origin);
+  const home = tunnel ? origin : process.env.CLIENT_HOME_PATH?.trim();
+  if (!home || !URL.canParse(home)) return '';
+  const url = new URL(home);
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return '';
+  return url.origin + '/auth/dingtalk/callback';
+}
 
 export function kmConfig() {
   return {
     enabled: Boolean(base()),
-    dingtalk: Boolean(base() && process.env.KM_DINGTALK_CLIENT_ID && process.env.KM_DINGTALK_REDIRECT_URI),
+    dingtalk: Boolean(base() && process.env.KM_DINGTALK_CLIENT_ID?.trim() && dingtalkCallback()),
     register: process.env.KM_REGISTER_URL || '',
     reset: process.env.KM_RESET_URL || '',
   };
@@ -65,6 +80,37 @@ function profile(data: any) {
 type Pending = { issuer: string; access: string; user: Profile; organizations: { corpId: string; corpName: string }[] };
 type Session = { issuer: string; access: string; user: Profile; models: ReturnType<typeof normalizeModels>; checked: number; unavailable: boolean };
 
+// Apply the saved order to the current grants, never to the shared upstream cache.
+function selectModels(subject: string, catalog: Session['models']) {
+  const raw = process.env.KM_MODEL_PREFERENCES?.trim();
+  const defaults = { models: catalog, hasModelPreferences: false };
+  if (!raw) return defaults;
+  let profiles: Record<string, Record<string, unknown>>;
+  try {
+    profiles = JSON.parse(raw);
+  } catch {
+    throw new ServiceUnavailableException('KM 模型偏好配置无效');
+  }
+  if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles)) {
+    throw new ServiceUnavailableException('KM 模型偏好配置无效');
+  }
+  const saved = profiles[subject];
+  if (saved === undefined) return defaults;
+  const byId = new Map(catalog.map(entry => [entry.type + ':' + entry.id, entry]));
+  const models: Session['models'] = [];
+  for (const type of ['chat', 'image', 'video']) {
+    const ids = saved?.[type];
+    if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string' && id.trim())) {
+      throw new ServiceUnavailableException('KM 模型偏好配置无效');
+    }
+    for (const id of new Set(ids)) {
+      const entry = byId.get(type + ':' + id);
+      if (entry) models.push(entry);
+    }
+  }
+  return { models, hasModelPreferences: true };
+}
+
 async function request(path: string, access = '', corpId = '', body?: object) {
   const url = base();
   if (!url || !/^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(url)) throw new ServiceUnavailableException('统一认证地址未配置');
@@ -101,15 +147,15 @@ async function request(path: string, access = '', corpId = '', body?: object) {
 export class KmGateway {
   constructor(private cache: Cache) {}
 
-  async start() {
+  async start(origin?: string) {
     if (!kmConfig().dingtalk) throw new ServiceUnavailableException('未配置钉钉登录');
     const state = key(),
       proof = key();
     await prepareLoopback(state);
     await this.cache.set('km:state:' + state + ':' + digest(proof), '1', { EX: 300 });
     const params = new URLSearchParams({
-      client_id: process.env.KM_DINGTALK_CLIENT_ID,
-      redirect_uri: process.env.KM_DINGTALK_REDIRECT_URI,
+      client_id: process.env.KM_DINGTALK_CLIENT_ID.trim(),
+      redirect_uri: dingtalkCallback(origin),
       scope: 'openid corpid',
       prompt: 'consent',
       response_type: 'code',
@@ -253,6 +299,6 @@ export class KmGateway {
       session = (await this.complete(session.access, user)).session;
       await this.cache.set('km:session:' + jti, encryptModelsellApiKey(JSON.stringify(session)), { XX: true, KEEPTTL: true });
     }
-    return { ...session.user, models: session.models, unavailable: session.unavailable };
+    return { ...session.user, ...selectModels(this.subject(session.user), session.models), unavailable: session.unavailable };
   }
 }

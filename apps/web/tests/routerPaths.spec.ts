@@ -32,6 +32,7 @@ describe('user-facing route contract', () => {
 	it('normalizes fetched menu items without mutating the response', () => {
 		const menus = [
 			{ menuPath: '/aiMusic', menuName: 'Music' },
+			{ menuPath: '/pay?plan=monthly', menuName: '订阅套餐' },
 			{ menuPath: '/share', menuName: 'Referral' },
 			{ menuPath: '/reseller', menuName: 'Reseller' },
 			{ menuPath: '/ppt', menuName: 'PPT' },

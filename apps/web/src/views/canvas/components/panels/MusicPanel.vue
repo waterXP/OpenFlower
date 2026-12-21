@@ -34,7 +34,6 @@ const emit = defineEmits<{
 }>()
 
 const authStore = useAuthStore()
-const globalConfig = computed(() => authStore.globalConfig || {})
 
 // Model Selection Logic
 const modelOptions = [
@@ -164,8 +163,7 @@ const titleValid = computed(() => String(props.title || '').trim().length > 0)
         />
         <div class="w-px h-3 bg-white/20"></div>
       </div>
-      <div class="flex items-center gap-3">
-        <span class="text-xs text-gray-400 font-mono">{{ globalConfig.sunoPrice }} 算力/次</span>
+      <div class="flex shrink-0 items-center">
         <button
           class="w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-lg"
           :class="[(isLoading || !titleValid) ? 'bg-gray-300 hover:bg-gray-300 opacity-60 cursor-not-allowed' : 'bg-[#edcf83] hover:bg-[#edcf83]/80']"

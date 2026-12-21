@@ -7,15 +7,14 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = relativePath => fs.readFileSync(path.join(root, relativePath), 'utf8')
 
-test('avatar menu exposes both execution modes and keeps the current mode beside the avatar', () => {
+test('avatar menu hides the execution mode chooser while personal keys are disabled', () => {
   const source = read('apps/web/src/layout/components/UserInfo.vue')
+  const features = read('apps/web/src/constants/accountFeatures.ts')
 
-  assert.match(source, /header-mode-badge/)
-  assert.match(source, /自有KEY/)
-  assert.doesNotMatch(source, /Modelsell KEY/)
-  assert.match(source, /平台订阅/)
-  assert.match(source, /selectExecutionMode\('modelsell_key'\)/)
-  assert.match(source, /selectExecutionMode\('platform_subscription'\)/)
+  assert.match(features, /personalKey: false/)
+  assert.match(source, /v-if="accountFeatures.personalKey && !userInfo.km" class="avatar-menu__mode"/)
+  assert.match(source, /if \(!accountFeatures.personalKey\) return/)
+  assert.match(source, /v-if="userInfo.km \|\| accountFeatures.personalKey" class="header-mode-badge"/)
 })
 
 test('the mode route uses the authenticated account and platform image requests are not forced through BYOK', () => {
@@ -48,16 +47,32 @@ test('platform subscription hides credential fields and user-facing entries use 
   assert.match(userCenter, /title: "模型配置"/)
 })
 
-test('API mode hides account platform controls while top navigation follows admin configuration', () => {
+test('account entry points respect hidden security, phone, subscription and entitlement settings', () => {
+  const features = read('apps/web/src/constants/accountFeatures.ts')
+  const account = read('apps/web/src/views/userCenter/components/user.vue')
+  const userInfo = read('apps/web/src/layout/components/UserInfo.vue')
+  const userCenter = read('apps/web/src/views/userCenter/index.vue')
+  for (const setting of ['security', 'phone', 'subscriptions', 'rights']) {
+    assert.ok(features.includes(setting + ': false'))
+  }
+  assert.match(account, /accountFeatures.security.*accountSecurity/)
+  assert.match(account, /phoneNumber.*accountFeatures.phone/)
+  assert.match(userInfo, /key: 'subscribe', show: showSubscriptions.value/)
+  assert.match(userInfo, /key: 'rights', show: showRights.value/)
+  assert.match(userInfo, /if \(!showSubscriptions.value\) return/)
+  assert.match(userCenter, /show: accountFeatures.rights && !isApiMode.value && globalConfig.value.packageStatus/)
+  assert.match(userCenter, /:menuList="rendermenuList"/)
+})
+
+test('API mode hides team and sign-in controls while top navigation follows admin configuration', () => {
   const userInfo = read('apps/web/src/layout/components/UserInfo.vue')
   const userCenter = read('apps/web/src/views/userCenter/index.vue')
   const topNav = read('apps/web/src/layout/components/OpenFlowerTopNav.vue')
   const nav = read('apps/web/src/layout/components/Nav.vue')
 
-  assert.match(userInfo, /platformOnly: true/)
+  assert.match(userInfo, /key: 'team', show: isPlatformMode.value/)
   assert.match(userInfo, /v-if="isPlatformMode"/)
   assert.match(userInfo, /if \(isApiMode\.value\) return/)
-  assert.match(userCenter, /show: !isApiMode\.value && globalConfig\.value\.packageStatus/)
   assert.match(userCenter, /show: !isApiMode\.value && globalConfig\.value\.signInStatus/)
   assert.match(nav, /fetchQueryMenuAPI\(\{ menuPlatform: 2 \}\)/)
   assert.doesNotMatch(topNav, /platformOnly|showPlatformFeatures/)

@@ -1,4 +1,5 @@
 import { kmSeedanceInput } from '../lumaVideo/common/km-seedance';
+import { withKmGeneratedImages } from './kmSeedanceImages';
 import { kmContext, kmMediaContext } from '../auth/km-models';
 import { HttpException, HttpStatus, Injectable, Logger, OnApplicationBootstrap, Req } from '@nestjs/common';
 import { Process, Processor, InjectQueue } from '@nestjs/bull';
@@ -1547,7 +1548,8 @@ export class QueueService implements OnApplicationBootstrap {
             }
           }
           try {
-            taskInfo = await Utils.seedanceCreateVideo(this.globalConfigService, params);
+            const submission = kmMediaContext.getStore() ? await withKmGeneratedImages(params, userId, this.midjourneyEntity) : params;
+            taskInfo = await Utils.seedanceCreateVideo(this.globalConfigService, submission);
             if (request25) {
               seedanceMetadata = {
                 ...taskInfo,
@@ -1566,8 +1568,14 @@ export class QueueService implements OnApplicationBootstrap {
               };
             }
           } catch (error) {
-            Logger.error(`seedanceCreateVideo错误:${error?.message || error}`, 'QueueService');
             const upstreamMsg = extractUpstreamErrorMessage(error);
+            // Model errors may echo the entire private reference URL or embedded image.
+            if (kmMediaContext.getStore() && (/X-Tos-|data:image\//i.test(upstreamMsg) ||
+                (/image_url/i.test(upstreamMsg) && /resource download failed/i.test(upstreamMsg)))) {
+              Logger.error('Seedance 参考图读取失败', 'QueueService');
+              throw new HttpException('视频模型无法读取参考图，请重新上传图片后再试', HttpStatus.BAD_REQUEST);
+            }
+            Logger.error('Seedance 创建视频失败', 'QueueService');
             throw new HttpException(upstreamMsg || UPSTREAM_BUSY_MSG, HttpStatus.BAD_REQUEST);
           }
           body.model = finalModel as any;

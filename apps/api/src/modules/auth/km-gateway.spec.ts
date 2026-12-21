@@ -1,7 +1,7 @@
-import { KmGateway, normalizeModels } from './km-gateway';
+import { KmGateway, kmConfig, normalizeModels } from './km-gateway';
 import { AuthService } from './auth.service';
 import { JwtService } from '@nestjs/jwt';
-import { kmContext } from './km-models';
+import { kmConnection, kmContext } from './km-models';
 import { ModelDisplayConfigService } from '../modelDisplayConfig/modelDisplayConfig.service';
 
 const credentials = { mobile: '13800000000', password: 'fixture-password' };
@@ -51,6 +51,16 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
+it.each([undefined, '', '  '])('uses the KM gateway for a missing or blank base URL (%p)', async value => {
+  if (value === undefined) delete process.env.KM_API_BASE_URL;
+  else process.env.KM_API_BASE_URL = value;
+  delete process.env.KM_DINGTALK_CLIENT_ID;
+  expect(kmConfig()).toMatchObject({ enabled: true, dingtalk: false });
+  (global.fetch as jest.Mock).mockResolvedValueOnce(Response.json({ data: {} }));
+  await expect(gateway.login(credentials)).rejects.toThrow('账号或授权码无效');
+  expect(global.fetch).toHaveBeenCalledWith('https://aipaas.forwe.store/aipaas/user/login', expect.objectContaining({ method: 'POST' }));
+});
+
 it('binds the catalog to the selected organization and consumes the ticket once', async () => {
   organizations.push({ corpId: 'b', corpName: 'B' });
   const first = await gateway.login(credentials);
@@ -71,6 +81,35 @@ it('refuses a revoked membership before selecting an organization', async () => 
   const first = await gateway.login(credentials);
   organizations.pop();
   await expect(gateway.login({ ...first, corpId: 'b' })).rejects.toThrow('无权');
+});
+
+it('derives the callback from the deployment home, never from an arbitrary Origin', async () => {
+  process.env.CLIENT_HOME_PATH = 'https://studio.example.com/';
+  process.env.KM_DINGTALK_REDIRECT_URI = '';
+  expect(kmConfig().dingtalk).toBe(true);
+  const { url } = await gateway.start('https://untrusted.example');
+  const params = new URL(url).searchParams;
+  expect(params.get('client_id')).toBe('client');
+  expect(params.get('redirect_uri')).toBe('https://studio.example.com/auth/dingtalk/callback');
+});
+
+it('supports the explicitly allowed local tunnel in tests, while preserving a registered callback', async () => {
+  process.env.NODE_ENV = 'test';
+  process.env.CLIENT_HOME_PATH = 'http://192.0.2.1:18081';
+  const tunnel = 'http://127.0.0.1:18081';
+  process.env.OPENFLOWER_CORS_ORIGINS = process.env.CLIENT_HOME_PATH + ',' + tunnel;
+  const callback = async (origin: string) => new URL((await gateway.start(origin)).url).searchParams.get('redirect_uri');
+  expect(await callback(tunnel)).toBe('https://app.invalid/login');
+  delete process.env.KM_DINGTALK_REDIRECT_URI;
+  expect(await callback(tunnel)).toBe(tunnel + '/auth/dingtalk/callback');
+  expect(await callback('http://127.0.0.1:9999')).toBe('http://192.0.2.1:18081/auth/dingtalk/callback');
+});
+
+it('does not offer a scan without a usable callback', async () => {
+  delete process.env.KM_DINGTALK_REDIRECT_URI;
+  process.env.CLIENT_HOME_PATH = 'not-a-url';
+  expect(kmConfig().dingtalk).toBe(false);
+  await expect(gateway.start()).rejects.toThrow('未配置钉钉登录');
 });
 
 it('binds DingTalk state to the initiating browser and rejects replay', async () => {
@@ -104,6 +143,47 @@ it('stores encrypted credentials and returns only public profile and authorized 
   process.env.KM_API_BASE_URL = 'https://different.invalid';
   await expect(gateway.read('jti')).rejects.toThrow('变更');
   expect(records.has('km:session:jti')).toBe(false);
+});
+
+it('uses the saved model order for one KM identity and rejects stale choices before requesting a key', async () => {
+  const seedream = 'doubao-seedream-5-0-pro-260628';
+  const gemini = 'gemini-3-pro-image-preview';
+  catalog.data.modelList = [model, { ...model, modelKey: seedream }, { ...model, modelKey: gemini },
+    { ...model, modelKey: 'gpt-5-mini', modelType: 'chat' }];
+  const result = await gateway.login(credentials);
+  if (!('session' in result)) throw new Error();
+  await gateway.save('jti', result.session);
+  const subject = gateway.subject(result.session.user);
+  const prefs = { chat: [], image: [model.modelKey, 'missing', model.modelKey, seedream], video: [gemini] };
+  process.env.KM_MODEL_PREFERENCES = JSON.stringify({ [subject]: prefs });
+  const profile = await gateway.read('jti');
+  expect(profile).toMatchObject({ hasModelPreferences: true });
+  expect(profile.models.map(m => m.id)).toEqual([model.modelKey, seedream]);
+  const service = new ModelDisplayConfigService({ find: async () => [] } as any);
+  const scope = { gateway, jti: 'jti', owner: 1 };
+  await kmContext.run(scope, async () => {
+    expect((await service.clientList('image')).map(m => m.model)).toEqual([model.modelKey, 'dola-seedream-5-0-pro-260628']);
+    expect(await service.clientList('chat')).toEqual([]);
+    const key = jest.spyOn(gateway, 'modelKey');
+    await expect(kmConnection(scope, 1, 'image', 'nano-banana-pro')).rejects.toThrow('未授权');
+    expect(key).not.toHaveBeenCalled();
+  });
+  for (const change of [{ corpId: 'b' }, { userId: '43' }]) {
+    await gateway.save('other', { ...result.session, user: { ...result.session.user, ...change } });
+    expect((await gateway.read('other')).models).toHaveLength(4);
+  }
+  delete process.env.KM_MODEL_PREFERENCES;
+  expect((await gateway.read('jti')).models).toHaveLength(4);
+});
+
+it('does not restore the whole catalog when a personal model list is malformed', async () => {
+  const result = await gateway.login(credentials);
+  if (!('session' in result)) throw new Error();
+  await gateway.save('jti', result.session);
+  process.env.KM_MODEL_PREFERENCES = JSON.stringify({ [gateway.subject(result.session.user)]: { image: 'bad' } });
+  await expect(gateway.read('jti')).rejects.toThrow('模型偏好');
+  process.env.KM_MODEL_PREFERENCES = '{';
+  await expect(gateway.read('jti')).rejects.toThrow('模型偏好');
 });
 
 it('does not substitute default models on catalog failure or expired user credentials', async () => {

@@ -309,8 +309,6 @@ const statusIcon = (status: number) => {
         @touchEnd="touchEnd"
         :items="listArr"
         target-menu="aiMusic"
-        :integral="globalConfig.sunoPrice"
-        :integralName="authStore.getPriceTypeName(globalConfig?.suno_integral_type)"
         @createTask="createTask"
         :panel-width="336"
       >

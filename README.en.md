@@ -52,8 +52,8 @@ With newly generated configuration the API, Web, Admin, MySQL and Redis bind onl
 
 | Service | Address | Run separately |
 | --- | --- | --- |
-| User app | <http://localhost:1002/home> | `pnpm --filter @openflower/web dev` |
-| Admin app | <http://localhost:9000> | `pnpm --filter @openflower/admin dev` |
+| User app | <http://localhost:12002/home> | `pnpm --filter @openflower/web dev` |
+| Admin app | <http://localhost:12003> | `pnpm --filter @openflower/admin dev` |
 | API | <http://localhost:9522/api/config/queryFronet> | `pnpm --filter @openflower/api dev` |
 | Static product website | <http://localhost:4173> | `pnpm dev:landing` |
 

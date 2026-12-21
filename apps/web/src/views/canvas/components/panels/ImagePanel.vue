@@ -17,7 +17,7 @@ import { createGptImage26Options, isGptImage26Model, type GptImage26Options } fr
 
 import SeedreamAdvancedOptions from '@/views/image/SeedreamAdvancedOptions.vue'
 
-type ModelOption = { label: string; value: string; icon?: string; desc?: string; deduct?: number; eta?: string; priceLabel?: string; capabilities?: Record<string, any> }
+type ModelOption = { label: string; value: string; icon?: string; desc?: string; eta?: string; capabilities?: Record<string, any> }
 type MediaMentionOption = { token: string; label: string; mediaType: 'image' | 'video' | 'audio'; url: string; index: number; sourceNodeId?: string; title?: string }
 
 const props = defineProps<{ activeId: string | null; pos: { x: number; y: number } | null; prompt: string; mode: string; scale: string; size: string; background?: string; quantity?: number; seedreamOptions?: Partial<SeedreamImageOptions>; gptImage26Options?: Partial<GptImage26Options>; modelOptions?: ModelOption[]; refImages: string[]; styleRefImages?: string[]; charRefImages?: string[]; omniRefImages?: string[]; refWeightIw?: number; styleWeightSw?: number; charWeightCw?: number; omniWeightOw?: number; textRefs?: Array<{ id: string; label: string; content: string }>; isLoading: boolean; readonly?: boolean; embedded?: boolean; focusRefs?: FocusChip[]; mediaMentionOptions?: MediaMentionOption[]; referencedImageIndices?: number[]; canvasId?: string; refreshBalance?: () => void | Promise<void> }>()
@@ -97,8 +97,6 @@ const focusPromptInputRef = ref<InstanceType<typeof FocusPromptInput> | null>(nu
 
 
 const authStore = useAuthStore()
-const globalConfig = computed<Readonly<Record<string, unknown>>>(() => authStore.globalConfig || {})
-function toNum(v: unknown, d = 0) { const n = Number(v); return isNaN(n) ? d : n }
 
 // 5 个 flux 系列模型不展示尺寸/比例控件，提交时也不传 size/scale
 const FLUX_FAMILY = ['flux', 'flux-dev', 'flux-pro', 'flux-kontext-max', 'flux-kontext-pro'] as const
@@ -121,28 +119,28 @@ const nanoBanana21Capabilities = {
   sizes: ['1K', '2K', '4K'], maxRefImages: 14,
 }
 const defaultModelOptions = computed<ModelOption[]>(() => [
-  ...(['sunburst', 'flare'] as const).map(name => ({ label: `GPT Image 2.6 ${name === 'sunburst' ? 'Sunburst' : 'Flare'}`, value: `gpt-image-2.6-${name}`, desc: '支持图片生成、编辑、GIF 与 SVG。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/openai.png', deduct: toNum(globalConfig.value.imgGptImage2Price, 2), capabilities: { ...latestImageEditCapabilities, hideRatio: true, hideSize: true, maxRefImages: 16 } })),
-  { label: 'Midjourney V7', value: 'midjourney', desc: '适合宏大场景，真实感强', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/midjourney.png', deduct: toNum(globalConfig.value.fastDrawingMjPrice, 2), eta: '2min' },
-  { label: 'Niji V7', value: 'niji', desc: '擅长卡通风格的模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/midjourney.png', deduct: toNum(globalConfig.value.fastDrawingMjPrice, 1), eta: '1min' },
-  { label: 'Nano Banana 2.1', value: 'gemini-nano-banana-2.1', desc: 'Google 图像生成与编辑模型，支持多图参考。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', deduct: toNum(globalConfig.value.imgNanoBanana21Price, 1), eta: '1min', capabilities: nanoBanana21Capabilities },
-  { label: 'Seedream 5.5', value: SEEDREAM_55_MODEL, desc: '文生图、10 张参考图编辑与透明 PNG，最高 2K', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', deduct: toNum(globalConfig.value.imgSeedream55Price, 1), eta: '2min', capabilities: seedream50Capabilities },
-  { label: 'Seedream 5.0 Flash', value: 'dola-seedream-5-0-flash-260915', desc: '即梦 5.0 Flash，支持图像生成与编辑。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', deduct: toNum(globalConfig.value.imgSeedream50FlashPrice, 2), eta: '1min', capabilities: seedream50Capabilities },
-  { label: 'Seedream 5.0 Pro', value: 'dola-seedream-5-0-pro-260628', desc: '即梦 5.0 Pro，支持多图参考与图像编辑。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', deduct: toNum(globalConfig.value.imgSeedream50ProPrice, 2), eta: '2min', capabilities: seedream50Capabilities },
-  { label: '即梦5.0-Seedream', value: 'doubao-seedream-5-0', desc: '即梦最新旗舰图像模型，画质与语义理解全面升级。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', deduct: toNum(globalConfig.value.imgSeedream50Price, 2), eta: '2min' },
-  { label: '即梦4.5-Seedream', value: 'doubao-seedream-4-5-251128', desc: '编辑更加可控，并使概念艺术和设计更具创造力。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', deduct: toNum(globalConfig.value.imgSeedream45Price, 2), eta: '2min' },
-  { label: '即梦4.0-Seedream', value: 'seedream', desc: '字节旗下最强图片编辑模型，支持中文', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', deduct: toNum(globalConfig.value.imgSeedream40Price, 2), eta: '2min' },
-  { label: 'Nano Banana 2', value: 'nano-banana', desc: '最新版的gemini-3.1-flash-image版本', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', deduct: toNum(globalConfig.value.imgNanoBananaPrice, 1), eta: '1min' },
-  { label: 'Nano Banana Pro', value: 'nano-banana-pro', desc: 'Nano-banana Pro 高清/专业版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', deduct: toNum(globalConfig.value.imgNanoBananaProPrice, 2), eta: '1min' },
-  { label: 'Qwen Image', value: 'qwen-image', desc: '阿里最强大的图片编辑模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/qwen-color.png', deduct: toNum(globalConfig.value.imgQwenImagePrice, 1), eta: '1min' },
-  { label: 'Qwen Image 2.0', value: 'qwen-image-2.0', desc: '阿里 Qwen Image 2.0 生图模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/qwen-color.png', deduct: toNum(globalConfig.value.imgQwenImage2Price, 1), eta: '1min' },
-  { label: 'Qwen Image 2.0 Pro', value: 'qwen-image-2.0-pro', desc: '阿里 Qwen Image 2.0 Pro 专业版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/qwen-color.png', deduct: toNum(globalConfig.value.imgQwenImage2ProPrice, 1), eta: '1min' },
-  { label: 'GPT Image 1.5', value: 'gpt-image-1.5', desc: 'OpenAI 最先进的图象生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/openai.png', deduct: toNum(globalConfig.value.imgGptImagePrice, 2), eta: '2min' },
-  { label: 'GPT Image 2.0', value: 'gpt-image-2', desc: 'OpenAI 最新一代图象模型，支持参考图', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/openai.png', deduct: toNum(globalConfig.value.imgGptImage2Price, 2), eta: '2min' },
-  { label: 'Flux', value: 'flux', desc: '文本生成精美图像', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', deduct: toNum(globalConfig.value.imgFluxPrice, 1), eta: '1min' },
-  { label: 'Flux Dev', value: 'flux-dev', desc: '多样化风格，支持文字生成', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', deduct: toNum(globalConfig.value.imgFluxDev11Price, 1), eta: '1min' },
-  { label: 'Flux Pro', value: 'flux-pro', desc: '专业级人物与面孔生成', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', deduct: toNum(globalConfig.value.imgFluxPro11Price, 2), eta: '2min' },
-  { label: 'Flux Kontext Max', value: 'flux-kontext-max', desc: '最强大的图片编辑模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', deduct: toNum(globalConfig.value.imgFluxKontextMaxPrice, 3), eta: '3min' },
-  { label: 'Flux Kontext Pro', value: 'flux-kontext-pro', desc: '最强大的图片编辑模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', deduct: toNum(globalConfig.value.imgFluxKontextProPrice, 2), eta: '2min' },
+  ...(['sunburst', 'flare'] as const).map(name => ({ label: `GPT Image 2.6 ${name === 'sunburst' ? 'Sunburst' : 'Flare'}`, value: `gpt-image-2.6-${name}`, desc: '支持图片生成、编辑、GIF 与 SVG。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/openai.png', capabilities: { ...latestImageEditCapabilities, hideRatio: true, hideSize: true, maxRefImages: 16 } })),
+  { label: 'Midjourney V7', value: 'midjourney', desc: '适合宏大场景，真实感强', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/midjourney.png', eta: '2min' },
+  { label: 'Niji V7', value: 'niji', desc: '擅长卡通风格的模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/midjourney.png', eta: '1min' },
+  { label: 'Nano Banana 2.1', value: 'gemini-nano-banana-2.1', desc: 'Google 图像生成与编辑模型，支持多图参考。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', eta: '1min', capabilities: nanoBanana21Capabilities },
+  { label: 'Seedream 5.5', value: SEEDREAM_55_MODEL, desc: '文生图、10 张参考图编辑与透明 PNG，最高 2K', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '2min', capabilities: seedream50Capabilities },
+  { label: 'Seedream 5.0 Flash', value: 'dola-seedream-5-0-flash-260915', desc: '即梦 5.0 Flash，支持图像生成与编辑。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '1min', capabilities: seedream50Capabilities },
+  { label: 'Seedream 5.0 Pro', value: 'dola-seedream-5-0-pro-260628', desc: '即梦 5.0 Pro，支持多图参考与图像编辑。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '2min', capabilities: seedream50Capabilities },
+  { label: '即梦5.0-Seedream', value: 'doubao-seedream-5-0', desc: '即梦最新旗舰图像模型，画质与语义理解全面升级。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '2min' },
+  { label: '即梦4.5-Seedream', value: 'doubao-seedream-4-5-251128', desc: '编辑更加可控，并使概念艺术和设计更具创造力。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '2min' },
+  { label: '即梦4.0-Seedream', value: 'seedream', desc: '字节旗下最强图片编辑模型，支持中文', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '2min' },
+  { label: 'Nano Banana 2', value: 'nano-banana', desc: '最新版的gemini-3.1-flash-image版本', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', eta: '1min' },
+  { label: 'Nano Banana Pro', value: 'nano-banana-pro', desc: 'Nano-banana Pro 高清/专业版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', eta: '1min' },
+  { label: 'Qwen Image', value: 'qwen-image', desc: '阿里最强大的图片编辑模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/qwen-color.png', eta: '1min' },
+  { label: 'Qwen Image 2.0', value: 'qwen-image-2.0', desc: '阿里 Qwen Image 2.0 生图模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/qwen-color.png', eta: '1min' },
+  { label: 'Qwen Image 2.0 Pro', value: 'qwen-image-2.0-pro', desc: '阿里 Qwen Image 2.0 Pro 专业版', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/qwen-color.png', eta: '1min' },
+  { label: 'GPT Image 1.5', value: 'gpt-image-1.5', desc: 'OpenAI 最先进的图象生成模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/openai.png', eta: '2min' },
+  { label: 'GPT Image 2.0', value: 'gpt-image-2', desc: 'OpenAI 最新一代图象模型，支持参考图', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/openai.png', eta: '2min' },
+  { label: 'Flux', value: 'flux', desc: '文本生成精美图像', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', eta: '1min' },
+  { label: 'Flux Dev', value: 'flux-dev', desc: '多样化风格，支持文字生成', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', eta: '1min' },
+  { label: 'Flux Pro', value: 'flux-pro', desc: '专业级人物与面孔生成', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', eta: '2min' },
+  { label: 'Flux Kontext Max', value: 'flux-kontext-max', desc: '最强大的图片编辑模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', eta: '3min' },
+  { label: 'Flux Kontext Pro', value: 'flux-kontext-pro', desc: '最强大的图片编辑模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', eta: '2min' },
 ])
 const remoteModelConfigs = ref<ModelDisplayConfig[]>([])
 const modelOptionsFromConfig = computed<ModelOption[]>(() => {
@@ -173,31 +171,7 @@ const isLayerDecomposition = computed(() => isDolaSeedreamModel(props.mode) && s
 const hideRatio = computed(() => isGptImage26.value || selectedCapabilities.value.hideRatio === true || isLayerDecomposition.value)
 const hideSize = computed(() => isGptImage26.value || selectedCapabilities.value.hideSize === true)
 
-const finalPrice = computed(() => {
-  const base = selectedModel.value?.deduct || 0
-  const qty = isGptImage26.value ? gptImage26OptionsResolved.value.n : (props.quantity || 1)
-  return base * qty
-})
-
 const showModelList = ref(false)
-// const selectedModelMeta = computed<ModelMeta[]>(() => {
-//   const current = selectedModel.value
-//   if (!current) {
-//     return []
-//   }
-//   const meta: ModelMeta[] = []
-//   if (current.desc) {
-//     meta.push({ label: t('canvas.nodes.description'), value: current.desc })
-//   }
-//   if (typeof current.deduct === 'number') {
-//     meta.push({ label: t('canvas.nodes.consume'), value: current.deduct === 0 ? t('canvas.nodes.free') : `x${current.deduct}` })
-//   }
-//   if (current.eta) {
-//     meta.push({ label: t('canvas.nodes.duration'), value: current.eta })
-//   }
-//   return meta
-// })
-
 // const isMidjourney = computed(() => props.mode === 'Midjourney')
 // const isNiji = computed(() => props.mode === 'niji')
 const styleRefs = computed(() => props.styleRefImages || [])
@@ -948,15 +922,7 @@ defineExpose({
                       <span v-if="option.desc" class="text-xs text-gray-500">{{ option.desc }}</span>
                     </div>
                   </div>
-                  <div class="flex flex-col items-end gap-1 text-xs text-gray-500">
-                    <div v-if="option.priceLabel" class="text-xs text-gray-500">
-                       {{ option.priceLabel }} {{ t('canvas.imagePanel.power') }}
-                    </div>
-                    <div v-else-if="typeof option.deduct === 'number'" class="flex items-center gap-1">
-                      <span>{{ option.deduct === 0 ? t('canvas.imagePanel.free') : `x${option.deduct}` }}</span>
-                    </div>
-                    <div v-if="option.eta" class="text-[10px] opacity-80">{{ option.eta }}</div>
-                  </div>
+                  <div v-if="option.eta" class="text-[10px] text-gray-500 opacity-80">{{ option.eta }}</div>
                 </div>
             </div>
          </NPopover>
@@ -991,10 +957,7 @@ defineExpose({
       </div>
 
       <!-- Right: Send Button -->
-      <div class="flex shrink-0 items-center gap-2.5">
-          <div class="text-xs text-gray-400 font-mono">
-              {{ finalPrice }} {{ t('canvas.imagePanel.power') }}
-          </div>
+      <div class="flex shrink-0 items-center">
           <button
               class="w-8 h-8 rounded-full bg-[#edcf83] hover:bg-[#edcf83]/80 flex items-center justify-center transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
               :disabled="readonly || (!isLoading && kmMissing)"
@@ -1177,13 +1140,7 @@ defineExpose({
                 <span v-if="option.desc" class="text-xs text-gray-400 dark:text-gray-400">{{ option.desc }}</span>
               </div>
             </div>
-            <div class="flex flex-col items-end gap-1 text-xs text-gray-400 dark:text-gray-400">
-              <div v-if="typeof option.deduct === 'number'" class="flex items-center gap-1 text-gray-400">
-               <svg v-if="option.deduct > 0" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true" role="img" class="text-[12px] iconify iconify--lets-icons inline align-middle" width="1em" height="1em" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2S2 6.477 2 12s4.477 10 10 10m-1.87-8.2h1.37c.236 0 .354 0 .427.073s.073.191.073.427v4.43c0 .89 0 1.336.196 1.38c.197.042.383-.362.758-1.17l2.731-5.9c.592-1.278.888-1.917.593-2.378s-1-.462-2.408-.462H12.5c-.236 0-.354 0-.427-.073S12 9.936 12 9.7V5.27c0-.89 0-1.336-.196-1.38c-.197-.042-.383.362-.758 1.17l-2.731 5.9c-.592 1.278-.888 1.917-.593 2.378s1 .462 2.408.462" clip-rule="evenodd"></path></svg>
-                <span class="align-middle">{{ option.deduct === 0 ? t('canvas.imagePanel.free') : `x${option.deduct}` }}</span>
-              </div>
-              <div v-if="option.eta">{{ option.eta }}</div>
-            </div>
+            <div v-if="option.eta" class="text-xs text-gray-400">{{ option.eta }}</div>
           </div>
         </div>
       </NPopover>

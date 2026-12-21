@@ -1,3 +1,5 @@
+import { accountFeatures } from '../constants/accountFeatures'
+
 export const ROUTE_PATHS = {
 	home: '/home',
 	chat: '/chat',
@@ -58,6 +60,7 @@ export function normalizeMenuItems<T extends { menuPath?: string }>(items: T[]) 
 	return items
 		.map(normalizeMenuItem)
 		.filter(item => Boolean(item.menuPath && isCoreRoutePath(item.menuPath)))
+		.filter(item => accountFeatures.subscriptions || !/^\/pay(?:[/?#]|$)/.test(item.menuPath!))
 }
 
 const CORE_ROUTE_PREFIXES = [

@@ -43,7 +43,7 @@ export const homeCopy = {
     workspace: [
       { icon: 'projects', title: '项目与素材', text: '管理画布项目，整理与复用素材，随时回到上一次的创作。', link: '/projects', action: '查看项目' },
       { icon: 'explore', title: '探索与模板', text: '浏览公开作品与画布模板，从别人的创意中找到新的出发点。', link: '/explore', action: '发现灵感' },
-      { icon: 'account', title: '账户与订阅', text: '集中管理个人账户、套餐、余额与订单，让每次创作心中有数。', link: '/pay', action: '查看套餐' },
+      { icon: 'account', title: '账号管理', text: '更新头像和昵称，查看当前账号可用的创作模型。', link: '/user-center', action: '管理账号' },
       { icon: 'gift', title: '邀请与奖励', text: '邀请朋友一起创作，查看推广记录，了解签到与返佣权益。', link: '/share', action: '了解邀请' },
     ],
     openTitle: '开放的创作，也有开放的底座。', openText: 'OpenFlower 采用非商业用途与公开源码许可证。允许内部使用和二次开发；对外提供时须公开完整对应源码并沿用同一协议，不得商业化。',
@@ -53,11 +53,11 @@ export const homeCopy = {
     faqs: [
       ['一定要从画布开始吗？', '不需要。你可以直接进入对话、图像、视频、音乐、音频或 3D 工作室，使用单项能力；需要组织素材、连接创作步骤时，再进入项目与画布。'],
       ['可以在画布里做什么？', '在同一空间组织文字、图片、视频与音乐，通过节点连接创作步骤，并使用项目保存、素材复用、模板和多人协作功能。'],
-      ['如何查看可用模型与费用？', '进入对应工作室查看已配置的模型与参数，在订阅套餐与账户中查看可用权益、余额和订单。具体能力、价格与奖励以当前站点配置为准。'],
+      ['在哪里查看可用模型？', '点击头像，进入「模型配置」查看可用模型。各工作室会显示支持的模型和参数。'],
       ['可以自行部署 OpenFlower 吗？', '可以内部部署和二次开发。免费对外提供网站、API 或分发修改版时，须公开完整对应源码并沿用 OF-NC-SA-1.0；本协议不授权收费托管、软件销售等商业化用途。'],
     ],
     finalTitle: '下一块拼图，由你创造。', finalIntro: '把脑海里的「如果」，变成眼前的「原来可以」。',
-    footer: '一个空间，无限创意。', footerLinks: ['创作工作室', '画布项目', '订阅套餐'],
+    footer: '一个空间，无限创意。', footerLinks: ['创作工作室', '画布项目', '账号管理'],
   },
   'en-US': {
     title: 'OpenFlower — Give your ideas room to grow',
@@ -92,7 +92,7 @@ export const homeCopy = {
     workspace: [
       { icon: 'projects', title: 'Projects & assets', text: 'Organize canvas projects, reuse your assets and pick up where you left off.', link: '/projects', action: 'View projects' },
       { icon: 'explore', title: 'Explore & templates', text: 'Browse public work and canvas templates to find a new place to start.', link: '/explore', action: 'Find inspiration' },
-      { icon: 'account', title: 'Account & plans', text: 'Manage your account, subscriptions, balance and orders in one place.', link: '/pay', action: 'View plans' },
+      { icon: 'account', title: 'Account settings', text: 'Update your avatar and nickname and see which models you can use.', link: '/user-center', action: 'Manage account' },
       { icon: 'gift', title: 'Invites & rewards', text: 'Invite friends, track referrals and discover check-in and commission benefits.', link: '/share', action: 'Explore referrals' },
     ],
     openTitle: 'Open creativity. Open foundations.', openText: 'OpenFlower permits internal use and modification under OF-NC-SA-1.0. External distribution and network services must provide complete corresponding source under the same license. Commercialization is prohibited.',
@@ -102,10 +102,10 @@ export const homeCopy = {
     faqs: [
       ['Do I have to start with the canvas?', 'No. Head straight to the chat, image, video, music, audio or 3D studio. Move to projects and canvas when you want to organize assets or connect your creative steps.'],
       ['What can I do on the canvas?', 'Organize text, images, video and music in one space. Connect steps with nodes and use saved projects, reusable assets, templates and collaboration.'],
-      ['Where can I find models and pricing?', 'Each studio shows its configured models and settings. View plans, balance and orders in your account. Available capabilities, pricing and rewards depend on the site configuration.'],
+      ['Where can I find available models?', 'Open Model settings from your profile menu to see available models. Each studio lists the models and settings it supports.'],
       ['Can I host OpenFlower myself?', 'Yes, for internal use and modification. External distribution or free network services require complete corresponding source under OF-NC-SA-1.0. This license does not authorize paid hosting, software sales or other commercialization.'],
     ],
-    finalTitle: 'Create your next piece of the picture.', finalIntro: 'Turn that “what if” into something you can see, hear and share.', footer: 'One space. Endless possibilities.', footerLinks: ['Creative studio', 'Canvas projects', 'Plans'],
+    finalTitle: 'Create your next piece of the picture.', finalIntro: 'Turn that “what if” into something you can see, hear and share.', footer: 'One space. Endless possibilities.', footerLinks: ['Creative studio', 'Canvas projects', 'Account settings'],
   },
 };
 

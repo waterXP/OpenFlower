@@ -843,7 +843,7 @@ async function ensureSelectedModelCredential() {
 	}
 	if (customChatCredentialReady.value) return true
 	showCustomApiSetup.value = true
-	ms.warning('当前模型需要先配置并启用自有KEY或自定义 API')
+	ms.warning('当前模型需要先配置并启用自定义 API')
 	return false
 }
 

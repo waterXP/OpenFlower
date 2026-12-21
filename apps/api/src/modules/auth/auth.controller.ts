@@ -139,8 +139,8 @@ export class AuthController {
   @Post('km/start')
   @Header('Cache-Control', 'no-store')
   @RequireTurnstile('login')
-  startKm() {
-    return this.authService.km.start();
+  startKm(@Req() req: Request) {
+    return this.authService.km.start(req.headers.origin);
   }
 
   @Post('km/login')

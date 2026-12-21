@@ -18,6 +18,9 @@ const historyStore = localforage.createInstance({ name: 'openflower', storeName:
 const writes = new Map<string, Promise<unknown>>()
 const message = (error: unknown) => (error instanceof Error ? error.message : '暂时无法完成请求')
 const copy = <T>(data: T): T => JSON.parse(JSON.stringify(data))
+export const canChangePlanner = (run: AgentRun) =>
+  run.state === 'paused' && run.steps.every(step => step.state === 'completed')
+
 export function mergeAgentHistory(saved: AgentSession[], incoming: AgentSession[]): AgentSession[] {
   const result = new Map(saved.map((session) => [session.id, session]))
   for (const session of incoming) {
@@ -163,7 +166,7 @@ export function useCreativeAgent(deps: {
     { immediate: true, flush: 'sync' },
   )
 
-  async function execute(session: AgentSession, run: AgentRun) {
+  async function execute(session: AgentSession, run: AgentRun, resumeModel?: string) {
     if (busy.value) throw new Error('请等待正在执行的任务，或先暂停它')
     const version = epoch,
       key = identity.value,
@@ -188,7 +191,6 @@ export function useCreativeAgent(deps: {
     }
     busy.value = true
     runningId.value = run.id
-    run.error = ''
     const work = async () => {
       assertActive()
       await writes.get(key)?.catch(() => undefined)
@@ -200,6 +202,11 @@ export function useCreativeAgent(deps: {
         if (['completed', 'failed', 'uncertain', 'limited', 'cancelled'].includes(run.state)) return
       }
       assertActive()
+      // Check the latest persisted run under the lock before changing the planning model.
+      if (resumeModel && canChangePlanner(run)) {
+        run.model = findAgentModel(deps.models(), 'create_text', resumeModel).model
+      }
+      run.error = ''
       while (true) {
         assertActive()
         for (const step of run.steps) {
@@ -374,10 +381,10 @@ export function useCreativeAgent(deps: {
     void execute(session, session.runs[session.runs.length - 1])
     return true
   }
-  async function resume(run: AgentRun) {
+  async function resume(run: AgentRun, resumeModel?: string) {
     const session = sessions.value.find((item) => item.runs.some((candidate) => candidate.id === run.id))
     if (!session || !['paused', 'review'].includes(run.state)) return
-    await execute(session, run)
+    await execute(session, run, resumeModel)
   }
   async function finish(run: AgentRun) {
     if (busy.value) return

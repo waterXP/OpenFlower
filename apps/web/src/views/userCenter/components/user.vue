@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import PhoneVerify from '@/layout/components/Login/PhoneVerify.vue'
 import { post } from '@/utils/request'
 import { useAuthStore } from '@/store'
+import { accountFeatures } from '@/constants/accountFeatures'
 import { fetchUpdateInfoAPI, fetchUpdatePasswordAPI, updateUserPhone } from '@/api/index'
 import { FormInst, FormItemRule, FormRules, useMessage } from 'naive-ui'
 import type { ResData } from '@/api/types'
@@ -209,7 +210,7 @@ async function verifyLocalEmail() {
 							</n-form-item>
 						</n-form>
 					</n-tab-pane>
-					<n-tab-pane name="b" :tab="t('userCenter.accountSecurity')">
+					<n-tab-pane v-if="accountFeatures.security" name="b" :tab="t('userCenter.accountSecurity')">
 						<n-form ref="safeFormRef" :model="safeForm" :rules="safeRules" label-placement="left" label-width="80" require-mark-placement="right-hanging">
 							<n-form-item path="oldPassword" :label="t('userCenter.oldPassword')">
 								<n-input type="password" show-password-on="click" v-model:value="safeForm.oldPassword" @keydown.enter.prevent :placeholder="t('userCenter.enterOldPassword')" class="dark-input" />
@@ -225,7 +226,7 @@ async function verifyLocalEmail() {
 							</n-form-item>
 						</n-form>
 					</n-tab-pane>
-					<n-tab-pane name="c" :tab="t('userCenter.phoneNumber')" v-if="!userInfo.pwdIsNull">
+					<n-tab-pane name="c" :tab="t('userCenter.phoneNumber')" v-if="accountFeatures.phone && !userInfo.pwdIsNull">
             <n-input type="password" autocomplete="current-password" v-model:value="currentPassword" :placeholder="t('userCenter.enterOldPassword')" />
             <PhoneVerify v-model:isCheck="phoneConsent" :bind-phone="bindVerifiedPhone" />
           </n-tab-pane>

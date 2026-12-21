@@ -105,6 +105,7 @@ export default {
     themeSwitch: '主題切換',
     accountSettings: '帳戶管理',
     openMembership: '開通會員',
+    login: '登入',
     logout: '登出',
     myWallet: '我的錢包',
     personalCenter: '個人中心',
@@ -1078,7 +1079,6 @@ export default {
       noAssets: '暫無營銷素材',
     },
     marketing: {
-      pill: '登陸免費領取算力',
       toastTitle: '新用戶福利',
       toastDesc: '立即註冊即可解鎖 Sora 2 生成工具的全部訪問權限',
       later: '稍後再說',

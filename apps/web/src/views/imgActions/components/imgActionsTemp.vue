@@ -25,76 +25,48 @@ defineProps<{
 
 type pageArrayTp = {
   path: ImgActions.actionsTypes | "background-removal" | "style" | "upscale"
-  text?: string
+  actionLabel?: string
   hostMsg?: string
 }
 
 const pageArray: pageArrayTp[] = [
   {
     path: "background-removal",
-    text: `(${globalConfig.value.clientIntegralIcon}${
-      globalConfig.value.segmentationPrice || 0
-    }${authStore.getGlobalPriceTypeName("pic_integral_type")}限会员)`,
     hostMsg: globalConfig.value.segmentationNotice,
   },
   {
     path: "enhance",
-    text: `(${globalConfig.value.clientIntegralIcon}${
-      globalConfig.value.enhancePrice || 0
-    }${authStore.getGlobalPriceTypeName("pic_integral_type")}限会员)`,
     hostMsg: globalConfig.value.enhanceNotice,
   },
   {
     path: "colorize",
-    text: `(${globalConfig.value.clientIntegralIcon}${
-      globalConfig.value.colorizePrice || 0
-    }${authStore.getGlobalPriceTypeName("pic_integral_type")}限会员)`,
     hostMsg: globalConfig.value.colorizeNotice,
   },
   {
     path: "style",
-    text: `(${globalConfig.value.clientIntegralIcon}${
-      globalConfig.value.imgStylePrice || 0
-    }${authStore.getGlobalPriceTypeName("pic_integral_type")}限会员)`,
     hostMsg: globalConfig.value.imgStyleNotice,
   },
   {
     path: "upscale",
-    text: `(${globalConfig.value.clientIntegralIcon}${
-      globalConfig.value.scalePrice || 0
-    }${authStore.getGlobalPriceTypeName("pic_integral_type")}限会员)`,
     hostMsg: globalConfig.value.scaleNotice,
   },
   {
     path: "poster",
-    text: `(${globalConfig.value.clientIntegralIcon}${
-      globalConfig.value.imgposterPrice || 0
-    }${authStore.getGlobalPriceTypeName("pic_integral_type")}限会员)`,
     hostMsg: globalConfig.value.imgposterNotice,
   },
   {
     path: "inpaint",
-    text: `(${globalConfig.value.clientIntegralIcon}${
-      globalConfig.value.segmentationPrice || 0
-    }${authStore.getGlobalPriceTypeName("pic_integral_type")}限会员)`,
   },
   {
     path: "r-background",
-    text: `(${globalConfig.value.clientIntegralIcon}${
-      globalConfig.value.segmentationPrice || 0
-    }${authStore.getGlobalPriceTypeName("pic_integral_type")}限会员)`,
   },
   {
     path: "idphoto",
-    text: `生成证件照(${globalConfig.value.clientIntegralIcon}${
-      globalConfig.value.segmentationPrice || 0
-    }${authStore.getGlobalPriceTypeName("pic_integral_type")}限会员)`,
+    actionLabel: "生成证件照",
   },
   {
     path: "colorization",
-    text: `立即上色(${globalConfig.value.clientIntegralIcon}${
-      globalConfig.value.segmentationPrice || 0
-    }${authStore.getGlobalPriceTypeName("pic_integral_type")}限会员)`,
+    actionLabel: "立即上色",
   },
 ]
 
@@ -114,7 +86,7 @@ const pageInfo = computed(() => {
     isShow: menu?.isToolbox ?? false,
     img: menu?.menuImg,
     name: menu?.menuTipText,
-    text: (menu?.menuTipText ?? "") + (page?.text ?? ""),
+    text: (page?.actionLabel || menu?.menuTipText || "立即生成") + "（限会员）",
   }
 })
 

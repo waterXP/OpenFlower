@@ -115,24 +115,7 @@ onMounted(() => {
             type="primary"
             @click="createImg(conType)"
           >
-            <div class="flex items-center ga-2 h-full w-full">
-              <div class="text-[white] font-bold">立即生成&nbsp;</div>
-              <div class="text-[white] text-[13px] gap-1">
-                (<span>{{ globalConfig.clientIntegralIcon }}</span>
-                <span>{{
-                  modelVal == 0
-                    ? globalConfig?.replicate_ecommerce_price
-                    : modelVal == 1
-                    ? globalConfig?.replicate_realisticoutpainter_price
-                    : globalConfig?.replicate_realistic_price
-                }}</span>
-                <!-- {{ globalConfig.clientIntegralName }} -->
-                {{
-                  authStore.getGlobalPriceTypeName("replicate_integral_type")
-                }}
-                )
-              </div>
-            </div>
+            <span class="text-white font-bold">立即生成</span>
           </n-button>
         </div>
         <!-- <div class="mt-3 flex justify-center items-center ">

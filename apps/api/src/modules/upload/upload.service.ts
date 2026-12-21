@@ -304,6 +304,29 @@ export class UploadService implements OnModuleInit {
     }
   }
 
+  async requireImageStorage() {
+    const storageStatus = await this.globalConfigService.getConfigs(['storageStatus']);
+    const storageType = await this.getUploadType();
+    if (storageStatus === '0' || !storageType) {
+      throw new HttpException('图片存储未配置或已关闭，请在后台存储设置中启用', HttpStatus.BAD_REQUEST);
+    }
+    if (storageType === 'local') {
+      const { localProxyLink, localhostLink } = await this.globalConfigService.getConfigs(['localProxyLink', 'localhostLink']);
+      const base = localProxyLink || localhostLink;
+      if (!URL.canParse(base) || !['http:', 'https:'].includes(new URL(base).protocol)) {
+        throw new HttpException('本地存储缺少有效的访问域名，请检查后台存储设置', HttpStatus.BAD_REQUEST);
+      }
+      const dir = WishUtils.getLocalStoragePath();
+      try {
+        await fs.promises.mkdir(dir, { recursive: true });
+        await fs.promises.access(dir, fs.constants.W_OK);
+      } catch {
+        throw new HttpException('本地存储目录不可写，请检查目录权限', HttpStatus.SERVICE_UNAVAILABLE);
+      }
+    }
+    return storageType;
+  }
+
   async uploadBufferByConfiguredStorage({
     ownerId,
     filename,
@@ -318,11 +341,7 @@ export class UploadService implements OnModuleInit {
     contentType?: string;
   }): Promise<{ storageType: string; url: string }> {
     if (dir === 'audio') return savePrivateAudio(ownerId, filename, buffer);
-    const storageStatus = await this.globalConfigService.getConfigs(['storageStatus']);
-    const storageType = await this.getUploadType();
-    if (storageStatus === '0' || !storageType) {
-      throw new HttpException('请先前往后台配置上传图片的方式', HttpStatus.BAD_REQUEST);
-    }
+    const storageType = await this.requireImageStorage();
 
     const fileTyle = contentType?.split('/')[1] || NodePath.extname(filename).replace('.', '') || 'png';
     let url: string;

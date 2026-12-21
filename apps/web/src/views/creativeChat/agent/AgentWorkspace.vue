@@ -7,8 +7,8 @@ import { resolveCreativeUserId } from '../identity'
 import { safeMediaUrl } from '../generation'
 import Icon from '../CreativeIcon.vue'
 import AgentArtifact from './AgentArtifact.vue'
-import { loadAgentCatalog } from './catalog'
-import { useCreativeAgent } from './useCreativeAgent'
+import { choosePlanner, loadAgentCatalog } from './catalog'
+import { canChangePlanner, useCreativeAgent } from './useCreativeAgent'
 import { TOOL_LABELS, type AgentAsset, type AgentModel, type AgentRun, type AgentStep } from './types'
 import '../creativeChat.css'
 import './agent.css'
@@ -56,7 +56,7 @@ const modelOptions = computed(() => [
         label: `${model.name}${model.disabledReason ? ` · ${model.disabledReason}` : ''}`,
         disabled: !!model.disabledReason,
       })),
-  })),
+  })).filter(group => group.children.length),
 ])
 const modelCount = computed(() => models.value.filter((model) => !model.disabledReason).length)
 const filteredSessions = computed(() =>
@@ -145,18 +145,11 @@ async function loadModels() {
   catalogError.value = ''
   try {
     await auth.getglobalConfig()
-    const result = await loadAgentCatalog(auth.globalConfig)
+    const result = await loadAgentCatalog(auth.globalConfig, auth.userInfo.km?.hasModelPreferences)
     if (version !== catalogVersion) return
     models.value = result.models
     if (result.errors.length) catalogError.value = `${result.errors.join('、')}模型目录暂时不可用，可以点击重试`
-    if (!chatModels.value.some((model) => model.value === planner.value))
-      planner.value =
-        (
-          chatModels.value.find((model) => /gpt-5.*mini/i.test(model.value)) ||
-          chatModels.value.find((model) => /gemini.*flash|deepseek.*chat|gpt-4o-mini/i.test(model.value))
-        )?.value ||
-        chatModels.value[0]?.value ||
-        ''
+    planner.value = choosePlanner(chatModels.value, planner.value, !!auth.userInfo.km)
     if (pinnedModel.value && !models.value.some((model) => model.key === pinnedModel.value && !model.disabledReason))
       pinnedModel.value = ''
   } catch {
@@ -219,10 +212,16 @@ function handleKey(event: KeyboardEvent) {
     void send()
   }
 }
+function resumeLabel(run: AgentRun) {
+  if (run.state === 'review') return '按方案开始创作'
+  if (!canChangePlanner(run)) return '继续执行 / 查询结果'
+  const selection = chatModels.value.find(model => model.value === planner.value)
+  return selection && selection.value !== run.model ? `改用 ${selection.label} 继续` : '继续执行'
+}
 async function resume(run: AgentRun) {
   error.value = ''
   try {
-    await agent.resume(run)
+    await agent.resume(run, canChangePlanner(run) ? planner.value : undefined)
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '暂时无法继续'
   }
@@ -327,10 +326,12 @@ watch(
     if (resolveCreativeUserId(token) !== resolveCreativeUserId(previous)) {
       prompt.value = ''
       references.value = []
+      planner.value = ''
       void loadModels()
     }
   },
 )
+watch(() => auth.userInfo.km?.hasModelPreferences, loadModels)
 onMounted(loadModels)
 </script>
 <template>
@@ -483,8 +484,8 @@ onMounted(loadModels)
               </div>
               <p v-if="run.error" class="ca-run-error" role="status">{{ run.error }}</p>
               <div v-if="['review', 'paused'].includes(run.state)" class="ca-run-actions">
-                <button class="ca-primary" :disabled="busy || !models.length" @click="resume(run)">
-                  {{ run.state === 'review' ? '按方案开始创作' : '继续执行 / 查询结果' }}</button
+                <button class="ca-primary" :disabled="busy || !models.length || (canChangePlanner(run) && !planner)" @click="resume(run)">
+                  {{ resumeLabel(run) }}</button
                 ><button :disabled="busy" @click="finish(run)">
                   {{ run.state === 'review' ? '取消方案，重新描述' : '结束本轮' }}
                 </button>

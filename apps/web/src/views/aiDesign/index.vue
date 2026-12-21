@@ -36,10 +36,7 @@ const { isMobile } = useBasicLayout()
 							class="!w-full"
 							type="primary">
 							<div class="flex items-center justify-center">
-								消耗
-								{{ globalConfig.pptPrice }}
-								{{ globalConfig.clientIntegralName }}
-								{{ globalConfig.clientIntegralIcon }}
+								立即生成
 								<SvgIcon icon="mingcute:navigation-fill" />
 							</div>
 						</n-button>

@@ -7,8 +7,8 @@ Configure these API variables when enabling SSO:
 ```dotenv
 MODELSELL_SSO_BASE_URL=https://your-new-api.example.com
 MODELSELL_SSO_CLIENT_SECRET=<same-long-random-secret-as-new-api>
-MODELSELL_SSO_CALLBACK_URL=http://localhost:1002/auth/modelsell/callback
-MODELSELL_SSO_CALLBACK_URLS=http://localhost:1002/auth/modelsell/callback
+MODELSELL_SSO_CALLBACK_URL=http://localhost:12002/auth/modelsell/callback
+MODELSELL_SSO_CALLBACK_URLS=http://localhost:12002/auth/modelsell/callback
 ```
 
 Modelsell SSO uses a 60-second one-time authorization code. Configure the callback URL exactly in new-api's `OPENMOSAIC_SSO_REDIRECT_URIS`, and use the same random secret for new-api `OPENMOSAIC_SSO_CLIENT_SECRET` and OpenFlower `MODELSELL_SSO_CLIENT_SECRET`. The browser redirect carries only `code` and `state`; API keys are exchanged server-to-server.

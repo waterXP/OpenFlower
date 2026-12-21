@@ -73,7 +73,7 @@ function collectBadConsole(page, label, bucket) {
 }
 
 async function main() {
-  const baseUrl = normalizeBaseUrl(process.env.CANVAS_E2E_BASE_URL || 'http://localhost:1002')
+  const baseUrl = normalizeBaseUrl(process.env.CANVAS_E2E_BASE_URL || 'http://localhost:12002')
   const apiUrl = normalizeBaseUrl(process.env.CANVAS_E2E_API_URL || 'http://localhost:3000/api')
   const rawToken = requiredEnv('CANVAS_E2E_TOKEN')
   const assetUrl = requiredEnv('CANVAS_E2E_ASSET_URL')

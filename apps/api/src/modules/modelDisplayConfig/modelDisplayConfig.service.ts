@@ -137,7 +137,7 @@ export class ModelDisplayConfigService {
     if (scope) {
       const profile = await kmProfile(scope);
       const overrides = await this.modelDisplayConfigRepo.find({ where: { scene: normalizedScene } });
-      return kmCatalog(normalizedScene, profile.models, overrides);
+      return kmCatalog(normalizedScene, profile.models, overrides, profile.hasModelPreferences);
     }
     const rows = await this.modelDisplayConfigRepo.find({
       where: { scene: normalizedScene, visible: 1, enabled: 1 },
