@@ -251,7 +251,7 @@ onMounted(() => {});
 
 const show = ref(false);
 const infoReasoning = computed(() => props.info.reasoningContent || props.reasoningContent || '');
-const reasoningText = computed(() => infoReasoning.value || '');
+const reasoningHtml = computed(() => mdi.render(infoReasoning.value));
 const showReasoning = ref(Boolean(props.loading));
 const reasoningLabel = computed(() => {
   const model = String((props.info.requestOptions as any)?.options?.model || '').toLowerCase();
@@ -300,7 +300,7 @@ const renderState = reactive({
               <div
                 v-if="showReasoning"
                 class="text-sm text-gray-700 dark:text-gray-300 markdown-body"
-                v-safe-html="mdi.render(reasoningText)"
+                v-safe-html="reasoningHtml"
               />
               <div v-if="showReasoning" class="px-3 pb-3" />
             </div>

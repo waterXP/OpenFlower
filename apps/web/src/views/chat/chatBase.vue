@@ -307,17 +307,20 @@ async function handleRegenerate(index: number) {
 	uploadUrls.value = []
 }
 
-// function parseTextToJSON(input: string) {
-// 	const startIndex = input.indexOf(',"text":"') + 10
-// 	if (startIndex === -1) return { text: '' }
-
-// 	let endIndex = input.indexOf('","delta"', startIndex)
-// 	if (endIndex === -1) endIndex = input.length - 1
-// 	else endIndex = endIndex - 10
-
-// 	const text = input.substring(startIndex, endIndex)
-// 	return { text }
-// }
+// Each line is a cumulative snapshot. A progress event may end partway through the next line.
+function readLatestChatSnapshot(responseText: string) {
+	let end = responseText.endsWith('\n') ? responseText.length - 1 : responseText.length
+	for (let attempt = 0; attempt < 2 && end > 0; attempt++) {
+		const start = responseText.lastIndexOf('\n', end - 1) + 1
+		const line = responseText.slice(start, end)
+		try {
+			return JSON.parse(line)
+		} catch {
+			if (line.includes('OpenAI timed out waiting for response')) ms.warning('会话超时了、告知管理员吧~~~')
+			end = start - 1
+		}
+	}
+}
 
 /* 按钮发送消息 */
 async function onConversation(msg?: string) {
@@ -389,7 +392,8 @@ async function onConversation(msg?: string) {
 	})
 
 	scrollToBottom()
-	const timer: any = null
+	const requestController = controller
+	let animationFrame: number | undefined
 	let cacheResText = ''
 	let data: any = null
 	isStreamIn.value = true
@@ -409,8 +413,29 @@ async function onConversation(msg?: string) {
 			let i = 0
 			let shouldContinue = true
 			let currentText = ''
-			async function update() {
-				if (shouldContinue) {
+			let reasoning = ''
+			let reasoningTarget = ''
+			let reasoningFrom = 0
+			let reasoningStarted = 0
+			// Spread each cumulative download update over at most one progress interval.
+			// Keep the answer on its own cursor so it never waits for reasoning.
+			function advanceReasoning() {
+				const remaining = reasoningTarget.length - reasoningFrom
+				const elapsed = performance.now() - reasoningStarted
+				// Axios reports downloads roughly every 333 ms, even for short batches.
+				const fraction = isStreamIn.value ? Math.min(1, elapsed / 320) : 1
+				let end = reasoningFrom + Math.max(1, Math.ceil(remaining * fraction))
+				if (end < reasoningTarget.length && /[\uD800-\uDBFF]/.test(reasoningTarget[end - 1])) end++
+				reasoning = reasoningTarget.slice(0, end)
+			}
+			function scheduleUpdate() {
+				if (shouldContinue && animationFrame === undefined) animationFrame = requestAnimationFrame(update)
+			}
+			function update() {
+				animationFrame = undefined
+				if (shouldContinue && !requestController.signal.aborted && requestController === controller) {
+					const previousReasoning = reasoning
+					if (reasoning !== reasoningTarget) advanceReasoning()
 					if (cacheResText && cacheResText[i]) {
 						typingStatusEnd.value = false
 						/* 如果缓存字数太多则一次全加了 */
@@ -431,7 +456,7 @@ async function onConversation(msg?: string) {
 							usage: data?.detail?.usage,
 							error: false,
 							loading: true,
-							reasoningContent: data?.reasoningContent,
+							reasoningContent: reasoning || undefined,
 							conversationOptions: {
 								conversationId: data?.conversationId,
 								parentMessageId: data?.id,
@@ -439,6 +464,9 @@ async function onConversation(msg?: string) {
 							requestOptions: { prompt: actualMessage, options: { ...options } },
 						})
 						scrollToBottomIfAtBottom()
+					} else if (previousReasoning !== reasoning) {
+						updateGroupChatSome(dataSources.value.length - 1, { reasoningContent: reasoning })
+						nextTick(scrollToBottomIfAtBottom)
 					}
 					const curLen = currentText ? currentText.length : 0
 					const cacheResLen = cacheResText ? cacheResText.length : 0
@@ -446,7 +474,7 @@ async function onConversation(msg?: string) {
 						typingStatusEnd.value = true
 						updateGroupChatSome(dataSources.value.length - 1, {
 							loading: false,
-							reasoningContent: data?.reasoningContent,
+							reasoningContent: reasoningTarget || undefined,
 							conversationOptions: {
 								conversationId: data?.conversationId,
 								parentMessageId: data?.id,
@@ -474,17 +502,10 @@ async function onConversation(msg?: string) {
 						shouldContinue = false // 结束动画循环
 					}
 
-					/* 有多余的再请求下一帧 */
-					if (cacheResText.length && cacheResText.length > currentText.length) {
-						requestAnimationFrame(update)
-					} else {
-						setTimeout(() => {
-							requestAnimationFrame(update)
-						}, 1000)
-					}
+					// Sleep until new data arrives if the displayed text has caught up.
+					if (cacheResText.length > currentText.length || reasoning !== reasoningTarget) scheduleUpdate()
 				}
 			}
-			requestAnimationFrame(update) // 启动动画循环
 			await fetchChatAPIProcess<Chat.ConversationResponse>({
 				// 传参
 				prompt: actualMessage,
@@ -494,43 +515,30 @@ async function onConversation(msg?: string) {
 				signal: controller.signal,
 				file_url: fileUrls.length ? fileUrls : undefined,
 				onDownloadProgress: ({ event }) => {
-					const xhr = event.target
-					const { responseText } = xhr
-
-
-
-					/* 这种解析只对openai有效 其他的会漏掉前面的字 */
-				if ([1].includes(activeModelKeyType.value)) {
-					const lastIndex = responseText.lastIndexOf(
-						'\n',
-						responseText.length - 2
-					)
-					let chunk = responseText
-					if (lastIndex !== -1) chunk = responseText.substring(lastIndex)
-					// console.log('chunk', chunk)
-					try {
-						data = JSON.parse(chunk)
-						// console.log('chunk json', data)
-						// 处理 reasoningContent
-					const reasoningChunk = data.reasoning_content || data.reasoningContent || data.reasoning_summary || ''
-				if (reasoningChunk) {
-					// 将推理内容存入当前消息对象
-					// 累积更新当前消息的 reasoningContent
-					if (dataSources.value.length > 0) {
-						const lastMessage = dataSources.value[dataSources.value.length - 1]
-						if (!lastMessage.inversion) {
-							// 累积 reasoningContent 内容，而不是覆盖
-							lastMessage.reasoningContent = reasoningChunk
-						}
-					}
-				}
-					} catch (error) {
-							/* 二次解析 */
-							// const parseData = parseTextToJSON(responseText)
-							// TODO 如果出现类似超时错误 会连接上次的内容一起发出来导致无法解析  后端需要处理 下
-							console.log('parse data erro from openai: ')
-							if (chunk.includes('OpenAI timed out waiting for response'))
-								ms.warning('会话超时了、告知管理员吧~~~')
+					if (requestController.signal.aborted || requestController !== controller) return
+					const { responseText } = event.target
+					if (activeModelKeyType.value === 1) {
+						const snapshot = readLatestChatSnapshot(responseText)
+						if (!snapshot) return
+						const reasoningContent = snapshot.reasoning_content || snapshot.reasoningContent || snapshot.reasoning_summary
+						data = snapshot
+						const index = dataSources.value.length - 1
+						const message = dataSources.value[index]
+						if (typeof reasoningContent === 'string' && reasoningContent && message && !message.inversion && reasoningTarget !== reasoningContent) {
+							reasoningTarget = reasoningContent
+							reasoningFrom = reasoning.length
+							reasoningStarted = performance.now()
+							if (!reasoningTarget.startsWith(reasoning) || reasoningTarget.length - reasoningFrom <= 3) {
+								reasoning = reasoningTarget
+							} else {
+								advanceReasoning()
+								scheduleUpdate()
+							}
+							updateGroupChatSome(index, {
+								reasoningContent: reasoning,
+								...(message.text === 'AI思考中' ? { text: '' } : {}),
+							})
+							nextTick(scrollToBottomIfAtBottom)
 						}
 					}
 
@@ -557,27 +565,24 @@ async function onConversation(msg?: string) {
 
 					}
 
-					try {
-						/* 如果出现输出内容不一致就需要处理了 */
-						if (activeModelKeyType.value === 1) {
-							cacheResText = data.text || ''
-							if (data?.userBanance) userBanance = data?.userBanance
-						}
-
-						if ([2, 3].includes(activeModelKeyType.value)) {
-							const { result, is_end } = data
-							cacheResText = result
-							isStreamIn.value = !is_end
-							data?.userBanance && (userBanance = data?.userBanance)
-						}
-					} catch (error) {}
+					if (activeModelKeyType.value === 1) {
+						if (typeof data.text === 'string') cacheResText = data.text
+					} else if ([2, 3].includes(activeModelKeyType.value)) {
+						cacheResText = data.result
+						isStreamIn.value = !data.is_end
+					}
+					if (data?.userBanance) userBanance = data.userBanance
+					if (cacheResText.length > currentText.length) scheduleUpdate()
 				},
 			})
+			isStreamIn.value = false
+			scheduleUpdate()
 		}
 		await fetchChatAPIOnce()
 	} catch (error: any) {
 		useGlobalStore.updateIsChatIn(false)
-		clearInterval(timer)
+		if (animationFrame !== undefined) cancelAnimationFrame(animationFrame)
+		typingStatusEnd.value = true
 		isStreamIn.value = false
 		if (
 			error.code === 402 ||

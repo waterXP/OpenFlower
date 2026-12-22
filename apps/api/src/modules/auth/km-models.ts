@@ -14,7 +14,7 @@ export interface KmScope {
 }
 export const kmContext = new AsyncLocalStorage<KmScope>();
 
-const origins = new Map([
+export const kmModelOrigins: ReadonlyMap<string, string> = new Map([
   ['model-api', 'https://model-api.forwe.store'],
   ['model-info', 'https://model-info.forwe.store'],
 ]);
@@ -41,7 +41,7 @@ export const kmAudioModes = new Map<string, 'tts' | 'asr'>([
 ]);
 
 export function localModel(entry: Entry) {
-  if (!origins.has(entry.systemCode)) return;
+  if (!kmModelOrigins.has(entry.systemCode)) return;
   if (entry.type === 'chat') return entry.id;
   if (entry.type === 'image') return imageIds.has(entry.id) ? entry.id : imageAliases.get(entry.id);
   if (entry.type === 'video') return aliases.get(entry.id);
@@ -99,7 +99,7 @@ export async function kmConnection(scope: KmScope, owner: number, scene: ModelDi
   const selected = models.find(entry => (entry.type === scene || (scene === 'audio' && entry.type === 'speech')) && model && localModel(entry) === model);
   if (!selected) throw new BadRequestException('当前组织未授权该模型或暂未适配，请重新选择模型');
   const apiKey = await scope.gateway.modelKey(scope.jti);
-  return { enabled: true as const, apiKey, baseUrl: origins.get(selected.systemCode)!, ownerUserId: scope.owner,
+  return { enabled: true as const, apiKey, baseUrl: kmModelOrigins.get(selected.systemCode)!, ownerUserId: scope.owner,
     credentialId: 0, km: { scene, model, upstream: selected.id } };
 }
 

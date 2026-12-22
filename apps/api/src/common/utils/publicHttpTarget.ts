@@ -44,20 +44,24 @@ export async function normalizePublicHttpTarget(input: string) {
   return normalized;
 }
 
+export async function resolvePublicAddresses(hostname: string) {
+  if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
+    throw new HttpException('API 地址不允许访问本机或内网', HttpStatus.BAD_REQUEST);
+  }
+  const family = isIP(hostname);
+  const addresses = family ? [{ address: hostname, family }] : await dnsPromises.lookup(hostname, { all: true }).catch(() => []);
+  if (!addresses.length || addresses.some((item) => isPrivateAddress(item.address))) {
+    throw new HttpException('API 地址无法解析或指向本机/内网', HttpStatus.BAD_REQUEST);
+  }
+  return addresses;
+}
+
 export async function validatePublicHttpUrl(input: string, allowPrivate = false) {
   // Reuse scheme/credential validation, but preserve signed media query strings.
   normalizeTrustedHttpTarget(input);
   const parsed = new URL(input);
   const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
-  if (!allowPrivate) {
-    if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
-      throw new HttpException('API 地址不允许访问本机或内网', HttpStatus.BAD_REQUEST);
-    }
-    const addresses = isIP(hostname) ? [{ address: hostname }] : await dnsPromises.lookup(hostname, { all: true }).catch(() => []);
-    if (!addresses.length || addresses.some((item) => isPrivateAddress(item.address))) {
-      throw new HttpException('API 地址无法解析或指向本机/内网', HttpStatus.BAD_REQUEST);
-    }
-  }
+  if (!allowPrivate) await resolvePublicAddresses(hostname);
   parsed.hash = '';
   return parsed.toString();
 }

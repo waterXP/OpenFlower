@@ -1,4 +1,5 @@
 import { kmCatalog, kmContext, kmProfile } from '../auth/km-models';
+import { warmKmChatGateways } from '../chatgpt/km-chat-transport';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -137,7 +138,9 @@ export class ModelDisplayConfigService {
     if (scope) {
       const profile = await kmProfile(scope);
       const overrides = await this.modelDisplayConfigRepo.find({ where: { scene: normalizedScene } });
-      return kmCatalog(normalizedScene, profile.models, overrides, profile.hasModelPreferences);
+      const catalog = kmCatalog(normalizedScene, profile.models, overrides, profile.hasModelPreferences);
+      if (normalizedScene === 'chat') warmKmChatGateways(profile.models, new Set(catalog.map(item => item.model)));
+      return catalog;
     }
     const rows = await this.modelDisplayConfigRepo.find({
       where: { scene: normalizedScene, visible: 1, enabled: 1 },

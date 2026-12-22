@@ -3,6 +3,7 @@ import { getTokenCount } from './openai';
 import { Logger } from '@nestjs/common';
 import axios from 'axios';
 import { createPublicOnlyAgents, normalizePublicHttpTarget } from '@/common/utils/publicHttpTarget';
+import { kmChatTransport } from './km-chat-transport';
 
 type ToolCall = {
   id?: string;
@@ -50,30 +51,32 @@ function extractReasoningContent(message: any): string {
 }
 
 async function consumeSseStream(stream: any, onEvent: (payload: any) => void) {
+  // A transport chunk can end in the middle of a UTF-8 character or a JSON line.
+  const decoder = new TextDecoder();
   let buffer = '';
+  function consumeLine(line: string) {
+    const trimmed = line.trim();
+    if (!trimmed || /^(?:event|id|retry)?:/.test(trimmed)) return;
+    const raw = trimmed.replace(/^data:\s*/, '');
+    if (!raw || raw === '[DONE]') return;
+    let event: any;
+    try {
+      event = JSON.parse(raw);
+    } catch {
+      throw new Error('模型返回了无效的流式数据');
+    }
+    if (event?.error || event?.type === 'response.failed' || event?.type === 'response.incomplete') {
+      throw new Error('模型流式响应未完成');
+    }
+    onEvent(event);
+  }
   for await (const chunk of stream) {
-    buffer += chunk.toString();
+    buffer += typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true });
     const lines = buffer.split(/\r?\n/);
     buffer = lines.pop() || '';
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith(':')) continue;
-      const raw = trimmed.startsWith('data:') ? trimmed.slice(5).trim() : trimmed;
-      if (!raw || raw === '[DONE]') continue;
-      try {
-        onEvent(JSON.parse(raw));
-      } catch {
-        // A JSON object can be split across transport chunks; keep it buffered.
-        buffer = `${raw}\n${buffer}`;
-      }
-    }
+    for (const line of lines) consumeLine(line);
   }
-  const raw = buffer.trim().replace(/^data:\s*/, '');
-  if (raw && raw !== '[DONE]') {
-    try {
-      onEvent(JSON.parse(raw));
-    } catch {}
-  }
+  consumeLine(buffer + decoder.decode());
 }
 
 function safeCalc(expression: string) {
@@ -91,15 +94,14 @@ function safeCalc(expression: string) {
 }
 
 function normalizeToolArgs(input: any) {
-  if (!input) return {};
   if (typeof input === 'string') {
     try {
-      return JSON.parse(input);
+      input = JSON.parse(input);
     } catch {
-      return { value: input };
+      return null;
     }
   }
-  return input;
+  return input && typeof input === 'object' && !Array.isArray(input) ? input : null;
 }
 
 function buildOpenAiUrl(proxyUrl?: string) {
@@ -357,6 +359,22 @@ function toResponsesTools() {
   }));
 }
 
+// Some gateways omit streamed items from response.completed. Prefer the final
+// snapshot, matching function calls by call_id even if the item id changed.
+function mergeResponseOutput(completed: any[], streamed: Iterable<any>) {
+  const output = [...completed];
+  for (const item of streamed) {
+    const match = output.findIndex(part =>
+      (item.id && item.id === part.id) || (item.call_id && item.call_id === part.call_id),
+    );
+    if (match < 0) output.push(item);
+    else if (item.type === 'function_call' && !output[match].arguments) {
+      output[match] = { ...output[match], arguments: item.arguments };
+    }
+  }
+  return output;
+}
+
 function extractResponsesOutput(response: any) {
   let text = typeof response?.output_text === 'string' ? response.output_text : '';
   let reasoning = '';
@@ -398,7 +416,7 @@ function extractResponsesOutput(response: any) {
 async function runToolCall(toolCall: ToolCall) {
   const toolName = toolCall.name;
   const rawArgs = toolCall.args;
-  const parsedArgs = typeof rawArgs === 'string' ? normalizeToolArgs(rawArgs) : rawArgs || {};
+  const parsedArgs = normalizeToolArgs(rawArgs);
   if (toolName === 'search_web') {
     const query = parsedArgs?.query;
     if (!query) return 'No query provided';
@@ -412,12 +430,48 @@ async function runToolCall(toolCall: ToolCall) {
   return 'Tool not found';
 }
 
+function checkToolRound(iteration: number, maxIterations: number) {
+  if (iteration >= maxIterations) throw new Error('工具调用已达到轮次上限，请简化问题后重试');
+}
+
+type ChatToolCall = {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+};
+
+function appendChatToolCalls(calls: Map<number, ChatToolCall>, deltas: any[]) {
+  for (const [position, delta] of deltas.entries()) {
+    const index = delta.index ?? position;
+    const call = calls.get(index) ?? { id: '', type: 'function', function: { name: '', arguments: '' } };
+    if (delta.id) call.id = delta.id;
+    if (delta.function?.name) call.function.name = delta.function.name;
+    call.function.arguments += delta.function?.arguments ?? '';
+    calls.set(index, call);
+  }
+}
+
+function completeChatToolCalls(calls: Map<number, ChatToolCall>, finishReason?: string) {
+  if (!calls.size && finishReason !== 'tool_calls') return [];
+  const ordered = [...calls.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
+  if (!ordered.length || !['tool_calls', 'stop'].includes(finishReason) ||
+    ordered.some(call => !call.id || !call.function.name || !normalizeToolArgs(call.function.arguments))) {
+    throw new Error('模型返回的工具调用不完整');
+  }
+  return ordered;
+}
+
 async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult> {
   const {
     messages, apiKey, model, temperature = 0.8, proxyUrl, enableTools = false, maxIterations = 3,
     restrictToPublicUrl = false, thinkingEnabled = false, reasoningEffort, thinkingBudget, onProgress,
   } = params;
-  const url = restrictToPublicUrl ? await normalizePublicHttpTarget(buildOpenAiUrl(proxyUrl)) : buildOpenAiUrl(proxyUrl);
+  const targetStarted = Date.now();
+  const transport = params.km ? await kmChatTransport(proxyUrl) : undefined;
+  const target = buildOpenAiUrl(proxyUrl);
+  const url = restrictToPublicUrl && !transport ? await normalizePublicHttpTarget(target) : target;
+  const agents = transport ?? (restrictToPublicUrl ? createPublicOnlyAgents() : {});
+  const targetMs = Date.now() - targetStarted;
   const openaiMessages: any[] = messages.map((msg) => {
     if (msg.role === 'tool' || msg.role === 'function') {
       return {
@@ -433,7 +487,8 @@ async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult
     };
   });
 
-  let resultMessage: any = null;
+  const useStream = Boolean(onProgress);
+  let text = '';
   let toolCalls: any[] = [];
   let iter = 0;
   let responseId: string | undefined;
@@ -450,9 +505,8 @@ async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult
   while (iter <= maxIterations) {
     const payload: any = {
       model,
-      messages: openaiMessages,
+      messages: [...openaiMessages],
     };
-    const useStream = Boolean(onProgress) && !enableTools;
     if (!(thinkingEnabled && !isClaudeModel(model) && reasoningEffort)) payload.temperature = temperature;
     if (useStream) payload.stream = true;
     if (params.km && useStream) payload.stream_options = { include_usage: true };
@@ -468,19 +522,22 @@ async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult
       payload.tools = TOOL_DEFS;
       payload.tool_choice = 'auto';
     }
-    Logger.debug(`openai request model=${model} tools=${enableTools}`, 'NativeChat');
+    Logger.debug(`openai request model=${model} tools=${enableTools} stream=${useStream} targetMs=${targetMs} round=${iter + 1}`, 'NativeChat');
     const res = await axios.post(url, payload, {
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${apiKey}`,
       },
       maxRedirects: 0,
-      ...(restrictToPublicUrl ? createPublicOnlyAgents() : {}),
+      ...agents,
       ...(useStream ? { responseType: 'stream' as const } : {}),
     });
+    let message: any;
     if (useStream) {
+      const calls = new Map<number, ChatToolCall>();
       let streamText = '';
       let streamReasoning = '';
+      let finishReason: string | undefined;
       await consumeSseStream(res.data, (event) => {
         recordUsage(event?.usage);
         const choice = event?.choices?.[0] || {};
@@ -489,32 +546,43 @@ async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult
         const reasoningDelta = extractReasoningContent(delta);
         streamText += textDelta;
         streamReasoning += reasoningDelta;
+        if (delta.tool_calls) appendChatToolCalls(calls, delta.tool_calls);
+        if (choice.finish_reason) finishReason = choice.finish_reason;
         if (event?.id) responseId = event.id;
-        if (textDelta || reasoningDelta || choice?.finish_reason) {
+        // A tool round ends one model request, not the user's answer.
+        const finished = Boolean(choice.finish_reason) && !calls.size && finishReason !== 'tool_calls';
+        if (textDelta || reasoningDelta || finished) {
           onProgress?.({
             id: responseId,
-            text: streamText,
-            reasoningContent: streamReasoning || undefined,
-            isFinish: Boolean(choice?.finish_reason),
+            text: text + streamText,
+            reasoningContent: reasoningContent + streamReasoning || undefined,
+            isFinish: finished,
           });
         }
       });
-      resultMessage = { content: streamText, reasoning_content: streamReasoning };
-      reasoningContent = streamReasoning;
-      break;
+      message = {
+        content: streamText,
+        reasoning_content: streamReasoning,
+        tool_calls: completeChatToolCalls(calls, finishReason),
+      };
+      text += streamText;
+    } else {
+      recordUsage(res.data?.usage);
+      message = res?.data?.choices?.[0]?.message;
+      responseId = message?.id || res?.data?.id;
+      text = typeof message?.content === 'string' ? message.content : JSON.stringify(message?.content ?? '');
     }
-    recordUsage(res.data?.usage);
-    const message = res?.data?.choices?.[0]?.message;
-    responseId = res?.data?.id;
-    resultMessage = message;
-    reasoningContent += extractReasoningContent(message);
+    const roundReasoning = extractReasoningContent(message);
+    reasoningContent += roundReasoning;
     toolCalls = message?.tool_calls || [];
     if (!enableTools || !toolCalls.length) {
       break;
     }
+    checkToolRound(iter, maxIterations);
     openaiMessages.push({
       role: 'assistant',
       content: message?.content ?? '',
+      ...(roundReasoning && { reasoning_content: roundReasoning }),
       tool_calls: toolCalls,
     });
     for (const call of toolCalls) {
@@ -530,11 +598,10 @@ async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult
     iter += 1;
   }
 
-  const text = typeof resultMessage?.content === 'string' ? resultMessage.content : JSON.stringify(resultMessage?.content ?? '');
   const promptTokens = getTokenCount(messages);
   const completionTokens = getTokenCount(text);
   return {
-    id: resultMessage?.id || responseId,
+    id: responseId,
     text,
     reasoningContent: reasoningContent || undefined,
     tool_calls: toolCalls,
@@ -563,7 +630,7 @@ async function runOpenAiResponses(params: NativeChatParams): Promise<NativeChatR
     const payload: any = {
       model,
       input,
-      stream: Boolean(onProgress) && !enableTools,
+      stream: Boolean(onProgress),
     };
     // Responses reasoning models use reasoning.effort and summary, not the
     // Chat Completions reasoning_effort field.
@@ -583,55 +650,63 @@ async function runOpenAiResponses(params: NativeChatParams): Promise<NativeChatR
       ...(useStream ? { responseType: 'stream' as const } : {}),
     });
 
+    let output: any[];
+    toolCalls = [];
     if (useStream) {
       let streamText = '';
       let streamReasoning = '';
-      const streamToolCalls = new Map<string, ToolCall>();
+      const items = new Map<string, any>();
       await consumeSseStream(response.data, (event) => {
         responseId = event?.response?.id || event?.id || responseId;
         const type = event?.type || '';
         if (type === 'response.output_text.delta') streamText += event.delta || '';
         if (type === 'response.reasoning_summary_text.delta') streamReasoning += event.delta || '';
-        if (type === 'response.output_item.added' && event.item?.type === 'function_call') {
-          streamToolCalls.set(event.item.id || event.item.call_id, {
-            id: event.item.call_id || event.item.id,
-            name: event.item.name,
-            args: event.item.arguments || '',
-          });
+        if (type === 'response.output_item.added' || type === 'response.output_item.done') {
+          const item = event.item;
+          items.set(item.id || item.call_id, { ...item });
         }
-        if (type === 'response.function_call_arguments.delta') {
-          const call = streamToolCalls.get(event.item_id || event.call_id);
-          if (call) call.args = `${call.args || ''}${event.delta || ''}`;
+        if (type === 'response.function_call_arguments.delta' || type === 'response.function_call_arguments.done') {
+          const item = items.get(event.item_id || event.call_id);
+          if (item) item.arguments = event.arguments ?? ((item.arguments || '') + (event.delta || ''));
         }
         if (type === 'response.completed') {
-          const parsed = extractResponsesOutput(event.response);
+          // The item id identifies deltas. The call_id links the tool result.
+          // Replay the completed output once, including any reasoning items.
+          output = mergeResponseOutput(event.response?.output || [], items.values());
+          if (output.some(item => item.type === 'function_call' &&
+            (!item.call_id || !item.name || !normalizeToolArgs(item.arguments)))) {
+            throw new Error('模型返回的工具调用不完整');
+          }
+          const parsed = extractResponsesOutput({ ...event.response, output });
           streamText = parsed.text || streamText;
           streamReasoning = parsed.reasoning || streamReasoning;
-          for (const call of parsed.toolCalls) streamToolCalls.set(call.id || call.name, call);
-          toolCalls = [...streamToolCalls.values()];
+          toolCalls = parsed.toolCalls;
         }
         if (type === 'response.output_text.delta' || type === 'response.reasoning_summary_text.delta' || type === 'response.completed') {
-          onProgress?.({ id: responseId, text: streamText, reasoningContent: streamReasoning || undefined, isFinish: type === 'response.completed' && toolCalls.length === 0 });
+          onProgress?.({
+            id: responseId,
+            text: finalText + streamText,
+            reasoningContent: finalReasoning + streamReasoning || undefined,
+            isFinish: type === 'response.completed' && toolCalls.length === 0,
+          });
         }
       });
-      finalText = streamText;
-      finalReasoning = streamReasoning;
-      if (!enableTools || toolCalls.length === 0) break;
-      const toolOutputs = [];
-      for (const call of toolCalls) {
-        toolOutputs.push({ type: 'function_call_output', call_id: call.id || call.name, output: String(await runToolCall(call)) });
+      if (!output && [...items.values()].some(item => item.type === 'function_call')) {
+        throw new Error('模型返回的工具调用不完整');
       }
-      input = input.concat(toolOutputs);
-      continue;
+      finalText += streamText;
+      finalReasoning += streamReasoning;
+    } else {
+      responseId = response?.data?.id || responseId;
+      Logger.debug(`openai responses result id=${responseId || 'unknown'} outputItems=${Array.isArray(response?.data?.output) ? response.data.output.length : 0} hasOutputText=${Boolean(response?.data?.output_text)} choices=${Array.isArray(response?.data?.choices) ? response.data.choices.length : 0}`, 'NativeChat');
+      const parsed = extractResponsesOutput(response.data);
+      output = response.data?.output || [];
+      finalText = parsed.text;
+      finalReasoning = parsed.reasoning;
+      toolCalls = parsed.toolCalls;
     }
-
-    responseId = response?.data?.id || responseId;
-    Logger.debug(`openai responses result id=${responseId || 'unknown'} outputItems=${Array.isArray(response?.data?.output) ? response.data.output.length : 0} hasOutputText=${Boolean(response?.data?.output_text)} choices=${Array.isArray(response?.data?.choices) ? response.data.choices.length : 0}`, 'NativeChat');
-    const parsed = extractResponsesOutput(response?.data);
-    finalText = parsed.text;
-    finalReasoning = parsed.reasoning;
-    toolCalls = parsed.toolCalls;
     if (!enableTools || toolCalls.length === 0) break;
+    checkToolRound(iteration, maxIterations);
     const toolOutputs = [];
     for (const call of toolCalls) {
       toolOutputs.push({
@@ -640,7 +715,7 @@ async function runOpenAiResponses(params: NativeChatParams): Promise<NativeChatR
         output: String(await runToolCall(call)),
       });
     }
-    input = input.concat(toolOutputs);
+    input = input.concat(output, toolOutputs);
   }
 
   if (!finalText && finalReasoning) {
@@ -669,7 +744,7 @@ async function runGeminiChat(params: NativeChatParams): Promise<NativeChatResult
   }
   const base = normalizeGeminiBaseUrl(proxyUrl);
   const modelName = model.startsWith('models/') ? model : `models/${model}`;
-  const useStream = Boolean(onProgress) && !enableTools;
+  const useStream = Boolean(onProgress);
   const url = `${base}/v1beta/${modelName}:${useStream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
   const systemInstruction = extractSystemInstruction(messages);
   const contents = buildGeminiContents(messages);
@@ -705,7 +780,7 @@ async function runGeminiChat(params: NativeChatParams): Promise<NativeChatResult
       ];
       payload.toolConfig = { functionCallingConfig: { mode: 'AUTO' } };
     }
-    Logger.debug(`gemini request model=${model} tools=${enableTools}`, 'NativeChat');
+    Logger.debug(`gemini request model=${model} tools=${enableTools} stream=${useStream}`, 'NativeChat');
     const res = await axios.post(url, payload, {
       headers: {
         'Content-Type': 'application/json',
@@ -713,87 +788,58 @@ async function runGeminiChat(params: NativeChatParams): Promise<NativeChatResult
       },
       ...(useStream ? { responseType: 'stream' as const } : {}),
     });
+    const parts: any[] = [];
     if (useStream) {
+      let hasCalls = false;
+      let finishReason: string | undefined;
       await consumeSseStream(res.data, (event) => {
-        const parts = event?.candidates?.[0]?.content?.parts || [];
-        const reasoningParts = parts.filter((p: any) => p?.thought === true);
-        const answerParts = parts.filter((p: any) => !reasoningParts.includes(p));
-        lastText += answerParts.map((p: any) => p?.text || '').join('');
-        lastReasoningContent += reasoningParts.map((p: any) => p?.text || '').join('');
-        onProgress?.({
-          id: event?.responseId,
-          text: lastText,
-          reasoningContent: lastReasoningContent || undefined,
-          isFinish: event?.candidates?.[0]?.finishReason != null,
-        });
+        responseId = event.responseId || responseId;
+        const candidate = event.candidates?.[0];
+        if (!candidate) return;
+        const delta = candidate.content?.parts || [];
+        for (const part of delta) {
+          parts.push(part);
+          if (part.functionCall) hasCalls = true;
+          // A thoughtSignature alone does not turn a text part into a thought.
+          if (part.thought === true) lastReasoningContent += part.text || '';
+          else lastText += part.text || '';
+        }
+        if (candidate.finishReason) finishReason = candidate.finishReason;
+        const finished = Boolean(candidate.finishReason) && !hasCalls;
+        if (finished || delta.some(part => part.text)) {
+          onProgress?.({ id: responseId, text: lastText, reasoningContent: lastReasoningContent || undefined, isFinish: finished });
+        }
       });
-      break;
+      if (hasCalls && finishReason !== 'STOP') throw new Error('模型返回的工具调用不完整');
+    } else {
+      responseId = res?.data?.responseId;
+      parts.push(...(res?.data?.candidates?.[0]?.content?.parts || []));
+      const reasoningParts = parts.filter(p => p.thought === true);
+      let answerParts = parts.filter(p => p.thought !== true);
+      // Some Gemini gateways mark every text part as thought.
+      if (!answerParts.some(p => typeof p.text === 'string' && p.text.trim())) {
+        answerParts = parts;
+        lastReasoningContent = '';
+      }
+      lastText = answerParts.map(p => p.text || '').join('');
+      lastReasoningContent += reasoningParts.map(p => p.text || '').join('');
     }
-    responseId = res?.data?.responseId;
-    const parts = res?.data?.candidates?.[0]?.content?.parts || [];
-    // `thoughtSignature` is metadata attached to some normal parts; only the
-    // explicit `thought: true` flag identifies Gemini's visible thought text.
-    const reasoningParts = parts.filter((p: any) => p?.thought === true);
-    let answerParts = parts.filter((p: any) => !reasoningParts.includes(p));
-    // Some OpenAI-compatible Gemini gateways mark every text part as thought.
-    // Keep the visible response instead of rendering an empty answer.
-    if (!answerParts.some((p: any) => typeof p?.text === 'string' && p.text.trim())) {
-      answerParts = parts;
-      lastReasoningContent = '';
-    }
-    lastText = answerParts.map((p: any) => p?.text || '').join('');
-    lastReasoningContent += reasoningParts.map((p: any) => p?.text || '').join('');
-    toolCalls = parts
-      .map((p: any) => p?.functionCall)
-      .filter(Boolean)
-      .map((call: any) => ({
-        name: call?.name,
-        args: call?.args,
-      }));
-    if (!enableTools || toolCalls.length === 0) {
-      const promptTokens = getTokenCount(messages);
-      const completionTokens = getTokenCount(lastText);
-      return {
-        id: responseId,
-        text: lastText || '',
-        reasoningContent: lastReasoningContent || undefined,
-        tool_calls: toolCalls,
-        usage: {
-          prompt_tokens: promptTokens,
-          completion_tokens: completionTokens,
-          total_tokens: promptTokens + completionTokens,
-          estimated: true,
-        },
-      };
-    }
-    currentContents = currentContents.concat([
-      {
-        role: 'model',
-        parts: toolCalls.map((call) => ({
-          functionCall: {
-            name: call.name,
-            args: call.args,
-          },
-        })),
-      },
-    ]);
+    toolCalls = parts.filter(p => p.functionCall).map(p => p.functionCall);
+    if (!enableTools || !toolCalls.length) break;
+    checkToolRound(iter, maxIterations);
+    const responses = [];
     for (const call of toolCalls) {
       const toolResult = await runToolCall(call);
-      currentContents.push({
-        role: 'user',
-        parts: [
-          {
-            functionResponse: {
-              name: call.name,
-              response: {
-                name: call.name,
-                content: String(toolResult ?? ''),
-              },
-            },
-          },
-        ],
+      responses.push({
+        functionResponse: {
+          ...(call.id && { id: call.id }),
+          name: call.name,
+          response: { name: call.name, content: String(toolResult ?? '') },
+        },
       });
     }
+    // Preserve original signed model parts and group parallel results in the next turn.
+    currentContents = currentContents.concat([{ role: 'model', parts }, { role: 'user', parts: responses }]);
     iter += 1;
   }
 
@@ -814,7 +860,9 @@ async function runGeminiChat(params: NativeChatParams): Promise<NativeChatResult
 }
 
 async function runKmClaude(params: NativeChatParams): Promise<NativeChatResult> {
-  const url = await normalizePublicHttpTarget(params.proxyUrl + '/v1/messages');
+  const transport = await kmChatTransport(params.proxyUrl);
+  const target = params.proxyUrl + '/v1/messages';
+  const url = transport ? target : await normalizePublicHttpTarget(target);
   const system = params.messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
   const messages = params.messages.filter(m => m.role !== 'system').map(m => {
     const content = toOpenAIContent(m.contentBlocks ?? m.content);
@@ -827,7 +875,7 @@ async function runKmClaude(params: NativeChatParams): Promise<NativeChatResult> 
   });
   const { data } = await axios.post(url, { model: params.model, system, messages, max_tokens: 8192, temperature: params.temperature ?? 0.2 }, {
     headers: { 'x-api-key': params.apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-    ...createPublicOnlyAgents(), timeout: 180000, maxRedirects: 0,
+    ...(transport ?? createPublicOnlyAgents()), timeout: 180000, maxRedirects: 0,
   });
   const blocks = Array.isArray(data?.content) ? data.content : [];
   const tool = blocks.find(part => part.type === 'tool_use' && part.input !== undefined);

@@ -149,8 +149,7 @@ export class ChatgptService implements OnModuleInit {
     const { topN: temperature, model } = modelInfo;
     const { parentMessageId = 0, thinkingEnabled, reasoningEffort, thinkingBudget } = inputOpt || {};
     /* 根据用户区分不同模型使用不同的key */
-    const globalTimeoutMs: any = await this.globalConfigService.getConfigs(['openaiTimeoutMs']);
-    const timeoutMs = timeout * 1000 || globalTimeoutMs || 100 * 1000;
+    const timeoutMs = timeout * 1000 || (await this.globalConfigService.getConfigs(['openaiTimeoutMs'])) || 100 * 1000;
     const options: any = {
       parentMessageId,
       timeoutMs: +timeoutMs,
@@ -328,6 +327,7 @@ ${baseRules}`;
       hideResAxun: false,
     },
   ) {
+    const startedAt = Date.now();
     const { hideResAxun } = arguParams;
     let { prompt, model, wishCustomSystemMessage, references } = body;
     if (!prompt) {
@@ -353,6 +353,7 @@ ${baseRules}`;
     if (km && !model) model = body.options?.model;
 
     const configuredChatModels = await this.modelDisplayConfigService.clientList('chat');
+    const catalogReadyAt = Date.now();
     if (!model) model = configuredChatModels[0]?.model || (await this.modelsService.getBaseConfig())?.modelInfo?.model;
     if (!model) throw new HttpException('请先在后台配置对话模型', HttpStatus.BAD_REQUEST);
 
@@ -363,6 +364,7 @@ ${baseRules}`;
       : await this.customChatCredentialService.resolveEnabled(requestPayerUserId);
     const modelsellCredential = customChatCredential ? null : await this.modelsellCredentialService.resolveEnabled(requestPayerUserId);
     const userCredential = customChatCredential || modelsellCredential;
+    const credentialsReadyAt = Date.now();
     const catalogModel = configuredChatModels.find((item) => item.model === model) || null;
     if (configuredChatModels.length && !catalogModel) {
       throw new HttpException('当前对话模型未配置或已下架', HttpStatus.BAD_REQUEST);
@@ -501,7 +503,11 @@ ${baseRules}`;
         Logger.debug(`用户不扣费`, 'ChatgptService');
       }
 
-      !hideResAxun && res && res.setHeader('Content-type', 'application/octet-stream; charset=utf-8');
+      if (!hideResAxun && res) {
+        res.setHeader('Content-type', 'application/octet-stream; charset=utf-8');
+        res.setHeader('X-Accel-Buffering', 'no');
+        res.setHeader('Cache-Control', 'no-store');
+      }
       /* 敏感词检测 */
       await this.badwordsService.checkBadWords(prompt, req.user.id);
       Logger.debug(`当前用户检测无问题!`, 'ChatgptService');
@@ -656,6 +662,7 @@ ${baseRules}`;
             const { parentMessageId, completionParams, systemMessage } = mergedOptions;
             const { temperature } = completionParams;
 
+            const historyStartedAt = Date.now();
             let conversationStoreData: any = {};
             try {
               conversationStoreData = await history.buildMessageFromParentMessageId(
@@ -693,10 +700,10 @@ ${baseRules}`;
             // }
 
             // 天
-            const currentDayTime = new Date().toLocaleDateString();
-            const currentDayTimeModelKey = `${currentDayTime}:${model}:${req.user.id}`;
-            const redisCurrentDayTimeRedisData = await this.RedisCacheService.wishGet<string>(currentDayTimeModelKey);
             if (hourLimit != 0) {
+              const currentDayTime = new Date().toLocaleDateString();
+              const currentDayTimeModelKey = `${currentDayTime}:${model}:${req.user.id}`;
+              const redisCurrentDayTimeRedisData = await this.RedisCacheService.wishGet<string>(currentDayTimeModelKey);
               if (redisCurrentDayTimeRedisData) {
                 const currentDayTimeModelValue = Number(redisCurrentDayTimeRedisData);
                 if (currentDayTimeModelValue >= hourLimit) {
@@ -760,8 +767,14 @@ ${baseRules}`;
               }
             }
 
-            const firstChunk = true;
+            let sentReasoning = false;
+            let sentText = false;
             const enableNativeTools = Boolean(enableTools);
+            Logger.debug(
+              `chat setup model=${model} catalogMs=${catalogReadyAt - startedAt} credentialsMs=${credentialsReadyAt - catalogReadyAt} ` +
+              `checksMs=${historyStartedAt - credentialsReadyAt} contextMs=${Date.now() - historyStartedAt}`,
+              'ChatgptService',
+            );
             const lcRes = await runNativeChat({
               km: Boolean(km),
               messages: messagesHistory,
@@ -781,7 +794,19 @@ ${baseRules}`;
                   reasoning_content: progress.reasoningContent,
                   isFinish: Boolean(progress.isFinish),
                 };
-                res && res.write(`${JSON.stringify(streamChunk)}\n`);
+                if (res) {
+                  res.write(`${JSON.stringify(streamChunk)}\n`);
+                  // Brotli/gzip otherwise buffer small updates until well into the answer.
+                  (res as Response & { flush?: () => void }).flush?.();
+                  if (!sentReasoning && progress.reasoningContent) {
+                    sentReasoning = true;
+                    Logger.debug(`first reasoning model=${model} elapsedMs=${Date.now() - startedAt}`, 'ChatgptService');
+                  }
+                  if (!sentText && progress.text) {
+                    sentText = true;
+                    Logger.debug(`first text model=${model} elapsedMs=${Date.now() - startedAt}`, 'ChatgptService');
+                  }
+                }
                 lastChat = streamChunk as any;
               },
               restrictToPublicUrl: skipPlatformBilling,

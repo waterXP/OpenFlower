@@ -6,6 +6,11 @@ import { ModelsellExecutionContext } from '../modelsell/modelsell-context';
 import { ModelsellJobRunner } from '../modelsell/modelsell-job-runner';
 import { sendKmImage } from '../midjourney/km-image';
 
+jest.mock('../chatgpt/km-chat-transport', () => ({
+  ...jest.requireActual('../chatgpt/km-chat-transport'),
+  warmKmChatGateways: jest.fn(),
+}));
+
 const entry = (id: string, type = 'chat') => ({ id, type, name: id, systemCode: 'model-api' });
 const scope = (...models: ReturnType<typeof entry>[]): KmScope => ({
   owner: 2, jti: 'jti', gateway: { read: async () => ({ models }), modelKey: jest.fn(async () => 'fixture-private') } as any,
