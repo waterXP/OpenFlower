@@ -125,7 +125,7 @@ const getList = async (isHide?: boolean) => {
       const payload = musicListPayload(await aiMusicApi.getMusicList(listState))
       listArr.value = payload.rows
       pageCount.value = Number(payload.count || 0)
-      !isHide && closeLoading("success", "请求成功!")
+      if (!isHide) closeLoading()
 
       const isHasLoading = listArr.value.find(
         (item) => item.status == 1 || item.status == 2

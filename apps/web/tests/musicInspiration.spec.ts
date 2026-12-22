@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import SongCreation from '@/views/music/song/index.vue'
 
 const api = vi.hoisted(() => ({ getMusicList: vi.fn(), sonoByCategory: vi.fn() }))
+const messages = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), destroy: vi.fn() }))
 vi.mock('@/api/aiMusic', () => ({ default: api }))
 vi.mock('@/api', () => ({ translateChina: vi.fn() }))
 vi.mock('@/store', () => ({ useAuthStore: () => ({ globalConfig: {} }) }))
@@ -18,13 +19,14 @@ vi.mock('@/views/music/song/components/MusicDetails.vue', () => ({ default: { pr
 vi.mock('@/views/music/song/components/MusicPlayer.vue', () => ({ default: { props: ['musicList'], template: '<div class="playlist">{{ musicList.map(song => song.title).join() }}</div>' } }))
 vi.mock('naive-ui', async importOriginal => ({
   ...await importOriginal<typeof import('naive-ui')>(),
-  useMessage: () => ({ loading: () => ({ destroy: vi.fn() }), success: vi.fn(), error: vi.fn() }),
+  useMessage: () => ({ loading: () => ({ destroy: messages.destroy }), success: messages.success, error: messages.error }),
 }))
 
 const own = { id: 1, title: '个人作品', status: 3, musicUrl: '/own.mp3' }
 const track = { id: 2, title: '公开作品', status: 3, musicUrl: '/public.mp3', modelName: 'chirp-v3' }
 enableAutoUnmount(afterEach)
 beforeEach(() => {
+  vi.clearAllMocks()
   api.getMusicList.mockReset().mockResolvedValue({ data: { rows: [own], count: 1 } })
   api.sonoByCategory.mockReset().mockResolvedValue({ data: { rows: [], count: 0 } })
 })
@@ -38,6 +40,27 @@ async function openPage() {
   const [mine, examples] = page.findAll('.creation-workspace__tabs button')
   return { page, mine, examples }
 }
+
+it('closes loading without a success toast when opening or expanding my music', async () => {
+  api.getMusicList.mockResolvedValueOnce({ data: { rows: [own], count: 11 } })
+  const { page } = await openPage()
+  expect(page.get('.music-track-title').text()).toBe(own.title)
+  expect(messages.destroy).toHaveBeenCalledOnce()
+  expect(messages.success).not.toHaveBeenCalled()
+
+  page.getComponent({ name: 'WishScrollBar' }).vm.$emit('touchEnd')
+  await flushPromises()
+  expect(api.getMusicList).toHaveBeenCalledTimes(2)
+  expect(messages.destroy).toHaveBeenCalledTimes(2)
+  expect(messages.success).not.toHaveBeenCalled()
+})
+
+it('still reports errors when loading my music fails', async () => {
+  api.getMusicList.mockRejectedValueOnce(new Error('offline'))
+  await openPage()
+  expect(messages.error).toHaveBeenCalledOnce()
+  expect(messages.destroy).toHaveBeenCalledOnce()
+})
 
 it('loads inspiration on demand and keeps late responses separate from personal songs', async () => {
   const pending = Promise.withResolvers<unknown>()
