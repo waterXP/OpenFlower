@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import localforage from 'localforage'
+import { v4 as newId } from 'uuid'
 import { fetchCanvasAgentTurn, type CanvasAgentContext, type CanvasAgentHistoryItem, type CanvasAgentTurnRequest, type CanvasAgentTurnResponse } from '@/api/canvasAgent'
 import { createCanvasAgentExecutor, type CanvasAgentAction, type CanvasAgentExecutionReport } from './canvasAgentCommands'
 
@@ -25,7 +26,6 @@ type SavedConversation = { version: 1; model: string; messages: CanvasAgentMessa
 export const CANVAS_AGENT_MAX_TURNS = 8
 const historyStore = localforage.createInstance({ name: 'openflower', storeName: 'canvas_agent_conversations' })
 const writes = new Map<string, Promise<unknown>>()
-const newId = () => globalThis.crypto.randomUUID()
 const actionLabels: Record<string, string> = {
   create_node: '创建节点', update_node: '修改节点', move_node: '移动节点', connect_nodes: '连接节点',
   delete_node: '删除节点', generate: '提交生成', read_node: '读取节点', get_status: '查看进度', select_nodes: '选择节点',

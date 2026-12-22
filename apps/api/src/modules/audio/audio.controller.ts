@@ -4,7 +4,7 @@ import { Body, Controller, Delete, Get, Param, Post, Query, Req, UseGuards } fro
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AdminAuthGuard } from '@/common/auth/adminAuth.guard';
 import { AudioModelService } from './audioModel.service';
-import { JwtAuthGuard } from '@/common/auth/jwtAuth.guard';
+import { JwtAuthGuard, OptionalCatalogGuard } from '@/common/auth/jwtAuth.guard';
 import { Request } from 'express';
 
 @ApiTags('audio')
@@ -14,6 +14,7 @@ export class AudioController {
   constructor(private readonly service: AudioModelService) {}
 
   @Get('models')
+  @UseGuards(OptionalCatalogGuard)
   @ApiOperation({ summary: '获取前台可用音频模型' })
   models(@Query('mode') mode?: string) { return this.service.list(mode, false); }
 

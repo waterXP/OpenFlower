@@ -273,3 +273,16 @@ it('selects only an enabled unmasked key in the authenticated organization', asy
   reply([...invalid, { status: 1, apikey: 'fixture' }]);
   await expect(gateway.modelKey('test')).resolves.toBe('fixture');
 });
+
+it('keeps audio grants for legacy preferences and respects explicit audio selection', async () => {
+  const tts = 'seed-tts-2.0', asr = 'muse-voice-transcribe-1.0';
+  catalog.data.modelList = [model, { ...model, modelKey: tts, modelType: 'tts' }, { ...model, modelKey: asr, modelType: 'audio' }];
+  const login = await gateway.login(credentials);
+  if (!('session' in login)) throw new Error();
+  await gateway.save('jti', login.session);
+  const subject = gateway.subject(login.session.user);
+  for (const [audio, expected] of [[undefined, [tts, asr]], [[], []], [[asr, 'missing', asr], [asr]]]) {
+    process.env.KM_MODEL_PREFERENCES = JSON.stringify({ [subject]: { chat: [], image: [], video: [], audio } });
+    expect((await gateway.read('jti')).models.map(item => item.id)).toEqual(expected);
+  }
+});

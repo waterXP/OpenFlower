@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { formatDate } from '@/utils/date'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { downloadVideoLastFrame, normalizeVideoLastFrameUrl } from '../videoLastFrame'
 import { getSeedanceDraftEligibility, readSeedanceDraftTask } from '../seedanceDraft'
 
@@ -31,7 +32,7 @@ const finalizeDraft = () => {
   if (!props.finalizingDraft && getSeedanceDraftEligibility(draftTask.value).allowed) emit('finalize-draft')
 }
 
-const lastFrameUrl = computed(() => normalizeVideoLastFrameUrl((props.item.video_info as any)?.last_frame_url))
+const lastFrameUrl = computed(() => previewMediaUrl(normalizeVideoLastFrameUrl((props.item.video_info as any)?.last_frame_url)))
 const prompt = computed(() => props.item.cnPrompt || props.item.user_prompt || '未命名视频')
 const modelName = computed(() => props.item.catalogModel || props.item.model || props.item.mode || 'AI Video')
 const detail = computed(() => {
@@ -82,8 +83,8 @@ const toggleVideo = (event: MouseEvent) => {
     <div class="creation-video-card__media">
       <video
         v-if="item.status === 'completed' && item.video_url"
-        :src="item.video_url"
-        :poster="item.cover_url || undefined"
+        :src="previewMediaUrl(item.video_url)"
+        :poster="previewMediaUrl(item.cover_url || undefined)"
         preload="auto"
         loop
         playsinline

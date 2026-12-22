@@ -35,11 +35,17 @@ const aliases = new Map([
   ['doubao-seedance-2-5-260628', 'seedance-2.5'],
 ]);
 
+export const kmAudioModes = new Map<string, 'tts' | 'asr'>([
+  ['seed-tts-2.0', 'tts'],
+  ['muse-voice-transcribe-1.0', 'asr'],
+]);
+
 export function localModel(entry: Entry) {
   if (!origins.has(entry.systemCode)) return;
   if (entry.type === 'chat') return entry.id;
   if (entry.type === 'image') return imageIds.has(entry.id) ? entry.id : imageAliases.get(entry.id);
   if (entry.type === 'video') return aliases.get(entry.id);
+  if ((entry.type === 'audio' || entry.type === 'speech') && kmAudioModes.has(entry.id)) return entry.id;
 }
 
 export async function kmProfile(scope: KmScope) {
@@ -87,10 +93,10 @@ export function kmCatalog(scene: ModelDisplayScene, entries: Entry[], overrides:
   return rows.sort((a,b) => a.sort - b.sort);
 }
 
-export async function kmConnection(scope: KmScope, owner: number, scene: ModelDisplayScene, model: string) {
+export async function kmConnection(scope: KmScope, owner: number, scene: ModelDisplayScene | 'audio', model: string) {
   if (Number(owner) !== scope.owner) throw new ForbiddenException('当前组织会话无法代表其他画布所有者付费');
   const { models } = await kmProfile(scope);
-  const selected = models.find(entry => entry.type === scene && model && localModel(entry) === model);
+  const selected = models.find(entry => (entry.type === scene || (scene === 'audio' && entry.type === 'speech')) && model && localModel(entry) === model);
   if (!selected) throw new BadRequestException('当前组织未授权该模型或暂未适配，请重新选择模型');
   const apiKey = await scope.gateway.modelKey(scope.jti);
   return { enabled: true as const, apiKey, baseUrl: origins.get(selected.systemCode)!, ownerUserId: scope.owner,

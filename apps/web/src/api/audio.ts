@@ -11,6 +11,7 @@ export interface AudioModelConfig {
   icon?: string
   description?: string
   price?: number
+  billingSource?: 'ai_paas'
   sort: number
   visible: number | boolean
   enabled: number | boolean

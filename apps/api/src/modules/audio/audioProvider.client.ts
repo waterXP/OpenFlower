@@ -6,7 +6,7 @@ import { StringDecoder } from 'string_decoder';
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { createPublicOnlyAgents, normalizePublicHttpTarget } from '@/common/utils/publicHttpTarget';
 
-export interface AudioProviderCredential { baseUrl: string; apiKey: string; legacyMiMo?: boolean; scope: string }
+export interface AudioProviderCredential { baseUrl: string; apiKey: string; legacyMiMo?: boolean; km?: boolean; scope: string }
 export interface AudioProviderResult {
   audio?: Buffer; audioUrl?: string; format?: string; text?: string; upstreamId?: string;
   usage?: Record<string, any>; metadata?: Record<string, any>; pending?: boolean;
@@ -191,7 +191,7 @@ export class AudioProviderClient {
     const isSse = body.stream === true || body.stream === 'sse' || body.streamMode === 'sse' || (protocol === 'dashscope_synthesizer' && body.wordTimestampEnabled === true);
     const headers: any = providerHeaders(credential);
     if (isSse && protocol.startsWith('dashscope_')) headers['X-DashScope-SSE'] = 'enable';
-    const response = await axios.post(providerUrl(credential, wire.path), wire.data, { headers, timeout: 180000, maxRedirects: 0, responseType: isSse ? 'stream' : protocol === 'openai_speech' ? 'arraybuffer' : 'json' });
+    const response = await axios.post(providerUrl(credential, wire.path), wire.data, { headers, timeout: 180000, maxRedirects: 0, ...(credential.km ? { maxContentLength: 80 * 1024 * 1024 } : {}), responseType: isSse ? 'stream' : protocol === 'openai_speech' ? 'arraybuffer' : 'json' });
     const format = body.format || model.capabilities.defaultFormat || 'wav';
     const result = isSse ? await readAudioSse(response.data, protocol, format) : parseAudioProviderResponse(protocol === 'openai_speech' ? Buffer.from(response.data) : response.data, protocol, format);
     if (wire.data.input?.sample_rate || wire.data.input?.audio_setting?.sample_rate) result.metadata = { ...result.metadata, sampleRate: result.metadata?.sampleRate || result.metadata?.sample_rate || result.metadata?.audio?.sample_rate || wire.data.input.sample_rate || wire.data.input.audio_setting.sample_rate };
@@ -213,6 +213,14 @@ export class AudioProviderClient {
       for (const granularity of body.timestamps || []) form.append('timestamp_granularities[]', granularity);
       const path = body.task === 'translate' ? '/v1/audio/translations' : '/v1/audio/transcriptions';
       const response = await axios.post(providerUrl(credential, path), form, { headers: { Authorization: `Bearer ${credential.apiKey}`, ...form.getHeaders() }, timeout: 180000, maxRedirects: 0 });
+      if (credential.km) {
+        const data = response.data;
+        const text = typeof data === 'string' ? data : data?.text ?? data?.transcript;
+        if (data?.error || typeof text !== 'string' || !text.trim() || /^\s*</.test(text)) throw new Error('未识别到有效语音，请检查音频或稍后再试');
+        const duration = data?.duration ?? (data?.audioDurationMs && data.audioDurationMs / 1000);
+        return { text: text.trim(), format: body.audio.format, usage: data?.usage,
+          metadata: { duration, language: data?.language, segments: data?.segments } };
+      }
       return { text: typeof response.data === 'string' ? response.data : response.data.text, usage: response.data.usage, metadata: stripAudioBytes(response.data), format: body.audio.format };
     }
     if (protocol === 'dashscope_asr_async') {

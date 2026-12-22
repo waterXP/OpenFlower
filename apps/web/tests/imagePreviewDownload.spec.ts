@@ -4,23 +4,24 @@ import { h } from 'vue'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import DrawerPreview from '../src/views/image/components/drawerPriview.vue'
+import WishGridCard from '../src/components/common/WishGridCard.vue'
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('naive-ui', async importOriginal => ({ ...await importOriginal<typeof import('naive-ui')>(), useMessage: () => ({ success: vi.fn() }) }))
 vi.mock('@/utils/format', () => ({ copyText: vi.fn() }))
 vi.mock('@/store', () => ({ useAuthStore: () => ({ globalConfig: {} }) }))
 vi.mock('@/utils/wishCommon', () => ({ downloadFileSimple: vi.fn(), removeImgUrl: (text: string) => text, removeSrefCref: (text: string) => text }))
-vi.mock('@/components/common/WishDrawCardLayout.vue', () => ({ default: { template: '<div><slot name="content" /></div>' } }))
-vi.mock('../src/views/image/common/drawDataDospe', () => ({
-  getSeedInfo: () => undefined,
-  getFileInfo: (item: any) => item.fileInfo,
-  getDrawImg: (file: any) => file?.cosUrl,
-  getPromptRender: () => '',
-  getPromptOptionsRender: () => ({}),
+vi.mock('@/components/common/WishDrawCardLayout.vue', () => ({
+  default: { template: '<div><slot name="content" /><slot name="rightSlider" /></div>' },
 }))
+vi.mock('@/hooks/useIsDark', () => ({ useIsDark: () => false }))
+vi.mock('@/hooks/useBasicLayout', () => ({ useBasicLayout: () => ({ isMobile: false }) }))
 
 const wrappers: ReturnType<typeof mount>[] = []
-afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
+afterEach(() => {
+  wrappers.splice(0).forEach(wrapper => wrapper.unmount())
+  vi.unstubAllGlobals()
+})
 
 function preview(item: any, list = [item]) {
   const download = vi.fn()
@@ -33,6 +34,7 @@ function preview(item: any, list = [item]) {
       NButton: { template: '<button><slot /></button>' },
       NImage: { props: ['src'], template: '<img :src="src" />' },
       SvgIcon: { props: ['icon'], template: '<span :data-icon="icon" />' },
+      WishDrivider: true,
     } },
   })
   wrappers.push(wrapper)
@@ -40,6 +42,36 @@ function preview(item: any, list = [item]) {
 }
 
 describe('image preview download selection', () => {
+  it('renders single and multi-image thumbnails on the page origin without changing reference URLs', async () => {
+    vi.stubGlobal('location', new URL('http://127.0.0.1:12002/image'))
+    const url = 'http://localhost:12002/service_file/ship.png'
+    const local = 'http://127.0.0.1:12002/service_file/ship.png'
+    const external = 'https://cdn.example.com/image.png'
+    const wrapper = mount(WishGridCard, {
+      props: { isSuccess: true, imgSrc: url, imageUrls: [url] },
+      slots: { imageAction: ({ url }: { url: string }) => h('span', { 'data-source': url }) },
+      global: { stubs: { NImage: { props: ['src'], template: '<img :src="src" />' } } },
+    })
+    wrappers.push(wrapper)
+    expect(wrapper.get('img').attributes('src')).toBe(local)
+    expect(wrapper.get('[data-source]').attributes('data-source')).toBe(url)
+    await wrapper.setProps({ imageUrls: [url, external] })
+    expect(wrapper.findAll('img').map(img => img.attributes('src'))).toEqual([local, external])
+  })
+
+  it('opens a local generation without Midjourney prompt metadata', async () => {
+    vi.stubGlobal('location', new URL('http://127.0.0.1:12002/image'))
+    const { wrapper, download } = preview({
+      id: 5, prompt: '星际飞船', messageInfo: '{"status":"SUCCESS"}',
+      imageUrls: [{ url: 'http://localhost:12002/service_file/ship.png' }],
+    })
+    expect(wrapper.text()).toContain('星际飞船')
+    const local = 'http://127.0.0.1:12002/service_file/ship.png'
+    expect(wrapper.get('img').attributes('src')).toBe(local)
+    await wrapper.get('[data-testid="download"]').trigger('click')
+    expect(download).toHaveBeenCalledWith(local)
+  })
+
   it('downloads the displayed transparent layer URL and resets when selecting another task', async () => {
     const urls = ['https://cdn.example.com/base.jpeg', 'https://cdn.example.com/layer-1.png?signature=A%2BB', 'https://cdn.example.com/layer-2.png']
     const first = { id: 1, imageUrls: urls.map(url => ({ url })), fileInfo: { cosUrl: urls[0] } }

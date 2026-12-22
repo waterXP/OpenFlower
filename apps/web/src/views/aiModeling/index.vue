@@ -3,16 +3,13 @@ import { isModelsellSupplierSwitching } from '@/composables/useModelsellSupplier
 import { useAuthStoreWithout } from '@/store/modules/auth'
 import { useIsDark } from '@/hooks/useIsDark'
 import { ModelingApi } from '@/api/modeling'
-import { downloadFileSimple, sleep } from '@/utils/wishCommon'
-import { debounce } from '@/utils/functions/debounce'
-import { ChevronUp, ChevronDown } from "@vicons/ionicons5";
-import emptyDataSvg from "@/components/common/emptyDataSvg.vue"
-import HotToast from "@/views/image/components/HotToast.vue"
+import { useBasicLayout } from '@/hooks/useBasicLayout'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
+import ModelPreview from './component/ModelPreview.vue'
+import HotToast from '@/views/image/components/HotToast.vue'
 import CreationStudioShell from '@/components/creation/CreationStudioShell.vue'
 import CreationFieldSelect from '@/components/creation/CreationFieldSelect.vue'
 import CreationModelSelect, { type CreationModelOption } from '@/components/creation/CreationModelSelect.vue'
-import { vue3dLoader } from "vue-3d-loader";
-
 
 const fileType = ['image/png', 'image/jpeg']
 
@@ -41,7 +38,7 @@ const modelOptions: CreationModelOption[] = [
 ]
 const selectedModel = ref('tripo3d')
 // 表单状态
-const defaultFormData: Modeling.BaseProps = {
+const itemData = reactive<Modeling.BaseProps>({
   text_to_model: {
     type: 'text_to_model',
     prompt: '',
@@ -61,7 +58,7 @@ const defaultFormData: Modeling.BaseProps = {
     orthographic_projection: false,
     viewMode: 'LEFT',
   },
-}
+})
 
 const tabsArr = ref([
   {
@@ -85,75 +82,89 @@ const publicData = reactive<Modeling.PublicProps>({
 })
 const activeTab = ref<Modeling.Tripo3dType>('text_to_model')
 const version = computed(() => activeTab.value === 'multiview_to_model' ? versions.slice(0, 1) : versions)
-// 私有参数
-const itemData = reactive<Modeling.BaseProps>(defaultFormData)
-const initData = (val?: Modeling.Tripo3dType) => {
-  if (val) {
-    itemData[val] = defaultFormData[val] as any
-  }
-  else {
-    itemData.text_to_model = defaultFormData.text_to_model as any
-    itemData.image_to_model = defaultFormData.image_to_model as any
-    itemData.multiview_to_model = defaultFormData.multiview_to_model as any
-  }
 
+const changeTab = (val: Modeling.Tripo3dType) => {
+  activeTab.value = val
   publicData.model_seed = null
   publicData.model_version = 'v1.4-20240625'
 }
 
-const changeTab = (val: Modeling.Tripo3dType) => {
-  activeTab.value = val
-  initData(val)
-}
-
-// 内容
-const dataList = reactive<{ list: Modeling.ModelingInfo[]; count: number }>({
-  list: [],
-  count: 0
-})
-const pageInfo = reactive({
-  page: 1,
-  pageSize: 10,
-})
-const getList = async (page?: number) => {
-  const res = await ModelingApi.list({
-    page: page || pageInfo.page,
-    pageSize: pageInfo.pageSize,
-  })
-  if (!currentSelectItem.value) {
-    // 如果没有选中的默认选第一个
-    currentSelectItem.value = res?.rows[0]
-  }
-  dataList.list = res.rows
-  dataList.count = res.count
-  // 如果当前选中的是生成中的,及时复制改变生成状态
-  const hasCurrent = res.rows.find(item => item.id === currentSelectItem.value?.id)
-  if (hasCurrent && ['queued', 'running', null].includes(currentSelectItem.value.status)) {
-    currentSelectItem.value = hasCurrent
-  }
-  // 如果存在生成中的就轮询
-  if (res.rows.find(item => ['queued', 'running', null].includes(item.status))) {
-    await sleep(1)
-    await getList(page)
-  }
-}
-
-// 全局变量
 const isDark = useIsDark()
 const authStore = useAuthStoreWithout()
 const globalConfig = computed(() => authStore.globalConfig)
-
+const enabled = computed(() => String(globalConfig.value.tripo3dStatus) === '1')
+const { isSmallLg } = useBasicLayout()
 const isCollapse = ref(false)
-
-
+watch(() => isSmallLg.value, compact => { isCollapse.value = compact })
+const activeWorkspace = ref<'generations' | 'examples'>('generations')
 const loading = ref(false)
+const submitError = ref('')
+
+const models = ref<Modeling.ModelingInfo[]>([])
+const selectedId = ref<number>()
+const current = computed(() => models.value.find(item => item.id === selectedId.value) ?? models.value[0])
+const currentIndex = computed(() => models.value.findIndex(item => item.id === current.value?.id))
+const page = ref(1)
+const pageSize = 12
+const count = ref(0)
+const listLoading = ref(false)
+const listError = ref(false)
+let pollTimer: ReturnType<typeof setTimeout> | undefined
+let requestId = 0
+let disposed = false
+
+function isPending(item: Modeling.ModelingInfo) {
+  return item.status == null || item.status === 'queued' || item.status === 'running'
+}
+
+function statusLabel(item: Modeling.ModelingInfo) {
+  if (item.status === 'running') return `生成中 ${item.progress ?? 0}%`
+  if (isPending(item)) return '排队中'
+  if (item.status === 'success') return item.filePath ? '已完成' : '模型文件缺失'
+  if (item.status === 'cancelled') return '已取消'
+  if (item.status === 'expired') return '已过期'
+  return '生成失败'
+}
+
+async function getList(targetPage = page.value, submittedId?: number) {
+  const id = ++requestId
+  clearTimeout(pollTimer)
+  listLoading.value = true
+  try {
+    const result = await ModelingApi.list({ page: targetPage, pageSize })
+    if (id !== requestId) return
+    // The first history response can predate the newly acknowledged task.
+    if (submittedId && !result.rows.some(item => item.id === submittedId)) return
+    models.value = result.rows
+    count.value = result.count
+    page.value = targetPage
+    selectedId.value = current.value?.id
+    listError.value = false
+  } catch {
+    if (id === requestId) listError.value = true
+  } finally {
+    if (id === requestId) {
+      listLoading.value = false
+      if (models.value.some(isPending) && !listError.value)
+        pollTimer = setTimeout(() => getList(), 3000)
+    }
+  }
+}
+
+function openPreview(item: Modeling.ModelingInfo) {
+  selectedId.value = item.id
+  activeWorkspace.value = 'examples'
+}
+
 const createTask = async () => {
+  if (loading.value || !enabled.value) return
+  submitError.value = ''
   if (isModelsellSupplierSwitching()) return ms.warning('请等待供应商切换完成')
 
   const type = activeTab.value
 
   if (type === "text_to_model") {
-    if (!itemData.text_to_model.prompt) {
+    if (!itemData.text_to_model.prompt.trim()) {
       ms.error('请输入描述')
       return
     }
@@ -175,7 +186,6 @@ const createTask = async () => {
     ...publicData,
   }
 
-
   // 如果是文本到模型，检查 negative_prompt 是否为空
   if (type === "text_to_model" && !itemData.text_to_model.negative_prompt) {
     Reflect.deleteProperty(resData, 'negative_prompt')
@@ -188,78 +198,55 @@ const createTask = async () => {
     })
   }
   loading.value = true
-  await ModelingApi.addModelingTask(resData).finally(()=>{
+  try {
+    const task = await ModelingApi.addModelingTask(resData)
+    if (disposed) return
+    if (!task?.id) {
+      submitError.value = '未返回任务编号，请刷新「我的模型」确认提交结果。'
+      return
+    }
+    if (page.value !== 1) models.value = []
+    page.value = 1
+    listError.value = false
+    models.value = [task, ...models.value.filter(item => item.id !== task.id)].slice(0, pageSize)
+    openPreview(task)
+    if (isSmallLg.value) isCollapse.value = true
+    ms.success('建模任务已提交')
+    void getList(1, task.id)
+  } catch (error) {
+    submitError.value = error instanceof Error ? error.message : '模型提交失败，请稍后重试'
+  } finally {
     loading.value = false
-  })
-
-  initData()
-  ms.success('模型开始生成')
-  await getList(1)
-}
-
-const currentSelectItem = ref<Modeling.ModelingInfo | null>(null)
-const currentIndex = computed(() => {
-  return dataList.list.findIndex(item => item.id === currentSelectItem.value?.id)
-})
-const selectCurrent = (value: Modeling.ModelingInfo) => {
-  currentSelectItem.value = value
-}
-const handleLoad = debounce(async () => {
-  if (dataList.count <= dataList?.list?.length)
-    return
-  pageInfo.page = pageInfo.page + 1
-  const res = await ModelingApi.list({
-    page: pageInfo.page,
-    pageSize: pageInfo.pageSize,
-  })
-
-  dataList.list.push(...res.rows)
-  dataList.count = res.count
-
-}, 600)
-
-// 删除
-const del = async () => {
-  if (!currentSelectItem.value)
-    return
-  await ModelingApi.delete(currentSelectItem.value?.id)
-  dataList.list = dataList.list.filter(item => item.id !== currentSelectItem.value?.id)
-  currentSelectItem.value = dataList.list[0]
-  ms.success('删除成功')
-}
-
-const divContent = ref<HTMLElement | null>(null)
-const width = ref<number>()
-const height = ref<number>()
-
-// 滚动
-const changeCurrent = (value: 1 | -1) => {
-  if (currentIndex.value === 0 && value === -1)
-    return
-  if (currentIndex.value === dataList.list.length - 1 && value === 1)
-    return
-  currentSelectItem.value = dataList.list[currentIndex.value + value]
-}
-
-let resizeObserver;
-onMounted(() => {
-  if (divContent.value) {
-    resizeObserver = new ResizeObserver(entries => {
-      for (const entry of entries) {
-        width.value = entry.contentRect.width;
-        height.value = entry.contentRect.height;
-
-      }
-    });
-    resizeObserver.observe(divContent.value);
   }
-  getList()
+}
+
+async function del() {
+  const item = current.value
+  if (!item) return
+  try {
+    await ModelingApi.delete(item.id)
+    if (disposed) return
+    models.value = models.value.filter(model => model.id !== item.id)
+    count.value--
+    ms.success('删除成功')
+    void getList(models.value.length ? page.value : Math.max(1, page.value - 1))
+  } catch {
+    ms.error('模型删除失败，请稍后重试')
+  }
+}
+
+onMounted(() => getList())
+onBeforeUnmount(() => {
+  disposed = true
+  requestId++
+  clearTimeout(pollTimer)
 })
 </script>
 
 <template>
   <CreationStudioShell
     v-model:collapsed="isCollapse"
+    v-model:active-workspace="activeWorkspace"
     title="3D 生成器"
     generation-label="我的模型"
     examples-label="模型预览"
@@ -568,189 +555,82 @@ onMounted(() => {
       </div>
     </template>
     <template #action>
-      <n-button type="primary" :loading="loading" @click="createTask">
-        生成模型
+      <p v-if="!enabled" class="model-notice" role="status">
+        {{ authStore.globalConfigLoading ? '正在获取生成配置…' : '3D 生成尚未开启，请联系管理员。' }}
+      </p>
+      <p v-else-if="submitError" class="model-notice is-error" role="alert">{{ submitError }}</p>
+      <n-button type="primary" :loading="loading" :disabled="!enabled || loading" @click="createTask">
+        {{ loading ? '提交中…' : '生成模型' }}
       </n-button>
     </template>
     <template #content>
-      <div v-if="!dataList.list.length" class="w-full h-full p-4">
-          <div
-            class="h-full flex bg-[#F7F7FA] dark:bg-[#353944] primaryRadius items-center justify-center"
-          >
-            <emptyDataSvg />
-          </div>
+      <div class="model-workspace">
+        <p v-if="listError" class="model-notice is-error" role="alert">
+          模型列表刷新失败
+          <button type="button" @click="getList()">重新加载</button>
+        </p>
+        <div v-if="!current" class="model-empty">
+          <SvgIcon :icon="activeWorkspace === 'generations' ? 'tabler:box' : 'tabler:cube'" />
+          <strong v-if="listLoading">正在加载模型…</strong>
+          <template v-else-if="!listError">
+            <strong>{{ activeWorkspace === 'generations' ? '暂无模型' : '暂无可预览的模型' }}</strong>
+            <span v-if="!enabled">3D 生成尚未开启，已有模型仍可预览。</span>
+            <span v-else-if="activeWorkspace === 'generations'">输入描述或上传参考图，生成第一个 3D 模型。</span>
+            <span v-else>模型生成后，可在这里旋转、缩放和下载。</span>
+          </template>
         </div>
-      <div class="w-full flex h-full justify-between p-6">
-        <div class="w-full p-10 h-full gap-5 grid grid-cols-4">
-          <div class="bg-[#f1f5f9] dark:bg-[#1c1e24] h-full w-full primaryRadius col-span-3">
-            <div ref="divContent" class="w-full h-full flex relative overflow-hidden  cursor-all-scroll">
-              <!-- loading盒子 -->
-              <div class="flex flex-col justify-center items-center  w-full h-full"
-                v-if="currentSelectItem && ['queued', 'running', null].includes(currentSelectItem?.status)">
-                <slot name="loading">
-                  <SvgIcon icon="svg-spinners:blocks-shuffle-2" class="text-[60px]" />
-                  <span class="h-[10px]" v-if="currentSelectItem.progress">生成进度: {{ currentSelectItem.progress
-                    }}%</span>
-                </slot>
-              </div>
-              <!-- 失败盒子 -->
-              <errorSvg v-else-if="!currentSelectItem?.filePath" :size="300" msg="模型缺失" />
-              <!-- 模型盒子 -->
-              <vue3dLoader
-                :key="width" v-else :filePath="currentSelectItem.filePath" :backgroundColor="0x000000"
-                :cameraPosition="{ x: 2, y: 0, z: 0 }" :width="width" :height="height"/>
+        <template v-else-if="activeWorkspace === 'generations'">
+          <div :key="page" class="model-history">
+            <div class="model-grid">
+              <button
+                v-for="item in models" :key="item.id" type="button" class="model-card"
+                :class="{ 'is-selected': selectedId === item.id }"
+                @click="openPreview(item)"
+              >
+                <span class="model-cover">
+                  <SvgIcon v-if="isPending(item)" icon="svg-spinners:blocks-shuffle-2" />
+                  <img v-else-if="item.imagePath" :src="previewMediaUrl(item.imagePath)" alt="">
+                  <SvgIcon v-else :icon="item.filePath ? 'tabler:cube' : 'tabler:alert-circle'" />
+                </span>
+                <strong>{{ item.prompt || (item.type === 'image_to_model' ? '图生模型' : '多视图模型') }}</strong>
+                <span :class="{ 'is-error': !isPending(item) && !item.filePath }">{{ statusLabel(item) }}</span>
+              </button>
             </div>
           </div>
-          <div class="min-w-[200px] bg-[#f1f5f9] dark:bg-[#1c1e24] p-4 flex flex-col gap-3  primaryRadius">
-            <div class=" py-4 flex gap-4">
-              <n-button v-if="currentSelectItem?.filePath"
-                type="primary"
-                class=""
-                @click="downloadFileSimple(currentSelectItem?.filePath)">
-                下载
-              </n-button>
-              <n-popconfirm @positive-click="del">
-                <template #trigger>
-                  <n-button
-                    class="">
-                    删除
-                  </n-button>
-                </template>
-                <div>确认删除吗?</div>
-              </n-popconfirm>
-            </div>
-            <div v-if="currentSelectItem?.model_version !== null" class="space-y-[15px]">
-              <div class="font-[600]">
-                模型版本
-              </div>
-              <div>
-                {{ currentSelectItem?.model_version }}
-              </div>
-            </div>
-            <div v-if="currentSelectItem?.prompt !== null" class="space-y-[15px]">
-              <div class="font-[600]">
-                描述
-              </div>
-              <div>
-                {{ currentSelectItem?.prompt }}
-              </div>
-            </div>
-            <div v-if="currentSelectItem?.negative_prompt !== null" class="space-y-[15px]">
-              <div class="font-[600]">
-                反向描述
-              </div>
-              <div>
-                {{ currentSelectItem?.negative_prompt }}
-              </div>
-            </div>
-            <div v-if="currentSelectItem?.text_seed !== null" class="space-y-[15px]">
-              <div class="font-[600]">
-                文字种子
-              </div>
-              <div>
-                {{ currentSelectItem?.text_seed }}
-              </div>
-            </div>
-            <div v-if="currentSelectItem?.model_seed !== null" class="space-y-[15px]">
-              <div class="font-[600]">
-                模型种子
-              </div>
-              <div>
-                {{ currentSelectItem?.model_seed }}
-              </div>
-            </div>
-            <div v-if="currentSelectItem?.mode !== null" class="space-y-[15px]">
-              <div class="font-[600]">
-                视图方向
-              </div>
-              <div>
-                {{ currentSelectItem?.mode === "LEFT" ? "左" : "右" }}
-              </div>
-            </div>
-            <div v-if="currentSelectItem?.texture !== null" class="space-y-[15px]">
-              <div class="font-[600]">
-                纹理
-              </div>
-              <div>
-                {{ currentSelectItem?.texture ? "开启纹理" : "关闭纹理" }}
-              </div>
-            </div>
-            <div v-if="currentSelectItem?.texture_seed !== null" class="space-y-[15px]">
-              <div class="font-[600]">
-                纹理种子
-              </div>
-              <div>
-                {{ currentSelectItem?.texture_seed }}
-              </div>
-            </div>
-            <div v-if="currentSelectItem?.pbr !== null" class="space-y-[15px]">
-              <div class="font-[600]">
-                pbr
-              </div>
-              <div>
-                {{ currentSelectItem?.pbr ? "开启pbr" : "关闭pbr" }}
-              </div>
-            </div>
-            <div v-if="currentSelectItem?.face_limit !== null" class="space-y-[15px]">
-              <div class="font-[600]">
-                最大面数
-              </div>
-              <div>
-                {{ currentSelectItem?.face_limit }}
-              </div>
-            </div>
-            <div v-if="currentSelectItem?.orginFiles" class="space-y-[15px]">
-              <div class="font-[600]">
-                参考图片
-              </div>
-              <div class="flex gap-3">
-                <div v-for="item in JSON.parse(currentSelectItem?.orginFiles as unknown as any) " :key="item"
-                  class="border border-1 box-border cursor-pointer mb-2 rounded-md border-[#e5e7e9]">
-                  <img class="w-[7rem] h-[7rem]" :src="item">
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="h-full w-[8rem] bg-[#f1f5f9] dark:bg-[#1c1e24] px-2 h-[calc(100%-1.5rem)] rounded-xl">
-          <div @click="changeCurrent(-1)"
-            :class="`h-[5%] flex items-center justify-center ${currentIndex === 0 ? 'cursor-not-allowed' : 'cursor-pointer'} `">
-            <NIcon size="16" :class="`${currentIndex === 0 ? 'text-zinc-500' : 'text-primary'}`">
-              <ChevronUp />
-            </NIcon>
-          </div>
-          <n-infinite-scroll style="height:90%" :distance="10" size="0" @load="handleLoad">
-            <div v-for="item in dataList.list" :key="item.id" @click="selectCurrent(item)">
-              <div class="w-[7rem] h-[7rem]"
-                :class="`${currentSelectItem === item ? 'border-[--darkPrimaryColor]' : 'border-[#e5e7e9]'} border border-1 box-border cursor-pointer mb-2 rounded-md`">
-                <!-- loading盒子 -->
-                <div class="flex flex-col justify-center items-center  w-[7rem] h-[7rem]"
-                  v-if="item && ['queued', 'running', null].includes(item?.status)">
-                  <slot name="loading">
-                    <SvgIcon icon="svg-spinners:blocks-shuffle-2" class="text-[30px]" />
-                    <span class="h-[10px]" v-if="item.progress">生成进度: {{ item.progress }}%</span>
-                  </slot>
-                </div>
-                <!-- 展示盒子 -->
-                <img v-else-if="item?.imagePath" class="w-[7rem] h-[7rem]" :src="item.imagePath">
-                <!-- 错误盒子 -->
-                <errorSvg v-else :size="80" msg="预览图缺失" />
-              </div>
-            </div>
-          </n-infinite-scroll>
-          <div @click="changeCurrent(1)"
-            :class="`h-[5%] flex items-center justify-center ${currentIndex === dataList.list.length - 1 ? 'cursor-not-allowed' : 'cursor-pointer'}`">
-            <NIcon size="16" :class="`${currentIndex === dataList.list.length - 1 ? 'text-zinc-500' : 'text-primary'}`">
-              <ChevronDown />
-            </NIcon>
-          </div>
-        </div>
+          <n-pagination
+            v-if="count > pageSize" :page="page" :page-size="pageSize" :item-count="count"
+            :page-slot="5" @update:page="getList"
+          />
+        </template>
+        <ModelPreview
+          v-else :key="current.id" :item="current" :pending="isPending(current)" :status-label="statusLabel(current)"
+          :has-previous="currentIndex > 0" :has-next="currentIndex < models.length - 1"
+          @previous="openPreview(models[currentIndex - 1])" @next="openPreview(models[currentIndex + 1])"
+          @delete="del"
+        />
       </div>
     </template>
   </CreationStudioShell>
 </template>
 
 <style scoped>
+.model-workspace { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.model-notice { margin: 0 0 10px; color: #c8c8c8; font-size: 12px; overflow-wrap: anywhere; }
+.model-workspace .model-notice { margin: 14px 20px 0; }
+.model-notice button { color: var(--studio-accent); margin-left: 8px; }
+.model-empty { display: grid; flex: 1; place-items: center; align-content: center; gap: 8px; padding: 20px; text-align: center; font-size: 13px; color: #a0a0a0; }
+.model-empty svg { margin-bottom: 8px; color: #747474; font-size: 48px; }
+.model-empty strong { color: #e3e3e3; font-size: 16px; }
+.model-history { flex: 1; overflow: auto; padding: 20px; }
+.model-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
+.model-card { overflow: hidden; text-align: left; border: 1px solid var(--studio-border); border-radius: 10px; background: #1e1e1e; color: #aaa; font-size: 12px; padding-bottom: 12px; }
+.model-card:hover, .model-card:focus-visible, .model-card.is-selected { border-color: var(--studio-accent); }
+.model-cover { display: grid; place-items: center; aspect-ratio: 4/3; background: #242424; font-size: 38px; }
+.model-cover img { width: 100%; height: 100%; object-fit: cover; min-height: 0; }
+.model-card strong, .model-card > span:last-child { display: block; margin: 0 12px; }
+.model-card strong { color: #eee; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 10px 12px 4px; }
+.is-error { color: #ffa798; }
+.model-workspace :deep(.n-pagination) { margin: 12px auto; }
 .modeling-creation-form { color: #d4d4d4; }
 .modeling-creation-form > :deep(*) { margin-top: 0 !important; }
 .modeling-creation-form :deep(> template + *),
@@ -765,8 +645,4 @@ onMounted(() => {
 .modeling-creation-form :deep(.primaryRadius) { border-radius: 6px; }
 :deep(.creation-panel__action .n-button) { width: 100%; min-height: 48px; border: 0; border-radius: 0; color: #080808; background: #edcf83; font-weight: 800; }
 :deep(.creation-workspace__content) { background: #141414; }
-:deep(.creation-workspace__content .bg-\[\#f1f5f9\]),
-:deep(.creation-workspace__content .dark\:bg-\[\#1c1e24\]) { background: #1e1e1e !important; }
-:deep(.creation-workspace__content .bg-\[\#F7F7FA\]),
-:deep(.creation-workspace__content .dark\:bg-\[\#353944\]) { background: #141414 !important; }
 </style>

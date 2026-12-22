@@ -542,6 +542,7 @@ onBeforeUnmount(() => {
 
           <!-- 我的消息 -->
           <button
+            v-if="accountFeatures.messages"
             class="w-full flex items-center px-4 py-3 text-white hover:bg-white/5 transition-colors"
             @click="handleMyMessages"
           >

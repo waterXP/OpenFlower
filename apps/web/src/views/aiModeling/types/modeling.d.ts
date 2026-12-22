@@ -81,11 +81,11 @@ declare namespace Modeling {
     model_seed: number;
     task_id: string;
     imgUrl: string;
-    progress: number;
+    progress: number | null;
     durationSpent: number;
     filePath: string;
     imagePath: string;
-    status:Status;
+    status: Status | null;
     rec: 0|1;
     failed_reason: string;
     create_time: number;

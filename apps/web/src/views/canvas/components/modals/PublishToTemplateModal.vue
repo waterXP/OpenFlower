@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { ref, watch, computed } from 'vue'
 import { useMessage, NModal, NSpin } from 'naive-ui'
 import { SvgIcon } from '@/components/common'
@@ -172,7 +173,7 @@ async function onSubmit() {
                 class="relative w-full h-44 bg-[#1A1A1D] border-2 border-dashed border-gray-700 rounded-xl overflow-hidden group hover:border-gray-500 transition cursor-pointer"
                 @click="triggerCoverUpload"
               >
-                <img v-if="form.coverUrl" :src="form.coverUrl" class="w-full h-full object-cover opacity-80 group-hover:opacity-60 transition" />
+                <img v-if="form.coverUrl" :src="previewMediaUrl(form.coverUrl)" class="w-full h-full object-cover opacity-80 group-hover:opacity-60 transition" />
                 <div v-else class="w-full h-full flex items-center justify-center text-gray-600 text-xs">{{ t('canvas.toolbar.noCover') }}</div>
                 <div class="absolute inset-0 flex flex-col items-center justify-center opacity-0 group-hover:opacity-100 transition duration-300 bg-black/40">
                   <NSpin v-if="coverUploading" size="small" />

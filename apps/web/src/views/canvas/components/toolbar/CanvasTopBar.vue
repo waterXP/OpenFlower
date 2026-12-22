@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import PublishModal from '../modals/PublishModal.vue'
 import type { PublishFormData } from '../modals/PublishModal.vue'
 import type { CanvasSwitcherItem } from '../../utils/projectNavigation'
@@ -157,7 +158,7 @@ function selectCanvas(item: CanvasSwitcherItem) {
                 @click="selectCanvas(item)"
               >
                 <span class="canvas-switcher-thumb">
-                  <img v-if="item.snapshotUrl" :src="item.snapshotUrl" alt="">
+                  <img v-if="item.snapshotUrl" :src="previewMediaUrl(item.snapshotUrl)" alt="">
                   <SvgIcon v-else icon="mdi:file-document-outline" />
                 </span>
                 <span class="canvas-switcher-item-main">

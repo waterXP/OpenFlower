@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import localforage from 'localforage'
+import { v4 as newId } from 'uuid'
 import { callChat } from './api'
 import { findAgentModel } from './catalog'
 import { AGENT_INSTRUCTIONS, buildAgentContext, parseAgentPlan } from './protocol'
@@ -109,7 +110,7 @@ export function useCreativeAgent(deps: {
     const empty = sessions.value.find((session) => !session.runs.length)
     if (empty) activeId.value = empty.id
     else {
-      const session: AgentSession = { id: crypto.randomUUID(), title: '新的创作', updatedAt: Date.now(), runs: [] }
+      const session: AgentSession = { id: newId(), title: '新的创作', updatedAt: Date.now(), runs: [] }
       sessions.value.unshift(session)
       activeId.value = session.id
     }
@@ -230,8 +231,7 @@ export function useCreativeAgent(deps: {
               prepared = prepareTool(step, findAgentModel(deps.models(), step.tool, step.model), [
                 ...new Map(inputs.map((asset) => [asset.id, asset])).values(),
               ])
-              const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(toolFingerprint(prepared)))
-              step.fingerprint = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+              step.fingerprint = await toolFingerprint(prepared)
               if (run.steps.some((other) => other.id !== step.id && other.fingerprint === step.fingerprint))
                 throw new Error('已阻止重复的创作调用，请修改创作要求后再试')
             } catch (error) {
@@ -363,7 +363,7 @@ export function useCreativeAgent(deps: {
     if (!activeSession.value) newSession()
     const session = activeSession.value!
     const run: AgentRun = {
-      id: crypto.randomUUID(),
+      id: newId(),
       prompt: prompt.trim(),
       model,
       pinnedModel,

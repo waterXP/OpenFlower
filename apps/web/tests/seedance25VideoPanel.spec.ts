@@ -15,6 +15,7 @@ vi.mock('@/views/video/components/GenericVideoPanel.vue', () => ({ default: { te
 
 const wrappers: ReturnType<typeof shallowMount>[] = []
 afterEach(() => wrappers.splice(0).forEach(wrapper => wrapper.unmount()))
+afterEach(() => vi.unstubAllGlobals())
 function panel(overrides: Record<string, any> = {}) {
   const wrapper = shallowMount(VideoPanel, {
     props: {
@@ -30,6 +31,20 @@ function panel(overrides: Record<string, any> = {}) {
 }
 
 describe('Seedance 2.5 canvas request', () => {
+  it('previews local references on the page origin and submits their stored URLs', () => {
+    const page = 'http://127.0.0.1:12002'
+    const stored = 'http://localhost:12002'
+    vi.stubGlobal('location', new URL(page))
+    const image = '/service_file/cabin.png'
+    const video = '/service_file/cabin.mp4'
+    const wrapper = panel({ refImages: [stored + image], refVideos: [stored + video] })
+    expect(wrapper.get('img[src*="service_file"]').attributes('src')).toBe(page + image)
+    expect(wrapper.get('video').attributes('src')).toBe(page + video)
+    expect((wrapper.vm as any).buildRequest().body).toMatchObject({
+      images: [stored + image], reference_video_urls: [stored + video],
+    })
+  })
+
   it('hides credit estimates while keeping the active generation stoppable', async () => {
     const wrapper = panel({
       isLoading: true,

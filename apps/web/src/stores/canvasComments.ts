@@ -4,7 +4,7 @@ import { listCommentThreads, listCommentsByThread, listCommentsByCanvas, createC
 
 type Mention = { userId: number; username?: string; avatar?: string }
 type CommentItem = { id: number | string; threadId: number | string; author: { id: number; username?: string; avatar?: string }; content: string; mentions?: Mention[]; replyToCommentId?: number | string; createdAt?: string; updatedAt?: string }
-type CommentThread = { id: number | string; canvasId: string; x: number; y: number; resolved: boolean; createdBy?: { id: number; username?: string; avatar?: string }; commentsCount?: number; latest?: CommentItem }
+type CommentThread = { id: number | string; canvasId: string; nodeId?: string | null; x: number; y: number; resolved: boolean; createdBy?: { id: number; username?: string; avatar?: string }; commentsCount?: number; latest?: CommentItem }
 
 export const useCanvasCommentsStore = defineStore('canvas-comments-store', {
   state: () => ({
@@ -12,6 +12,17 @@ export const useCanvasCommentsStore = defineStore('canvas-comments-store', {
     commentsByThread: {} as Record<string, CommentItem[]>,
     loading: false,
   }),
+  getters: {
+    // Placing a pin creates a thread before anyone sends the first comment.
+    threadsWithComments: state => state.threads.filter(thread => state.commentsByThread[thread.id]?.length),
+    unresolvedNodeIds(): Set<string> {
+      const ids = new Set<string>()
+      for (const thread of this.threadsWithComments) {
+        if (thread.nodeId && !thread.resolved) ids.add(String(thread.nodeId))
+      }
+      return ids
+    },
+  },
   actions: {
     async fetchThreads(canvasId: string) {
       this.loading = true

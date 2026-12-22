@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { allowedSampleRates, buildAudioPayload, createAudioForm, createsReusableVoice, matchingVoices, normalizeAudioDataUrl, reconcileAudioSettings, supportsAudioBitRate, validateAudioFile, validateAudioForm } from '../src/views/audio/audioForm'
 import type { AudioModelConfig, AudioVoice } from '../src/api/audio'
+import { encodeMonoWave } from '../src/views/audio/transcriptionWave'
 
 const model = (mode: AudioModelConfig['mode'], capabilities: Record<string, any> = {}): AudioModelConfig => ({ id: 1, mode, model: `test-${mode}`, displayName: 'Test', sort: 0, visible: true, enabled: true, capabilities })
 const voice = (targetModel: string): AudioVoice => ({ id: 1, mode: 'voice_clone', provider: 'Alibaba', targetModel, upstreamVoiceId: 'owned-reader', name: 'Reader', createdAt: '' })
 
 describe('audio model capability forms', () => {
+  it('mixes and clips decoded channels into a 16-bit mono PCM WAV file for Muse', () => {
+    const channels = [Float32Array.of(-2, 1, 0.5), Float32Array.of(-1, -1, 0.5)]
+    const wav = encodeMonoWave({ length: 3, numberOfChannels: 2, sampleRate: 24000, getChannelData: i => channels[i] })
+    const view = new DataView(wav)
+    expect(new TextDecoder().decode(wav.slice(0, 4))).toBe('RIFF')
+    expect(view.getUint32(4, true)).toBe(wav.byteLength - 8)
+    expect(view.getUint16(22, true)).toBe(1)
+    expect(view.getUint32(24, true)).toBe(24000)
+    expect(view.getUint16(34, true)).toBe(16)
+    expect(view.getUint32(40, true)).toBe(6)
+    expect([44, 46, 48].map(i => view.getInt16(i, true))).toEqual([-32768, 0, 16384])
+  })
+
   it('requires the exact target model for custom voices and clears fields on a model switch', () => {
     const custom = model('tts', { requireCustomVoice: true, voices: ['Cherry'], outputFormats: ['wav'], defaultFormat: 'wav', languages: ['Chinese'], controls: ['sampleRate'], defaultSampleRate: 24000 })
     expect(matchingVoices(custom, [voice('other-model')])).toEqual([])

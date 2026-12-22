@@ -100,7 +100,7 @@ export function validateAudioFile(file: Pick<File, 'name' | 'size' | 'type'>, mo
   if (!formats.length && file.type && !file.type.startsWith('audio/')) return '请选择音频文件'
   // JSON requests are limited to 50 MB; 35 MB leaves room for Base64 encoding.
   const limit = Math.min(Number(model?.capabilities?.maxUploadMB) || 35, 35)
-  if (file.size > limit * 1024 * 1024) return `文件不能超过 ${limit}MB，请改用音频链接`
+  if (file.size > limit * 1024 * 1024) return `文件不能超过 ${limit}MB${model?.capabilities?.supportsAudioUrl === false ? '' : '，请改用音频链接'}`
   return ''
 }
 
@@ -167,7 +167,7 @@ export function validateAudioForm(mode: AudioMode, model: AudioModelConfig | und
   const rate = form.values.sampleRate
   const rates = allowedSampleRates(model, form)
   if (rate !== undefined && rate !== null && rate !== '' && rates.length && !rates.includes(Number(rate))) return '采样率不支持当前输出格式与合成通道的组合'
-  if (mode === 'asr' && !form.audioData && !form.audioUrl.trim()) return '请上传待识别音频或填写音频链接'
+  if (mode === 'asr' && !form.audioData && !form.audioUrl.trim()) return caps.supportsAudioUrl === false ? '请上传待识别的音频文件' : '请上传待识别音频或填写音频链接'
   if (mode === 'audio_chat' && !form.text.trim() && !form.audioData && !form.audioUrl.trim()) return '请输入问题或上传音频'
   if (mode === 'tts' && !form.text.trim()) return '请输入要转换为语音的文本'
   if ((mode === 'tts' || mode === 'audio_chat') && caps.requireCustomVoice && !form.voice) return '请先创建绑定此模型的音色，或填写已有音色 ID'

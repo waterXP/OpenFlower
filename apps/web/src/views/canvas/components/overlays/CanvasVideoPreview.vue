@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { SvgIcon } from '@/components/common'
 import { t } from '@/locales'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 
 const props = defineProps<{
   visible: boolean
@@ -28,7 +29,7 @@ function handleSnapshot() {
   <div v-if="props.visible" class="fixed inset-0 z-[10003] bg-black/70 backdrop-blur-sm flex items-center justify-center" @click.self="emit('close')">
     <div class="relative inline-block">
       <video
-        :src="props.url"
+        :src="previewMediaUrl(props.url)"
         :controls="props.controls"
         autoplay
         playsinline

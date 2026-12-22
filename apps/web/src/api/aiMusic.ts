@@ -11,7 +11,7 @@ export default class aiMusicApi {
 
 	// 搜索列表
 	static sonoByCategory(data: Tp.MusicGalleryParams) {
-		return get({
+		return get<Tp.MusicInfoListRsp>({
 			url: '/suno/sonoByCategory',
 			data,
 		})

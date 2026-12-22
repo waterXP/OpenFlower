@@ -24,10 +24,16 @@ const totalCount = ref(0)
 const countQueue = ref(0)
 const size = ref(12)
 const loading = ref(false)
+const submitting = ref<Tp.speedType>()
+const justSubmitted = ref(false)
+const submitDisabled = computed(() => !!submitting.value || justSubmitted.value)
+const submitError = ref('')
 const isCollapse = ref(false)
 const currentAiMode = ref('')
 const creationWorkspace = ref<'generations' | 'examples'>('generations')
 let timer: ReturnType<typeof setTimeout> | undefined
+let cooldownTimer: ReturnType<typeof setTimeout> | undefined
+let listRequest = 0
 
 const hasMore = computed(() => totalCount.value > size.value)
 const isMidjourney = computed(() => currentAiMode.value === 'midjourney' || currentAiMode.value === 'niji')
@@ -35,8 +41,11 @@ const isMidjourney = computed(() => currentAiMode.value === 'midjourney' || curr
 provide(sliderNumProvideKey, defaultSliderNum)
 
 async function queryDrawResult() {
+  clearTimeout(timer)
+  const request = ++listRequest
   if (!authStore.isLogin) return
   const res: ResData = await fetchMidjourneyDrawList({ page: 1, size: size.value })
+  if (request !== listRequest) return
   const { rows, countQueue: queueCount, count } = res.data
   drawList.value = rows || []
   totalCount.value = count || 0
@@ -45,20 +54,26 @@ async function queryDrawResult() {
     timer = setTimeout(queryDrawResult, 3000)
 }
 
-async function refreshAfterCreate() {
+function refreshAfterCreate() {
+  // A fast queue acknowledgement can arrive between the clicks of a double click.
+  justSubmitted.value = true
+  cooldownTimer = setTimeout(() => { justSubmitted.value = false }, 600)
   creationWorkspace.value = 'generations'
   if (isMobile.value) isCollapse.value = true
-  window.setTimeout(queryDrawResult, 1200)
-}
-
-async function createGenericImage() {
-  await drawComp.value?.createFluxImg()
-  await refreshAfterCreate()
+  return queryDrawResult()
 }
 
 async function createImg(type: Tp.speedType) {
-  await drawComp.value?.createImg(type)
-  await refreshAfterCreate()
+  if (!drawComp.value || submitDisabled.value) return
+  submitting.value = type
+  submitError.value = ''
+  try {
+    await drawComp.value.createImg(type)
+  } catch (error) {
+    submitError.value = error instanceof Error ? error.message : t('creation.image.submitFailed')
+  } finally {
+    submitting.value = undefined
+  }
 }
 
 function parseOptions(prompt: string) {
@@ -93,7 +108,11 @@ onMounted(async () => {
   await restoreRoutePrompt()
 })
 
-onBeforeUnmount(() => timer && clearTimeout(timer))
+onBeforeUnmount(() => {
+  listRequest++
+  clearTimeout(timer)
+  clearTimeout(cooldownTimer)
+})
 </script>
 
 <template>
@@ -107,33 +126,41 @@ onBeforeUnmount(() => timer && clearTimeout(timer))
       <aiDrawInputItem
         ref="drawComp"
         v-model="currentAiMode"
+        @draw-create="refreshAfterCreate"
       />
     </template>
 
     <template #action>
+      <p v-if="submitError" class="image-submit-error" role="alert">{{ submitError }}</p>
       <div v-if="isMidjourney" class="image-actions image-actions--split">
         <button
           v-if="Number(globalConfig.mjChannel || 0) !== 0"
           type="button"
           class="image-action image-action--secondary"
+          :disabled="submitDisabled"
+          :aria-busy="submitting === 'relax'"
           @click="createImg('relax')"
         >
-          <span>{{ t('creation.image.standardGeneration') }}</span>
+          <span>{{ submitting === 'relax' ? t('creation.image.submitting') : t('creation.image.standardGeneration') }}</span>
         </button>
         <button
           v-if="Number(globalConfig.mjChannel || 0) !== 1"
           type="button"
           class="image-action"
+          :disabled="submitDisabled"
+          :aria-busy="submitting === 'fast'"
           @click="createImg('fast')"
         >
-          <span>{{ t('creation.image.fastGeneration') }}</span>
+          <span>{{ submitting === 'fast' ? t('creation.image.submitting') : t('creation.image.fastGeneration') }}</span>
         </button>
       </div>
       <div v-else class="image-actions">
-        <button type="button" class="image-action" @click="createGenericImage">
-          <SvgIcon icon="tabler:sparkles" />
-          <span>{{ t('creation.image.generate') }}</span>
-          <small>{{ t('creation.image.ownKey') }}</small>
+        <button type="button" class="image-action" :disabled="submitDisabled" :aria-busy="!!submitting" @click="createImg('fast')">
+          <span v-if="submitting">{{ t('creation.image.submitting') }}</span>
+          <template v-else>
+            <SvgIcon icon="tabler:sparkles" />
+            <span>{{ t('creation.image.generate') }}</span>
+          </template>
         </button>
       </div>
     </template>
@@ -146,8 +173,11 @@ onBeforeUnmount(() => timer && clearTimeout(timer))
           <p>{{ t('creation.image.inspirationDescription') }}</p>
           <button type="button" @click="creationWorkspace = 'generations'; isCollapse = false">{{ t('creation.image.startCreating') }}</button>
         </div>
-        <div class="image-examples__grid" aria-hidden="true">
-          <i /><i /><i /><i />
+        <div class="image-examples__grid">
+          <img src="@/assets/image-examples/mountains.webp" :alt="t('creation.image.mountainsAlt')">
+          <img src="@/assets/image-examples/window.webp" :alt="t('creation.image.windowAlt')">
+          <img src="@/assets/image-examples/kitten.webp" :alt="t('creation.image.kittenAlt')">
+          <img src="@/assets/image-examples/studio.webp" :alt="t('creation.image.studioAlt')">
         </div>
       </section>
 
@@ -187,9 +217,14 @@ onBeforeUnmount(() => timer && clearTimeout(timer))
 .image-actions { display: flex; gap: 8px; }
 .image-actions--split .image-action { flex: 1; }
 .image-action { display: flex; width: 100%; min-height: 46px; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; border: 0; border-radius: 6px; color: #080808; background: #edcf83; font-size: 12px; font-weight: 750; cursor: pointer; transition: filter 160ms ease, transform 160ms ease; }
-.image-action:hover { filter: brightness(1.06); }
-.image-action:active { transform: scale(.985); }
-.image-action small { font-size: 9px; font-weight: 600; opacity: .62; }
+.image-action:enabled:hover { filter: brightness(1.06); }
+.image-action:enabled:active { transform: scale(.985); }
+.image-action:disabled { cursor: default; opacity: .72; }
+.image-action[aria-busy="true"] { cursor: progress; }
+.image-action[aria-busy="true"]::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: image-spin .8s linear infinite; }
+@keyframes image-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .image-action[aria-busy="true"]::before { animation: none; } }
+.image-submit-error { margin: 0 0 8px; color: #ffaaa3; font-size: 12px; overflow-wrap: anywhere; }
 .image-action--secondary { color: #eee; background: #303030; }
 .image-results { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: #141414; }
 .queue-status { position: absolute; z-index: 2; top: 12px; right: 18px; display: flex; align-items: center; gap: 7px; padding: 7px 10px; border: 1px solid rgba(255,255,255,.08); border-radius: 5px; color: #aaa; background: rgba(20,20,20,.88); font-size: 10px; backdrop-filter: blur(8px); }
@@ -201,14 +236,16 @@ onBeforeUnmount(() => timer && clearTimeout(timer))
 .empty-state h2 { margin: 18px 0 6px; font-size: 18px; }
 .empty-state p { margin: 0; color: #747474; font-size: 12px; }
 .empty-state button, .image-examples button { margin-top: 18px; padding: 10px 16px; border: 0; border-radius: 5px; color: #080808; background: #edcf83; font-weight: 700; }
-.image-examples { display: grid; width: 100%; height: 100%; grid-template-columns: minmax(280px, .7fr) 1.3fr; align-items: center; gap: 40px; padding: clamp(24px, 6vw, 80px); overflow: auto; background: #141414; }
+.image-examples { display: grid; container-type: inline-size; width: 100%; height: 100%; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr); align-items: center; align-content: safe center; gap: 24px 40px; padding: clamp(24px, 6%, 80px); overflow: auto; background: #141414; }
 .image-examples__copy > span { color: #edcf83; font-size: 10px; font-weight: 800; letter-spacing: .18em; }
 .image-examples__copy h2 { max-width: 430px; margin: 12px 0; color: #fff; font-size: clamp(30px, 4vw, 56px); line-height: .98; letter-spacing: -.05em; }
 .image-examples__copy p { max-width: 450px; color: #858585; line-height: 1.8; }
-.image-examples__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; transform: rotate(2deg); }
-.image-examples__grid i { min-height: 220px; border-radius: 10px; background: radial-gradient(circle at 30% 20%, rgba(237,207,131,.22), transparent 26%), linear-gradient(145deg, #323232, #181818); }
-.image-examples__grid i:nth-child(2) { transform: translateY(36px); background: radial-gradient(circle at 70% 30%, rgba(255,255,255,.22), transparent 24%), linear-gradient(145deg, #242424, #0e0e0e); }
-.image-examples__grid i:nth-child(3) { background: radial-gradient(circle at 50% 70%, rgba(237,207,131,.16), transparent 28%), linear-gradient(145deg, #191919, #353535); }
-.image-examples__grid i:nth-child(4) { transform: translateY(36px); }
-@media (max-width: 800px) { .image-examples { grid-template-columns: 1fr; } .image-examples__grid { display: none; } }
+.image-examples__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; transform: rotate(2deg); }
+.image-examples__grid img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; }
+.image-examples__grid img:nth-child(even) { transform: translateY(15%); }
+@container (max-width: 680px) {
+  .image-examples__copy, .image-examples__grid { grid-column: 1 / -1; }
+  .image-examples__grid, .image-examples__grid img:nth-child(even) { transform: none; }
+}
+@container (max-width: 480px) { .image-examples__grid img { aspect-ratio: 4 / 3; } }
 </style>

@@ -16,6 +16,8 @@ import { AudioProviderClient, AudioProviderCredential, AudioProviderResult, audi
 import { createPublicOnlyAgents } from '@/common/utils/publicHttpTarget';
 import { getAudioModelDescriptor } from './audioModelCatalog';
 import { AudioSettlementService } from './audioSettlement.service';
+import { kmConnection, kmContext } from '../auth/km-models';
+import { kmAudioCatalog, kmSpeechInput, kmSpeechResult, kmTranscriptionInput } from './km-audio';
 
 const MODES: AudioMode[] = ['tts', 'asr', 'voice_clone', 'voice_design', 'audio_chat'];
 const PROTOCOLS = ['mimo_chat_tts', 'mimo_chat_asr', 'dashscope_synthesizer', 'dashscope_qwen_http', 'dashscope_minimax', 'dashscope_inference_ws', 'dashscope_tts_realtime', 'dashscope_voice_customization', 'dashscope_omni_realtime', 'openai_speech', 'openai_transcription', 'dashscope_asr_async', 'openai_audio_chat'];
@@ -58,9 +60,12 @@ export class AudioModelService {
   async list(mode?: string, admin = false) {
     const where: any = {};
     if (mode) where.mode = this.mode(mode);
-    if (!admin) { where.visible = 1; }
+    const scope = !admin && (!mode || mode === 'tts' || mode === 'asr') && kmContext.getStore();
+    if (!admin && !scope) where.visible = 1;
     const rows = await this.repo.find({ where, order: { mode: 'ASC', sort: 'ASC', id: 'ASC' } });
-    return rows.map(model => ({ ...this.described(model), ...(!admin ? { price: Math.ceil(this.validatePrice(model.price)) } : {}) }));
+    const catalog = scope ? await kmAudioCatalog(scope, rows, mode) : [];
+    const local = scope ? rows.filter(row => Number(row.visible) && row.mode !== 'tts' && row.mode !== 'asr') : rows;
+    return [...catalog, ...local.map(model => ({ ...this.described(model), ...(!admin ? { price: Math.ceil(this.validatePrice(model.price)) } : {}) }))];
   }
   private validatePrice(value: any) {
     const price = Number(value || 0);
@@ -106,11 +111,24 @@ export class AudioModelService {
     return '音频记录删除成功';
   }
   private async availableModel(modelName: any, mode: AudioMode) {
+    if (kmContext.getStore() && (mode === 'tts' || mode === 'asr')) {
+      const model = (await this.list(mode)).find(item => item.mode === mode && item.model === modelName);
+      if (!model) throw new HttpException('当前组织未授权该音频模型或模型已禁用', HttpStatus.BAD_REQUEST);
+      return model;
+    }
     const model = await this.repo.findOne({ where: { mode, model: String(modelName || '').trim(), visible: 1, enabled: 1 } });
     if (!model) throw new HttpException(`当前 ${mode === 'tts' ? 'TTS' : mode === 'asr' ? '语音识别' : '音频'} 模型不存在或已禁用`, HttpStatus.BAD_REQUEST);
     return this.described(model);
   }
   async resolveProviderCredential(req: Request, model?: any): Promise<AudioProviderCredential> {
+    if (model?.mode === 'tts' || model?.mode === 'asr') {
+      const scope = kmContext.getStore();
+      if (scope) {
+        const { baseUrl, apiKey } = await kmConnection(scope, Number(req.user.id), 'audio', model.model);
+        return { baseUrl, apiKey, scope: `km:${scope.owner}`, km: true };
+      }
+      if ((req.user as any).km) throw new HttpException('请重新登录 KM 账号', HttpStatus.UNAUTHORIZED);
+    }
     const modelsell = (req as any).modelsellCredential;
     if (modelsell) return { baseUrl: approvedCredentialTarget(modelsell.baseUrl, 'modelsell'), apiKey: modelsell.apiKey, scope: `modelsell:${modelsell.credentialId || req.user.id}:${createHash('sha256').update(`${modelsell.apiKey}:${modelsell.baseUrl}`).digest('hex').slice(0, 16)}` };
     const mimo = model?.model?.startsWith('mimo-');
@@ -170,18 +188,18 @@ export class AudioModelService {
   }
   private errorMessage(error: any) { return String(error?.response?.data?.error?.message || error?.response?.data?.message || error?.message || '音频操作失败').replace(/Bearer\s+[^\s]+/gi, 'Bearer [redacted]').slice(0, 1000); }
   private async execute(req: Request, model: any, body: any, credential: AudioProviderCredential, action: (generation: AudioGenerationEntity) => Promise<AudioProviderResult>) {
-    const userId = Number(req.user.id), modelsell = (req as any).modelsellCredential;
-    const integralType = modelsell ? 'mjDraw' : (await this.globalConfigService.getConfigs(['audio_integral_type'])) || 'mjDraw';
+    const userId = Number(req.user.id), externalBilling = credential.km || (req as any).modelsellCredential;
+    const integralType = externalBilling ? 'mjDraw' : (await this.globalConfigService.getConfigs(['audio_integral_type'])) || 'mjDraw';
     // Balance buckets and consumption ledgers store integer credits. Use the same integer for validation and deduction.
-    const price = Math.ceil(this.validatePrice(model.price));
-    if (!modelsell) await this.userBalanceService.validateBalanceForUser(userId, integralType, price);
-    const requestMetadata = { ...this.safeRequest(body, credential, model), price, integralType, charged: false, billingRelatedId: '', refundPending: false };
+    const price = credential.km ? 0 : Math.ceil(this.validatePrice(model.price));
+    if (!externalBilling) await this.userBalanceService.validateBalanceForUser(userId, integralType, price);
+    const requestMetadata = { ...this.safeRequest(body, credential, model), ...(credential.km ? { billingSource: 'ai_paas' } : {}), price, integralType, charged: false, billingRelatedId: '', refundPending: false };
     const generation = await this.generationRepo.save({ userId, mode: model.mode, model: model.model, text: body.text || body.prompt || body.description || '', voice: body.voice || body.language || '', format: body.format || model.capabilities?.defaultFormat || body.audio?.format || 'wav', status: 1, requestMetadata });
     const relatedId = `audio_${generation.id}`; let deducted = false;
     requestMetadata.billingRelatedId = relatedId;
     try {
       await this.generationRepo.update(generation.id, { requestMetadata });
-      if (price > 0 && !modelsell) { await this.settlement.charge(generation.id); deducted = true; }
+      if (price > 0 && !externalBilling) { await this.settlement.charge(generation.id); deducted = true; }
       requestMetadata.charged = deducted;
       if (!deducted) await this.generationRepo.update(generation.id, { requestMetadata });
       const result = await action(generation);
@@ -192,7 +210,9 @@ export class AudioModelService {
       else await this.persistResult(generation, result);
       return this.cleanGeneration(await this.generationRepo.findOne({ where: { id: generation.id } }));
     } catch (error: any) {
-      const message = this.errorMessage(error).split(credential.apiKey).join('[redacted]');
+      const message = credential.km && ['ECONNABORTED', 'ETIMEDOUT'].includes(error?.code)
+        ? 'KM 音频请求超时，处理结果未知。请先核对用量，避免重复扣费。'
+        : this.errorMessage(error).split(credential.apiKey).join('[redacted]');
       const failed = await this.generationRepo.update({ id: generation.id, status: 1 }, { status: 3, errorMessage: message, requestMetadata: { ...requestMetadata, charged: deducted, refundPending: deducted } });
       if (deducted && failed.affected) { try { await this.settlement.refundFailed(generation.id); } catch { /* Persisted refundPending is retried transactionally by AudioSettlementService. */ } }
       const upstreamStatus = Number(error?.response?.status || error?.status);
@@ -224,6 +244,11 @@ export class AudioModelService {
   async generate(req: Request, rawBody: any) {
     const mode: AudioMode = rawBody.mode && ['voice_clone', 'voice_design'].includes(rawBody.mode) ? rawBody.mode : 'tts';
     const model = await this.availableModel(rawBody.model, mode);
+    if (mode === 'tts' && kmContext.getStore()) {
+      const body = this.validateBody(model, kmSpeechInput(rawBody));
+      const credential = await this.resolveProviderCredential(req, model);
+      return this.execute(req, model, body, credential, async () => kmSpeechResult(await this.provider.synthesize(model, body, credential)));
+    }
     let body = await this.reference(this.validateBody(model, rawBody), model);
     const credential = await this.resolveProviderCredential(req, model);
     if (rawBody.voicePresetId) {
@@ -254,6 +279,11 @@ export class AudioModelService {
   }
   async transcribe(req: Request, rawBody: any) {
     const model = await this.availableModel(rawBody.model, 'asr');
+    if (kmContext.getStore()) {
+      const body = kmTranscriptionInput(rawBody);
+      const credential = await this.resolveProviderCredential(req, model);
+      return this.execute(req, model, body, credential, () => this.provider.transcribe(model, body, credential));
+    }
     const body = this.validateBody(model, rawBody);
     if (body.audioData) body.audio = parseAudioData(body.audioData, model.capabilities?.inputFormats || ['mp3', 'wav'], Number(model.capabilities?.maxUploadMB || 35));
     if (body.audioUrl) body.audioUrl = await publicAudioUrl(body.audioUrl);

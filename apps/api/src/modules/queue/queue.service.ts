@@ -37,7 +37,7 @@ import RelicateUtils from '../replicate/common/utils';
 import { replicateService } from '../replicate/service/relicate.service';
 import { ModelingService } from '../modeling/service/modeling.service';
 import { addModelingDto } from '../modeling/dto/modeling.dto';
-import { uploadFile, UploadFileRes } from '../modeling/common/utils';
+import { uploadFile } from '../modeling/common/utils';
 import { baseRequest, extractUpstreamErrorMessage } from '@/common/utils/baseRequest';
 import { UserConcurrencyService } from '@/modules/concurrency/userConcurrency.service';
 import { ModelDisplayConfigService } from '@/modules/modelDisplayConfig/modelDisplayConfig.service';
@@ -2190,147 +2190,71 @@ export class QueueService implements OnApplicationBootstrap {
     }
   }
 
-  async addModelingTask(body: addModelingDto, req: any) {
-    const {
-      mode,
-      type,
-      prompt,
-      model_version,
-      fileList,
-      negative_prompt,
-      text_seed,
-      model_seed,
-      faces_limit,
-      texture,
-      texture_seed,
-      draft_model_task_id,
-      pbr,
-      viewMode,
-    } = body;
-
-    // 获取 Modeling 相关全局配置  检测是否余额充足 整理参数 调用接口生成任务 扣费
-    if (mode === 'tripo3d') {
-      // 获取全局配置
-      const { tripo3dStatus, tripo3dPrice, tripo3dToken, tripo3dUrl, tripo3d_integral_type } = await this.globalConfigService.getConfigs([
-        'tripo3dStatus',
-        'tripo3dPrice',
-        'tripo3dToken',
-        'tripo3dUrl',
-        'tripo3d_integral_type',
-      ]);
-      // 查看是否开启
-      if (tripo3dStatus != '1') {
-        throw new HttpException('tripo3d 功能暂未开放', HttpStatus.BAD_REQUEST);
-      }
-      // 检测余额
-      {
-        const { payer } = await this.resolveCanvasForTask(req, req.body);
-        await this.userBalanceService.validateBalanceForUser(payer, tripo3d_integral_type, tripo3dPrice);
-      }
-
-      // 处理参数
-      // 如果有图片或者文件, 需要先上传
-      let files: UploadFileRes[] = [];
-      if (fileList?.length) {
-        if (type === 'text_to_model') return;
-        if (type === 'image_to_model' && fileList.length !== 1) {
-          throw new HttpException('图生模型 有且只能有一张图片', HttpStatus.BAD_REQUEST);
-        }
-        if (type === 'multiview_to_model' && fileList.length !== 3) {
-          throw new HttpException('多视图生模型 必须有三张图，分别表示[前，左/右，后]', HttpStatus.BAD_REQUEST);
-        }
-        files = await Promise.all(
-          fileList.map((fileUrl) => {
-            return uploadFile(this.globalConfigService, fileUrl);
-          }),
-        );
-      }
-
-      // 最终参数
-      const taskInfo = {
-        type,
-        prompt,
-        model_version,
-        negative_prompt,
-        draft_model_task_id,
-        text_seed,
-        model_seed,
-        faces_limit,
-        texture,
-        texture_seed,
-        pbr,
-        file: files[0],
-        files,
-        mode: viewMode,
-      };
-
-      if (type === 'image_to_model') Reflect.deleteProperty(taskInfo, 'files');
-      if (type === 'multiview_to_model') Reflect.deleteProperty(taskInfo, 'file');
-
-      // 生成任务
-      const res = await baseRequest<Modeling.AddModelingRepDto>({
-        url: tripo3dUrl + '/task',
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${tripo3dToken}`,
-        },
-        data: taskInfo,
-      });
-      if (!res) {
-        Logger.error('Tripo3D task creation failed', 'QueueService');
-        throw new HttpException('tripo3d 上游任务添加失败', HttpStatus.BAD_REQUEST);
-      }
-
-      Reflect.deleteProperty(taskInfo, 'file');
-      Reflect.deleteProperty(taskInfo, 'files');
-      Reflect.deleteProperty(taskInfo, 'mode');
-      //添加任务
-      const db = await this.modelingService.add({
-        task_id: res.data.task_id,
-        userId: req.user.id,
-        ...taskInfo,
-        orginFiles: JSON.stringify(fileList),
-      });
-
-      // 扣费
-      {
-        const cid = String(
-          ((req.body as any) || {}).canvasId ||
-          (req.query as any)?.canvasId ||
-          (req.headers as any)['canvas-id'] ||
-          (req.headers as any)['x-canvas-id'] ||
-          '',
-        );
-        let payer = req.user.id;
-        if (cid) {
-          const c = await this.canvasRepo.findOne({ where: { canvasId: cid } });
-          if (c && c.teamShareActive === 1 && c.teamId) {
-            const ok = await this.teamService.isTeamMember(c.teamId, req.user.id);
-            if (!ok) throw new HttpException('forbidden', HttpStatus.FORBIDDEN);
-            const ownerId = await this.teamService.getOwnerByCanvas({ userId: c.userId, teamId: c.teamId });
-            payer = ownerId;
-          }
-        }
-        await this.userBalanceService.deductFromBalance(payer, tripo3d_integral_type, tripo3dPrice, tripo3dPrice);
-      }
-
-      const timeout = 1000 * 60 * 60 * 5;
-      const jobData: Modeling.ModelingJobData = {
-        id: db.id,
-        task_id: res.data.task_id,
-        type,
-        mode,
-        timeout,
-        pbr,
-      };
-      // 添加任务
-      const job = await this.modelingQueue.add('modeling', this.modelsellJobRunner.decorate(jobData as any), {
-        timeout,
-      });
-      db.jobId = job.id as string;
-      await this.modelingService.update(db);
-      return db;
+  async addModelingTask(body: addModelingDto, req: Request) {
+    const { mode, type, prompt, fileList = [], viewMode, pbr } = body;
+    if (mode !== 'tripo3d') throw new HttpException('不支持的建模模式', HttpStatus.BAD_REQUEST);
+    if (type === 'text_to_model' && (!prompt?.trim() || fileList.length)) {
+      throw new HttpException('文生模型需要文字描述且不能附带图片', HttpStatus.BAD_REQUEST);
     }
+    if (type === 'image_to_model' && fileList.length !== 1) {
+      throw new HttpException('图生模型需要一张图片', HttpStatus.BAD_REQUEST);
+    }
+    if (type === 'multiview_to_model' && fileList.length !== 3) {
+      throw new HttpException('多视图生模型需要三张图片，分别表示前、左或右、后视图', HttpStatus.BAD_REQUEST);
+    }
+
+    const { payer } = await this.resolveCanvasForTask(req, req.body);
+    const skipBilling = await this.userBalanceService.prepareBillingOwner(payer);
+    const { tripo3dStatus, tripo3dPrice, tripo3dToken, tripo3dUrl, tripo3d_integral_type } = await this.globalConfigService.getConfigs([
+      'tripo3dStatus', 'tripo3dPrice', 'tripo3dToken', 'tripo3dUrl', 'tripo3d_integral_type',
+    ]);
+    if (tripo3dStatus != '1') throw new HttpException('管理员尚未开启 3D 生成', HttpStatus.BAD_REQUEST);
+    if (!tripo3dToken?.trim() || !tripo3dUrl?.trim()) {
+      throw new HttpException('Tripo 3D 服务配置不完整，请联系管理员', HttpStatus.BAD_REQUEST);
+    }
+    if (!skipBilling && (!Number.isFinite(Number(tripo3dPrice)) || Number(tripo3dPrice) <= 0)) {
+      throw new HttpException('Tripo 3D 消费积分配置无效，请联系管理员', HttpStatus.BAD_REQUEST);
+    }
+    await this.userBalanceService.validateBalanceForUser(payer, tripo3d_integral_type, tripo3dPrice);
+
+    const files = await Promise.all(fileList.map(url => uploadFile(this.globalConfigService, url)));
+    const params = {
+      type, prompt, model_version: body.model_version, negative_prompt: body.negative_prompt,
+      text_seed: body.text_seed ?? undefined, model_seed: body.model_seed ?? undefined,
+      face_limit: body.face_limit, texture: body.texture, texture_seed: body.texture_seed, pbr,
+      ...(type === 'multiview_to_model' && { mode: viewMode, orthographic_projection: body.orthographic_projection }),
+    };
+    const res = await baseRequest<Modeling.AddModelingRepDto>({
+      url: tripo3dUrl.replace(/\/+$/, '') + '/task',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tripo3dToken}` },
+      data: {
+        ...params,
+        ...(type === 'image_to_model' && { file: files[0] }),
+        ...(type === 'multiview_to_model' && { files }),
+      },
+    });
+    const taskId = res?.data?.task_id;
+    if (typeof taskId !== 'string' || !taskId.trim()) {
+      throw new HttpException('Tripo 3D 未返回任务编号，创建失败', HttpStatus.BAD_GATEWAY);
+    }
+
+    const db = await this.modelingService.add({
+      ...params, text_seed: params.text_seed?.toString(), model_seed: params.model_seed?.toString(),
+      task_id: taskId, userId: req.user.id, status: 'queued',
+      orginFiles: files.length ? JSON.stringify(fileList) : undefined,
+    });
+    try {
+      await this.userBalanceService.deductFromBalance(payer, tripo3d_integral_type, tripo3dPrice, tripo3dPrice);
+      const timeout = 1000 * 60 * 60 * 5;
+      const jobData: Modeling.ModelingJobData = { id: db.id, task_id: taskId, type, mode, timeout, pbr };
+      const job = await this.modelingQueue.add('modeling', this.modelsellJobRunner.decorate(jobData), { timeout });
+      db.jobId = String(job.id);
+    } catch (error) {
+      await this.modelingService.update({ id: db.id, status: 'failed', failed_reason: '提交建模任务失败' });
+      throw error;
+    }
+    await this.modelingService.update({ id: db.id, jobId: db.jobId });
+    return db;
   }
 }

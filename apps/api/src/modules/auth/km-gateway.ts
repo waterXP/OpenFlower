@@ -108,6 +108,18 @@ function selectModels(subject: string, catalog: Session['models']) {
       if (entry) models.push(entry);
     }
   }
+  // Existing preference snapshots only cover chat, image and video.
+  const audio = catalog.filter(entry => entry.type === 'audio' || entry.type === 'speech');
+  if (saved.audio === undefined) models.push(...audio);
+  else {
+    if (!Array.isArray(saved.audio) || !saved.audio.every(id => typeof id === 'string' && id.trim())) {
+      throw new ServiceUnavailableException('KM 音频模型偏好配置无效');
+    }
+    for (const id of new Set(saved.audio)) {
+      const entry = audio.find(item => item.id === id);
+      if (entry) models.push(entry);
+    }
+  }
   return { models, hasModelPreferences: true };
 }
 

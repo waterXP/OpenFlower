@@ -1,3 +1,4 @@
+import { v4 as newId } from 'uuid'
 import { buildCreativeRequest, modelSettings, parseGenerationEvent, safeMediaUrl } from '../generation'
 import { agentFetch, agentJson, callChat } from './api'
 import type { AgentAsset, AgentCall, AgentModel, AgentTask } from './types'
@@ -150,13 +151,22 @@ export function prepareTool(call: AgentCall, model: AgentModel, assets: AgentAss
     async: 'model3d',
   }
 }
-export const toolFingerprint = (prepared: PreparedTool) => JSON.stringify(prepared)
+
+export async function toolFingerprint(prepared: PreparedTool) {
+  const input = new TextEncoder().encode(JSON.stringify(prepared))
+  // Keep duplicate checks compatible with saved runs even when SubtleCrypto is unavailable.
+  const digest = crypto.subtle
+    ? new Uint8Array(await crypto.subtle.digest('SHA-256', input))
+    : (await import('@noble/hashes/sha2')).sha256(input)
+  return [...digest].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export const makeOutput = (
   kind: AgentAsset['kind'],
   name: string,
   model: string,
   extra: Partial<AgentAsset>,
-): AgentAsset => ({ id: crypto.randomUUID(), kind, name, model, ...extra })
+): AgentAsset => ({ id: newId(), kind, name, model, ...extra })
 
 /** Submission has its own deadline. Stopping the agent must still let a returned job ID be saved. */
 export async function submitTool(

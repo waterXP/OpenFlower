@@ -26,6 +26,7 @@ provide(sliderNumProvideKey, sliderNum)
 import WishGridLayout from "@/components/common/WishGridLayout.vue"
 import WishVideo from "@/components/common/WishVideo.vue"
 import { sleep } from "@/utils/wishCommon"
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import videoCard from "./components/videoCard.vue"
 import { useIsDark } from '@/hooks/useIsDark'
 const isDark = useIsDark()
@@ -563,7 +564,7 @@ const demoVideos = ref([
     <template #slider>
       <div class="wavespeed-video-panel flex flex-col px-[5px]">
           <div class="flex relative" v-if="pageState.activeVideo">
-            <WishVideo :height="150" :src="pageState.activeVideo.video_url" />
+            <WishVideo :height="150" :src="previewMediaUrl(pageState.activeVideo.video_url || undefined)" />
             <div class="absolute top-[10px] right-[10px]" @click.stop="pageState.activeVideo = undefined">
               <SvgIcon class="text-[24px] hover:text-[--primaryColor] transition-all duration-200 cursor-pointer"
                 icon="ic:sharp-cancel" />
@@ -579,7 +580,8 @@ const demoVideos = ref([
             />
           </div>
           <n-tabs v-if="!usesGenericVideoPanel" v-model:value="activeTab" class="video-mode-tabs" type="segment" animated>
-            <n-tab-pane v-for="(tab, i) in tabsArr" :key="i" :name="tab.type" :tab="tab.text">
+            <n-tab-pane v-for="tab in tabsArr" :key="tab.type" :name="tab.type">
+              <template #tab>{{ tab.text }}</template>
             </n-tab-pane>
           </n-tabs>
           <div class="video-panel-section video-panel-section--prompt flex flex-col gap-[10px]">
@@ -990,7 +992,6 @@ const demoVideos = ref([
                             preload="metadata"
                             loop
                             playsinline
-                            crossorigin="anonymous"
                             @mouseenter="playVideo"
                             @mouseleave="pauseVideo"
                             @click="toggleVideo"

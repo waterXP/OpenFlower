@@ -15,6 +15,7 @@ import HotToast from '@/views/image/components/HotToast.vue'
 provide(sliderNumProvideKey, defaultSliderNum)
 
 const isCollapse = ref(false)
+const activeWorkspace = defineModel<'generations' | 'examples'>('activeWorkspace', { default: 'generations' })
 const { isMobile } = useBasicLayout()
 
 const props = withDefaults(
@@ -42,6 +43,7 @@ const $emits = defineEmits<{
 <template>
   <CreationStudioShell
     v-model:collapsed="isCollapse"
+    v-model:active-workspace="activeWorkspace"
     title="音乐生成器"
     :panel-width="props.panelWidth"
     generation-label="我的音乐"
@@ -61,6 +63,7 @@ const $emits = defineEmits<{
     </template>
     <template #content>
       <WishGridLayout
+        :key="activeWorkspace"
         :fixed="props.targetMenu === 'aiMusic' ? (isMobile ? 2 : 4) : creationGridColumns(isMobile)"
         :items="items"
         @touchEnd="$emits('touchEnd')"

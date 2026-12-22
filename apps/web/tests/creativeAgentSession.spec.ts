@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, reactive } from 'vue'
 import { flushPromises, shallowMount } from '@vue/test-utils'
-import { webcrypto } from 'node:crypto'
+import { createHash, webcrypto } from 'node:crypto'
 import { useCreativeAgent } from '../src/views/creativeChat/agent/useCreativeAgent'
+import type { AgentSession } from '../src/views/creativeChat/agent/types'
 import { callChat } from '../src/views/creativeChat/agent/api'
-import { submitTool, watchTool, prepareTool } from '../src/views/creativeChat/agent/tools'
+import { makeOutput, submitTool, watchTool, prepareTool } from '../src/views/creativeChat/agent/tools'
 import { fetchModelDisplayConfig, fetchAudioModels } from '@/api/modelDisplayConfig'
+import { uploadFileDirect } from '@/api/directUpload'
 import AgentWorkspace from '../src/views/creativeChat/agent/AgentWorkspace.vue'
 vi.mock('@/api/directUpload', () => ({ uploadFileDirect: vi.fn() }))
 vi.mock('@/store', () => ({
@@ -20,12 +22,11 @@ vi.mock('@/store', () => ({
 const storage = vi.hoisted(() => ({ values: new Map<string, any>(), getItem: vi.fn(), setItem: vi.fn() }))
 vi.mock('localforage', () => ({ default: { createInstance: () => storage } }))
 vi.mock('../src/views/creativeChat/agent/api', () => ({ callChat: vi.fn() }))
-vi.mock('../src/views/creativeChat/agent/tools', () => ({
+vi.mock(import('../src/views/creativeChat/agent/tools'), async (importOriginal) => ({
+  ...(await importOriginal()),
   prepareTool: vi.fn(),
   submitTool: vi.fn(),
   watchTool: vi.fn(),
-  toolFingerprint: (value: any) => JSON.stringify(value),
-  TaskFailed: class extends Error {},
 }))
 vi.mock('../src/api/modelDisplayConfig', () => ({ fetchModelDisplayConfig: vi.fn(), fetchAudioModels: vi.fn() }))
 vi.mock('../src/utils/request', () => ({ post: vi.fn() }))
@@ -94,13 +95,94 @@ async function setup() {
   await flushPromises()
   return { agent, identity, scope }
 }
+function mockChatCatalog() {
+  const rows = ['deepseek-flash-official', 'gpt-5-mini'].map((model, id) => ({
+    id, model, displayName: model, scene: 'chat' as const, sort: id, enabled: 1, visible: 1,
+  }))
+  vi.mocked(fetchModelDisplayConfig).mockImplementation(async scene => ({ data: scene === 'chat' ? rows : [] }))
+  vi.mocked(fetchAudioModels).mockResolvedValue({ data: [] })
+}
 describe('Bounded durable creative Agent', () => {
+  it('finishes a saved video task when the planner splits its final message and completion status', async () => {
+    const steps = [
+      {
+        ...call('write'), tool: 'create_text', model: 'writer', state: 'completed',
+        outputs: [{ id: 'text', kind: 'text', name: '设定', text: '飞船' }],
+      },
+      {
+        ...call(), state: 'completed',
+        outputs: [{ id: 'poster', kind: 'image', name: '主视觉', url: 'https://cdn.example/a.png' }],
+      },
+      {
+        ...call('video'), tool: 'create_video', model: 'seedance-2.0-fast', state: 'running',
+        task: { kind: 'video', id: '3' }, outputs: [],
+      },
+    ]
+    const saved = {
+      id: 'run', model: 'writer', prompt: '星际飞船', state: 'running', rounds: 2, messages: [], references: [], steps,
+    }
+    storage.values.set('user:42', {
+      version: 1, activeId: 'chat', sessions: [{ id: 'chat', title: '星际飞船', runs: [saved] }],
+    })
+    vi.mocked(watchTool).mockResolvedValueOnce([{ id: 'clip', kind: 'video', name: '短片', url: 'https://cdn.example/a.mp4' }])
+    vi.mocked(callChat).mockReset().mockResolvedValue('{"message":"三件作品已生成"}, {"calls": [], "done": true}')
+    const { agent } = await setup()
+    const run = agent.activeSession.value!.runs[0]
+    await agent.resume(run)
+    expect(run.state, run.error).toBe('completed')
+    expect(run.messages).toEqual(['三件作品已生成'])
+    expect(run.steps.map(step => step.outputs[0].id)).toEqual(['text', 'poster', 'clip'])
+    expect(storage.values.get('user:42').sessions[0].runs[0].state).toBe('completed')
+    await agent.resume(run)
+    expect(callChat).toHaveBeenCalledOnce()
+    expect(watchTool).toHaveBeenCalledOnce()
+    expect(submitTool).not.toHaveBeenCalled()
+  })
+  it('sends a prompt with reference files on Enter without crypto.randomUUID', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) })
+    mockChatCatalog()
+    vi.mocked(uploadFileDirect).mockResolvedValue({ data: 'https://cdn.example/flower.png' })
+    vi.mocked(callChat).mockReset().mockResolvedValue(plan([]))
+    const wrapper = shallowMount(AgentWorkspace, { global: { stubs: { RouterLink: true } } })
+    try {
+      await flushPromises()
+      const files = [
+        new File(['img'], 'flower.png', { type: 'image/png' }),
+        new File(['audio'], 'note.wav', { type: 'audio/wav' }),
+      ]
+      await wrapper.get('.ca-composer').trigger('drop', { dataTransfer: { files } })
+      await until(() => wrapper.findAll('.ca-reference-chips > div').length === 2)
+      const input = wrapper.get('textarea')
+      await input.setValue('描述花朵')
+      await input.trigger('keydown', { key: 'Enter' })
+      await until(() => wrapper.text().includes('本轮完成'))
+      const session: AgentSession = storage.values.get('user:42').sessions[0]
+      const run = session.runs[0]
+      expect(run.prompt).toBe('描述花朵')
+      const ids = [session.id, run.id, ...run.references.map(asset => asset.id)]
+      expect(new Set(ids).size).toBe(4)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+  it('preserves SHA-256 duplicate detection without crypto.subtle', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) })
+    const { agent } = await setup()
+    await agent.send('画一张海报', 'writer', [], false)
+    await until(() => !agent.busy.value)
+    const run = agent.activeSession.value!.runs[0]
+    expect(run.state, run.error).toBe('completed')
+    const prepared = vi.mocked(prepareTool).mock.results[0].value
+    expect(run.steps[0].fingerprint).toBe(createHash('sha256').update(JSON.stringify(prepared)).digest('hex'))
+  })
+  it('assigns distinct IDs to generated assets without crypto.randomUUID', () => {
+    vi.stubGlobal('crypto', { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) })
+    const first = makeOutput('text', '标题', 'writer', { text: '一' })
+    const second = makeOutput('text', '标题', 'writer', { text: '二' })
+    expect(first.id).not.toBe(second.id)
+  })
   it('shows the KM default on the resume button before retrying a saved GPT failure', async () => {
-    const rows = ['deepseek-flash-official', 'gpt-5-mini'].map((model, id) => ({
-      id, model, displayName: model, scene: 'chat' as const, sort: id, enabled: 1, visible: 1,
-    }))
-    vi.mocked(fetchModelDisplayConfig).mockImplementation(async scene => ({ data: scene === 'chat' ? rows : [] }))
-    vi.mocked(fetchAudioModels).mockResolvedValue({ data: [] })
+    mockChatCatalog()
     const paused = {
       id: 'run', model: 'gpt-5-mini', prompt: '温馨小屋', state: 'paused', rounds: 1, error: 'HTTP 503',
       messages: [], steps: [], references: [],

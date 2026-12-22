@@ -53,7 +53,7 @@
         @mousedown.prevent
         @click.stop="insertMentionOption(it)"
       >
-        <img v-if="it.thumb" :src="it.thumb" class="w-7 h-7 object-cover rounded-md border border-white/10" />
+        <img v-if="it.thumb" :src="previewMediaUrl(it.thumb)" class="w-7 h-7 object-cover rounded-md border border-white/10" />
         <div class="flex flex-col min-w-0">
           <div class="font-medium truncate">{{ it.name }}</div>
           <div class="text-xs text-gray-400 truncate">@{{ it.insertText }}</div>
@@ -64,6 +64,7 @@
 </template>
 
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { ref, computed, onMounted, watch, onBeforeUnmount, nextTick } from 'vue'
 import { NPopover } from 'naive-ui'
 import { useFocusEdit, type FocusChip, type FocusSegment } from '../../composables/useFocusEdit'
@@ -609,7 +610,7 @@ function renderEditor(valueOverride?: string) {
 
     if (option.mediaType === 'image' && option.url) {
       const img = document.createElement('img')
-      img.src = option.url
+      img.src = previewMediaUrl(option.url) ?? option.url
       img.className = 'media-mention-thumb'
       img.alt = ''
       chipEl.appendChild(img)

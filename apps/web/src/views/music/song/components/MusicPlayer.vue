@@ -96,6 +96,8 @@ const loadMusic = async (music: Tp.MusicInfo | null) => {
   try {
     await audio.play()
   } catch (error) {
+    // Changing tracks or closing the player can interrupt an earlier play request.
+    if (error instanceof DOMException && error.name === 'AbortError') return
     isPlaying.value = false
     console.error('Error playing audio:', error)
   }

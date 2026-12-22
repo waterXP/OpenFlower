@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { ref, watch, computed } from 'vue'
 import { useMessage, NModal, NSpin } from 'naive-ui'
 import { SvgIcon } from '@/components/common'
@@ -200,7 +201,7 @@ function onPublicToggle(v: boolean) {
                 class="relative w-full h-36 bg-[#1A1A1D] border-2 border-dashed border-gray-700 rounded-xl overflow-hidden group hover:border-gray-500 transition cursor-pointer"
                 @click="triggerCoverUpload"
               >
-                <img v-if="form.coverUrl" :src="form.coverUrl" class="w-full h-full object-cover opacity-80 group-hover:opacity-60 transition" />
+                <img v-if="form.coverUrl" :src="previewMediaUrl(form.coverUrl)" class="w-full h-full object-cover opacity-80 group-hover:opacity-60 transition" />
                 <div v-else class="w-full h-full flex items-center justify-center text-gray-600 text-xs">{{ t('canvas.toolbar.noCover') }}</div>
 
                 <!-- Hover Overlay -->
@@ -222,7 +223,7 @@ function onPublicToggle(v: boolean) {
                 class="relative w-full h-36 bg-[#1A1A1D] border-2 border-dashed border-gray-700 rounded-xl overflow-hidden group hover:border-gray-500 transition cursor-pointer"
                 @click="triggerWorkUpload"
               >
-                <video v-if="form.workUrl" :src="form.workUrl" class="w-full h-full object-cover opacity-80 group-hover:opacity-60 transition" muted loop playsinline />
+                <video v-if="form.workUrl" :src="previewMediaUrl(form.workUrl)" class="w-full h-full object-cover opacity-80 group-hover:opacity-60 transition" muted loop playsinline />
                 <div v-else class="w-full h-full flex items-center justify-center text-gray-600 text-xs">{{ t('canvas.toolbar.noVideo') }}</div>
 
                 <!-- Hover Overlay -->

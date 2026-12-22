@@ -327,7 +327,7 @@ export const getPromptOptionsRender = (info?: Tp.DrawImgMessageInfo) => {
 		desc: '',
 		options: '',
 	}
-	if (info) {
+	if (typeof info?.promptEn === 'string') {
 		const { promptEn } = info
 		const index = promptEn.indexOf('--')
 		if (index != -1) {

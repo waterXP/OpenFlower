@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { NModal, NInput, NTabs, NTabPane, NSpin, NButton, NPopconfirm } from 'naive-ui'
 import { fetchMidjourneyDrawList } from '@/api'
@@ -414,7 +415,7 @@ async function onDelete(it: HistoryItemWithError) {
               <div v-for="it in filteredImageGen" :key="it.id" class="group rounded-xl overflow-hidden relative bg-white/60 dark:bg-[#181818] border border-transparent hover:border-[#edcf83] transition-colors hover:shadow-sm">
                 <div class="aspect-square relative overflow-hidden">
                   <template v-if="it.url">
-                    <img :src="it.url" class="absolute inset-0 w-full h-full object-cover cursor-zoom-in" @click.stop="openPreview(it)">
+                    <img :src="previewMediaUrl(it.url)" class="absolute inset-0 w-full h-full object-cover cursor-zoom-in" @click.stop="openPreview(it)">
                     <div class="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2">
                       <button class="w-[96px] px-3 py-1.5 rounded bg-[#edcf83] text-gray-950 text-xs hover:bg-[#f6dda0] transition-colors" @click.stop="openPreview(it)">
                         {{ t('canvas.historyManager.preview') }}
@@ -454,7 +455,7 @@ async function onDelete(it: HistoryItemWithError) {
               <div v-for="it in filteredImageProc" :key="historyKey(it)" class="group rounded-xl overflow-hidden relative bg-white/60 dark:bg-[#181818] border border-transparent hover:border-[#edcf83] transition-colors hover:shadow-sm">
                 <div class="aspect-square relative overflow-hidden">
                   <template v-if="it.url">
-                    <img :src="it.url" class="absolute inset-0 w-full h-full object-cover cursor-zoom-in" @click.stop="openPreview(it)">
+                    <img :src="previewMediaUrl(it.url)" class="absolute inset-0 w-full h-full object-cover cursor-zoom-in" @click.stop="openPreview(it)">
                     <div class="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2">
                       <button class="w-[96px] px-3 py-1.5 rounded bg-[#edcf83] text-gray-950 text-xs hover:bg-[#f6dda0] transition-colors" @click.stop="openPreview(it)">
                         {{ t('canvas.historyManager.preview') }}
@@ -494,8 +495,8 @@ async function onDelete(it: HistoryItemWithError) {
               <div v-for="it in filteredVideos" :key="it.id" class="group rounded-xl overflow-hidden relative bg-white/60 dark:bg-[#181818] border border-transparent hover:border-[#edcf83] transition-colors hover:shadow-sm">
                 <div class="aspect-square relative overflow-hidden">
                   <template v-if="it.url">
-                    <img v-if="it.coverUrl" :src="it.coverUrl" class="absolute inset-0 w-full h-full object-cover cursor-zoom-in" @click.stop="openPreview(it)">
-                    <video v-else :src="it.url" class="absolute inset-0 w-full h-full object-cover cursor-zoom-in" muted @click.stop="openPreview(it)" />
+                    <img v-if="it.coverUrl" :src="previewMediaUrl(it.coverUrl)" class="absolute inset-0 w-full h-full object-cover cursor-zoom-in" @click.stop="openPreview(it)">
+                    <video v-else :src="previewMediaUrl(it.url)" class="absolute inset-0 w-full h-full object-cover cursor-zoom-in" muted @click.stop="openPreview(it)" />
                     <div class="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2">
                       <button class="w-[96px] px-3 py-1.5 rounded bg-[#edcf83] text-gray-950 text-xs hover:bg-[#f6dda0] transition-colors" @click.stop="openPreview(it)">
                         {{ t('canvas.historyManager.preview') }}
@@ -595,13 +596,13 @@ async function onDelete(it: HistoryItemWithError) {
         <div class="bg-black flex-1 min-h-[320px] max-h-[90vh] flex items-center justify-center">
           <img
             v-if="previewItem.type === 'image'"
-            :src="previewItem.url"
+            :src="previewMediaUrl(previewItem.url)"
             class="max-w-full max-h-[90vh] object-contain"
             @load="onPreviewImageLoad"
           >
           <video
             v-else-if="previewItem.type === 'video'"
-            :src="previewItem.url"
+            :src="previewMediaUrl(previewItem.url)"
             class="max-w-full max-h-[90vh] object-contain"
             controls
             autoplay
@@ -610,7 +611,7 @@ async function onDelete(it: HistoryItemWithError) {
             <div class="w-24 h-24 rounded-full bg-white/10 flex items-center justify-center mb-6">
               <SvgIcon icon="mdi:music-note-outline" class="text-[54px] text-[#edcf83]" />
             </div>
-            <audio :src="previewItem.url" controls autoplay class="w-full" />
+            <audio :src="previewMediaUrl(previewItem.url)" controls autoplay class="w-full" />
           </div>
         </div>
         <aside class="w-full md:w-[320px] p-4 overflow-auto border-t md:border-t-0 md:border-l border-[#e5e7eb] dark:border-[#333]">

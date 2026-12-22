@@ -1,3 +1,6 @@
+import { downloadPublicImage } from '@/common/utils/publicHttpTarget';
+import { localImageFilename, readLocalImage } from '@/common/utils/localReferenceImage';
+import { maxAttachmentBytes, rasterImageType } from '@/common/utils/attachmentPolicy';
 import { baseRequest } from '@/common/utils/baseRequest';
 import { GlobalConfigService } from '@/modules/globalConfig/globalConfig.service';
 import { HttpException, HttpStatus, Logger } from '@nestjs/common';
@@ -29,26 +32,18 @@ export type UploadFileRes = {
  */
 export const uploadFile = async (GlobalConfigService: GlobalConfigService, fileUrl: string): Promise<UploadFileRes> => {
   try {
-    /**判断文件类型 */
-    const types = ['png', 'jpeg'];
-    const type = fileUrl.split('.').pop() as UploadFileRes['type'];
-    if (!types.includes(type)) {
-      throw new Error('文件类型错误,当前仅支持png和jpeg类型文件');
+    const { localhostLink, localProxyLink } = await GlobalConfigService.getConfigs(['localhostLink', 'localProxyLink']);
+    const filename = localImageFilename(fileUrl, [localhostLink, localProxyLink]);
+    const buffer = filename ? (await readLocalImage(filename, maxAttachmentBytes)).bytes : await downloadPublicImage(fileUrl);
+    const mime = rasterImageType(buffer);
+    if (mime !== 'image/png' && mime !== 'image/jpeg') {
+      throw new HttpException('建模参考图仅支持 PNG 或 JPEG', HttpStatus.BAD_REQUEST);
     }
-
+    const type = mime === 'image/png' ? 'png' : 'jpeg';
     const token = await getTripo3dToken(GlobalConfigService);
-
-    // 获取上传文件请求地址
     const baseUrl = await getTripo3dUrl(GlobalConfigService, '/upload');
-
-    // 获取远程图片,转为buffer
-    const res = await fetch(fileUrl);
-    const arrayBuffer = await res.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    // 上传文件
     const formData = new FormData();
-    formData.append('file', new Blob([buffer], { type: `image/${type}` }));
+    formData.append('file', new Blob([new Uint8Array(buffer)], { type: mime }), `image.${type}`);
 
     const response = await baseRequest<{
       code: number;
@@ -64,6 +59,7 @@ export const uploadFile = async (GlobalConfigService: GlobalConfigService, fileU
       data: formData,
     });
 
+    if (!response?.data?.image_token) throw new HttpException('建模参考图上传失败', HttpStatus.BAD_GATEWAY);
     return {
       type,
       file_token: response.data.image_token,

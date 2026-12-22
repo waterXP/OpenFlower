@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import ModelsellSupplierSelect from '@/components/creation/ModelsellSupplierSelect.vue'
 import { ref, computed, watch, h, onMounted, onBeforeUnmount } from 'vue'
 import { NInput, NSelect, NButton, NPopover, NInputNumber, NSlider } from 'naive-ui'
@@ -81,7 +82,7 @@ const inpaintThumbStyle = computed(() => {
   const thumbSize = 34
   const scale = Math.max(thumbSize / a.w, thumbSize / a.h)
   return {
-    backgroundImage: `url("${url}")`,
+    backgroundImage: `url("${previewMediaUrl(url)}")`,
     backgroundRepeat: 'no-repeat',
     backgroundSize: `${W * scale}px ${H * scale}px`,
     backgroundPosition: `-${a.x * scale}px -${a.y * scale}px`,
@@ -653,7 +654,7 @@ defineExpose({
             <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
           </div>
           <div v-for="(u,i) in sortedRefImagesLimited" :key="u" class="ref-sort-item relative group w-10 h-10 nodrag nopan" :class="{ 'ref-sort-item--editing': isRefSortEditing, 'ref-sort-item--active': activeRefSortUrl === u }" :title="refTitle(i)" data-ref-sort-item="true" @pointerdown="(e:PointerEvent)=>onRefItemPointerDown(e, i, u)" @dragstart.prevent @dblclick.stop="emit('preview',u)">
-            <img :src="u" class="w-10 h-10 object-cover rounded-lg border pointer-events-none transition-all" :class="refThumbClass(i)" draggable="false" />
+            <img :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded-lg border pointer-events-none transition-all" :class="refThumbClass(i)" draggable="false" />
             <span class="absolute left-0 bottom-0 rounded-tr bg-black/70 px-1 text-[9px] leading-4 text-white pointer-events-none">图{{ i + 1 }}</span>
             <button class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10" title="移除参考" @mousedown.stop @click.stop.prevent="emit('remove-ref', { group: 'ref', url: u })">
               <SvgIcon icon="mingcute:close-line" class="w-3 h-3" />
@@ -685,7 +686,7 @@ defineExpose({
             <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
           </div>
           <div v-for="(u,i) in styleRefs.slice(0,maxRefImages)" :key="u" class="relative group">
-            <img :src="u" class="w-10 h-10 object-cover rounded-lg border border-white/20 cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'style', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'style', index: i })" @dblclick="emit('preview',u)" />
+            <img :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded-lg border border-white/20 cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'style', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'style', index: i })" @dblclick="emit('preview',u)" />
             <button class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10" @click.stop.prevent="emit('remove-ref', { group: 'style', url: u })">
               <SvgIcon icon="mingcute:close-line" class="w-3 h-3" />
             </button>
@@ -715,7 +716,7 @@ defineExpose({
             <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
           </div>
           <div v-for="(u,i) in charRefs.slice(0,maxRefImages)" :key="u" class="relative group">
-            <img :src="u" class="w-10 h-10 object-cover rounded-lg border border-white/20 cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'char', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'char', index: i })" @dblclick="emit('preview',u)" />
+            <img :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded-lg border border-white/20 cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'char', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'char', index: i })" @dblclick="emit('preview',u)" />
             <button class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10" @click.stop.prevent="emit('remove-ref', { group: 'char', url: u })">
               <SvgIcon icon="mingcute:close-line" class="w-3 h-3" />
             </button>
@@ -756,7 +757,7 @@ defineExpose({
             <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
           </div>
           <div v-for="(u,i) in omniRefs.slice(0,1)" :key="u" class="relative group">
-            <img :src="u" class="w-10 h-10 object-cover rounded-lg border border-white/20 cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'omni', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'omni', index: i })" @dblclick="emit('preview', u)" />
+            <img :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded-lg border border-white/20 cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'omni', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'omni', index: i })" @dblclick="emit('preview', u)" />
           </div>
         </div>
         <NPopover trigger="click" placement="bottom-start" :show="showOmniWeight" @update:show="(v:boolean)=>showOmniWeight=v">
@@ -818,7 +819,7 @@ defineExpose({
                   <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
               </div>
               <div v-for="(u,i) in sortedRefImages" :key="u" class="ref-sort-item relative group w-10 h-10 nodrag nopan" :class="{ 'ref-sort-item--editing': isRefSortEditing, 'ref-sort-item--active': activeRefSortUrl === u }" :title="refTitle(i)" data-ref-sort-item="true" @pointerdown="(e:PointerEvent)=>onRefItemPointerDown(e, i, u)" @dragstart.prevent @dblclick.stop="emit('preview',u)">
-                <img :src="u" class="w-10 h-10 object-cover rounded-lg border pointer-events-none transition-all" :class="refThumbClass(i)" draggable="false" />
+                <img :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded-lg border pointer-events-none transition-all" :class="refThumbClass(i)" draggable="false" />
                 <span class="absolute left-0 bottom-0 rounded-tr bg-black/70 px-1 text-[9px] leading-4 text-white pointer-events-none">图{{ i + 1 }}</span>
                 <button class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10" title="移除参考" @mousedown.stop @click.stop.prevent="emit('remove-ref', { group: 'ref', url: u })">
                   <SvgIcon icon="mingcute:close-line" class="w-3 h-3" />
@@ -982,7 +983,7 @@ defineExpose({
           <div v-if="!refImages.length" class="w-10 h-10 rounded border border-white/20 bg-white/5 flex items-center justify-center overflow-hidden">
             <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
           </div>
-          <img v-for="(u,i) in refImages" :key="u" :src="u" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'ref', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'ref', index: i })" @dblclick="emit('preview', u)" />
+          <img v-for="(u,i) in refImages" :key="u" :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'ref', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'ref', index: i })" @dblclick="emit('preview', u)" />
         </div>
         <NPopover trigger="click" placement="bottom-start" :show="showRefWeight" @update:show="(v:boolean)=>showRefWeight=v">
           <template #trigger>
@@ -1006,7 +1007,7 @@ defineExpose({
           <div v-if="!styleRefs.length" class="w-10 h-10 rounded border border-white/20 bg-white/5 flex items-center justify-center overflow-hidden">
             <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
           </div>
-          <img v-for="(u,i) in styleRefs.slice(0,maxRefImages)" :key="u" :src="u" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'style', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'style', index: i })" @dblclick="emit('preview', u)" />
+          <img v-for="(u,i) in styleRefs.slice(0,maxRefImages)" :key="u" :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'style', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'style', index: i })" @dblclick="emit('preview', u)" />
         </div>
         <NPopover trigger="click" placement="bottom-start" :show="showStyleWeight" @update:show="(v:boolean)=>showStyleWeight=v">
           <template #trigger>
@@ -1030,7 +1031,7 @@ defineExpose({
           <div v-if="!charRefs.length" class="w-10 h-10 rounded border border-white/20 bg-white/5 flex items-center justify-center overflow-hidden">
             <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
           </div>
-          <img v-for="(u,i) in charRefs.slice(0,maxRefImages)" :key="u" :src="u" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'char', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'char', index: i })" @dblclick="emit('preview', u)" />
+          <img v-for="(u,i) in charRefs.slice(0,maxRefImages)" :key="u" :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'char', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'char', index: i })" @dblclick="emit('preview', u)" />
         </div>
         <NPopover trigger="click" placement="bottom-start" :show="showCharWeight" @update:show="(v:boolean)=>showCharWeight=v">
           <template #trigger>
@@ -1054,7 +1055,7 @@ defineExpose({
           <div v-if="!omniRefs.length" class="w-10 h-10 rounded border border-white/20 bg-white/5 flex items-center justify-center overflow-hidden">
             <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
           </div>
-          <img v-for="(u,i) in omniRefs.slice(0,1)" :key="u" :src="u" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'omni', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'omni', index: i })" @dblclick="emit('preview', u)" />
+          <img v-for="(u,i) in omniRefs.slice(0,1)" :key="u" :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'omni', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'omni', index: i })" @dblclick="emit('preview', u)" />
         </div>
         <NPopover trigger="click" placement="bottom-start" :show="showOmniWeight" @update:show="(v:boolean)=>showOmniWeight=v">
           <template #trigger>
@@ -1072,7 +1073,7 @@ defineExpose({
       </div>
     </div>
     <div v-else class="flex items-center gap-2 overflow-x-auto pb-1">
-      <img v-for="(u,i) in refImages" :key="u" :src="u" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'ref', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'ref', index: i })" @dblclick="emit('preview', u)" />
+      <img v-for="(u,i) in refImages" :key="u" :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start', { group: 'ref', index: i, url: u })" @dragover.prevent @drop="emit('drop', { group: 'ref', index: i })" @dblclick="emit('preview', u)" />
     </div>
     <div v-if="textRefs && textRefs.length > 1" class="w-full min-h-[52px] text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-[#181818] border border-[#e5e7eb] dark:border-[#333] rounded-md px-2 py-1" @click="promptExtraElOld?.focus?.()">
       <div class="flex flex-wrap items-center gap-1 leading-[1.6]">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import ModelsellSupplierSelect from '@/components/creation/ModelsellSupplierSelect.vue'
 import { ref, computed, watch, h, onMounted, nextTick, onBeforeUnmount } from 'vue'
 import { NInput, NSelect, NButton, NPopover, NInputNumber, NSwitch, NTooltip } from 'naive-ui'
@@ -1347,7 +1348,7 @@ defineExpose({
                   class="w-10 h-10 rounded-lg border border-white/20 bg-white/5 flex items-center justify-center overflow-hidden cursor-pointer hover:bg-white/10 transition-colors"
                   @dragover.prevent @drop="emit('drop-head')"
               >
-                  <img v-if="effectiveHeadImage" :src="effectiveHeadImage as any" class="w-full h-full object-cover" draggable="true" @dragstart="emit('drag-start','head',0,effectiveHeadImage as any)" @dblclick="emit('preview',effectiveHeadImage as any)" />
+                  <img v-if="effectiveHeadImage" :src="previewMediaUrl(effectiveHeadImage)" class="w-full h-full object-cover" draggable="true" @dragstart="emit('drag-start','head',0,effectiveHeadImage as any)" @dblclick="emit('preview',effectiveHeadImage as any)" />
                   <SvgIcon v-else icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
               </div>
           </div>
@@ -1357,7 +1358,7 @@ defineExpose({
                   class="w-10 h-10 rounded-lg border border-white/20 bg-white/5 flex items-center justify-center overflow-hidden cursor-pointer hover:bg-white/10 transition-colors"
                   @dragover.prevent @drop="emit('drop-tail')"
               >
-                  <img v-if="effectiveTailImage" :src="effectiveTailImage as any" class="w-full h-full object-cover" draggable="true" @dragstart="emit('drag-start','tail',0,effectiveTailImage as any)" @dblclick="emit('preview',effectiveTailImage as any)" />
+                  <img v-if="effectiveTailImage" :src="previewMediaUrl(effectiveTailImage)" class="w-full h-full object-cover" draggable="true" @dragstart="emit('drag-start','tail',0,effectiveTailImage as any)" @dblclick="emit('preview',effectiveTailImage as any)" />
                   <SvgIcon v-else icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
               </div>
           </div>
@@ -1375,7 +1376,7 @@ defineExpose({
                     <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
                 </div>
                 <div v-for="(u,i) in sortedRefImages.slice(0, ui.refsLimit)" :key="u" class="ref-sort-item relative group w-10 h-10 nodrag nopan" :class="{ 'ref-sort-item--editing': sortingMediaType === 'image', 'ref-sort-item--active': activeSortUrl === u }" :title="`图${i + 1} · 拖拽排序 · 双击预览`" data-ref-sort-item="true" @pointerdown="(e:PointerEvent)=>onRefItemPointerDown(e, 'image', i, u)" @dragstart.prevent @dblclick.stop="emit('preview',u)">
-                  <img :src="u" class="w-10 h-10 object-cover rounded-lg border pointer-events-none transition-all" :class="refImageThumbClass(i)" draggable="false" />
+                  <img :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded-lg border pointer-events-none transition-all" :class="refImageThumbClass(i)" draggable="false" />
                   <span class="absolute left-0 bottom-0 rounded-tr bg-black/70 px-1 text-[9px] leading-4 text-white pointer-events-none">图{{ i + 1 }}</span>
                   <button class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10" title="移除参考" @mousedown.stop @click.stop.prevent="emit('remove-ref', { type: 'image', url: u })">
                     <SvgIcon icon="mingcute:close-line" class="w-3 h-3" />
@@ -1400,7 +1401,7 @@ defineExpose({
             >
               <!-- 视频第一帧缩略图 -->
               <video
-                :src="vid"
+                :src="previewMediaUrl(vid)"
                 class="w-full h-full object-cover rounded-lg pointer-events-none"
                 muted
                 draggable="false"
@@ -1439,7 +1440,7 @@ defineExpose({
                 <div class="text-[10px] leading-4 text-white truncate">音频{{ i + 1 }}</div>
                 <div class="text-[9px] leading-3 text-gray-400 truncate">{{ formatAudioDuration(audio.duration) }} · {{ formatAudioSize(audio.size) }}</div>
               </div>
-              <audio :src="audio.url" controls class="absolute left-0 right-0 bottom-[-34px] z-20 h-7 w-[160px] max-w-[160px] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity" @pointerdown.stop @click.stop />
+              <audio :src="previewMediaUrl(audio.url)" controls class="absolute left-0 right-0 bottom-[-34px] z-20 h-7 w-[160px] max-w-[160px] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity" @pointerdown.stop @click.stop />
               <button class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10" title="移除参考音频" @mousedown.stop @click.stop.prevent="removeReferenceAudio(audio.url)">
                 <SvgIcon icon="mingcute:close-line" class="w-3 h-3" />
               </button>
@@ -1452,7 +1453,7 @@ defineExpose({
             <div class="flex items-center gap-1">
               <NTooltip v-for="it in subjectImages" :key="it.id" trigger="hover" placement="top">
                 <template #trigger>
-                  <img :src="it.url" class="w-10 h-10 object-cover rounded-lg border border-white/20 cursor-pointer" @dblclick="emit('preview', it.url)" />
+                  <img :src="previewMediaUrl(it.url)" class="w-10 h-10 object-cover rounded-lg border border-white/20 cursor-pointer" @dblclick="emit('preview', it.url)" />
                 </template>
                 {{ it.name }}
               </NTooltip>
@@ -1724,21 +1725,21 @@ defineExpose({
       <div v-if="ui.supportHead && (!subjectImages.length || allowSubjectWithRefs)" class="flex flex-col gap-1">
         <div class="text-xs text-gray-500">{{ t('canvas.videoPanel.headFrame') }}</div>
         <div class="w-12 h-12 rounded border-2 border-dashed border-[#e5e7eb] dark:border-[#333] bg-white/40 dark:bg-[#181818]/40 flex items-center justify-center overflow-hidden" @dragover.prevent @drop="emit('drop-head')">
-          <img v-if="effectiveHeadImage" :src="effectiveHeadImage as any" class="w-full h-full object-cover" draggable="true" @dragstart="emit('drag-start','head',0,effectiveHeadImage as any)" @dblclick="emit('preview',effectiveHeadImage as any)" />
+          <img v-if="effectiveHeadImage" :src="previewMediaUrl(effectiveHeadImage)" class="w-full h-full object-cover" draggable="true" @dragstart="emit('drag-start','head',0,effectiveHeadImage as any)" @dblclick="emit('preview',effectiveHeadImage as any)" />
           <span v-else class="text-[10px] text-gray-400">{{ t('canvas.videoPanel.dragHere') }}</span>
         </div>
       </div>
       <div v-if="ui.supportTail && (!subjectImages.length || allowSubjectWithRefs)" class="flex flex-col gap-1">
         <div class="text-xs text-gray-500">{{ t('canvas.videoPanel.tailFrame') }}</div>
         <div class="w-12 h-12 rounded border-2 border-dashed border-[#e5e7eb] dark:border-[#333] bg-white/40 dark:bg-[#181818]/40 flex items-center justify-center overflow-hidden" @dragover.prevent @drop="emit('drop-tail')">
-          <img v-if="effectiveTailImage" :src="effectiveTailImage as any" class="w-full h-full object-cover" draggable="true" @dragstart="emit('drag-start','tail',0,effectiveTailImage as any)" @dblclick="emit('preview',effectiveTailImage as any)" />
+          <img v-if="effectiveTailImage" :src="previewMediaUrl(effectiveTailImage)" class="w-full h-full object-cover" draggable="true" @dragstart="emit('drag-start','tail',0,effectiveTailImage as any)" @dblclick="emit('preview',effectiveTailImage as any)" />
           <span v-else class="text-[10px] text-gray-400">{{ t('canvas.videoPanel.dragHere') }}</span>
         </div>
       </div>
       <div v-if="ui.supportRefs && (!subjectImages.length || allowSubjectWithRefs)" class="flex-1 flex flex-col gap-1">
         <div class="text-xs text-gray-500">{{ refsLimitLabel }}</div>
         <div class="flex items-center gap-2 overflow-x-auto pb-1" @dragover.prevent @drop="()=>emit('drop-refs')">
-          <img v-for="(u,i) in refImages.slice(0, ui.refsLimit)" :key="u" :src="u" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start','refs',i,u)" @dragover.prevent @drop="()=>emit('drop-refs', i)" @dblclick="emit('preview',u)" />
+          <img v-for="(u,i) in refImages.slice(0, ui.refsLimit)" :key="u" :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded cursor-move" draggable="true" @dragstart="emit('drag-start','refs',i,u)" @dragover.prevent @drop="()=>emit('drop-refs', i)" @dblclick="emit('preview',u)" />
           <div v-if="!refImages.length" class="w-12 h-12 rounded border-2 border-dashed border-[#e5e7eb] dark:border-[#333] bg-white/40 dark:bg-[#181818]/40 flex items-center justify-center" @dragover.prevent @drop="()=>emit('drop-refs')">
             <span class="text-[10px] text-gray-400">{{ t('canvas.videoPanel.dragHere') }}</span>
           </div>
@@ -1749,7 +1750,7 @@ defineExpose({
         <div class="flex items-center gap-2 overflow-x-auto pb-1">
           <NTooltip v-for="it in subjectImages" :key="it.id" trigger="hover" placement="top">
             <template #trigger>
-              <img :src="it.url" class="w-10 h-10 object-cover rounded cursor-pointer" @dblclick="emit('preview', it.url)" />
+              <img :src="previewMediaUrl(it.url)" class="w-10 h-10 object-cover rounded cursor-pointer" @dblclick="emit('preview', it.url)" />
             </template>
             {{ it.name }}
           </NTooltip>
@@ -1760,7 +1761,7 @@ defineExpose({
       <div v-if="!subjectImages.length && refImages.length" class="flex-1 flex flex-col gap-1">
         <div class="text-xs text-gray-500">{{ t('canvas.videoPanel.refImageWithLimit', { limit: 1 }) }}</div>
         <div class="flex items-center gap-2 overflow-x-auto pb-1">
-          <img v-for="u in refImages.slice(0,1)" :key="u" :src="u" class="w-10 h-10 object-cover rounded" @dblclick="emit('preview',u)" />
+          <img v-for="u in refImages.slice(0,1)" :key="u" :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded" @dblclick="emit('preview',u)" />
         </div>
       </div>
       <div v-if="subjectImages.length" class="flex flex-col gap-1">
@@ -1768,7 +1769,7 @@ defineExpose({
         <div class="flex items-center gap-2 overflow-x-auto pb-1">
           <NTooltip v-for="it in subjectImages" :key="it.id" trigger="hover" placement="top">
             <template #trigger>
-              <img :src="it.url" class="w-10 h-10 object-cover rounded cursor-pointer" @dblclick="emit('preview', it.url)" />
+              <img :src="previewMediaUrl(it.url)" class="w-10 h-10 object-cover rounded cursor-pointer" @dblclick="emit('preview', it.url)" />
             </template>
             {{ it.name }}
           </NTooltip>
@@ -1850,7 +1851,7 @@ defineExpose({
     <div v-if="!(textRefs && textRefs.length > 1) && subjectMenuOpen && subjectList.length" class="relative">
       <div class="absolute left-0 bottom-full mb-2 w-[320px] max-h-[220px] overflow-auto rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-[#181818] shadow-xl z-50">
         <div v-for="it in subjectList" :key="`subject-old-${it.id}`" class="px-3 py-2 text-sm text-gray-700 dark:text-white/90 hover:bg-gray-100 dark:hover:bg-white/10 cursor-pointer flex items-center gap-2" @mousedown.prevent @click.stop="insertSubjectMention(it)">
-          <img v-if="it.images && it.images[0]" :src="it.images[0]" class="w-7 h-7 object-cover rounded-md border border-gray-200 dark:border-white/10" />
+          <img v-if="it.images && it.images[0]" :src="previewMediaUrl(it.images[0])" class="w-7 h-7 object-cover rounded-md border border-gray-200 dark:border-white/10" />
           <div class="flex flex-col min-w-0">
             <div class="font-medium truncate">{{ it.name }}</div>
             <div class="text-xs text-gray-400 truncate">@{{ it.id }}</div>

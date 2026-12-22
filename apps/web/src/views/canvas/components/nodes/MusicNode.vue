@@ -4,6 +4,7 @@ import { NodeResizer } from '@vue-flow/node-resizer'
 import { NTooltip } from 'naive-ui'
 import { ref, computed } from 'vue'
 import { t } from '@/locales'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 const props = defineProps<{ id: string; data: any; selected: boolean; editable: boolean; registerNodeEl?: (id: string, el: Element | null) => void }>()
 const emit = defineEmits<{ (e: 'start-edit-title'): void; (e: 'commit-edit-title', ev: FocusEvent): void; (e: 'upload-audio', ev: Event): void; (e: 'connect-start'): void; (e: 'connect-start-left'): void; (e: 'delete-node'): void }>()
 const audioRefs = ref<Record<number, HTMLAudioElement | null>>({})
@@ -13,6 +14,13 @@ const visibleTrackUrls = computed<string[]>(() => {
   const urls = props.data?.musicGenInfo?.musicUrls
   return Array.isArray(urls) ? urls.slice(0, 2) : []
 })
+function coverSrc(index: number) {
+  const info = props.data?.musicGenInfo
+  return previewMediaUrl(info?.imageUrls?.length ? info.imageUrls[index] : info?.imageUrl)
+}
+function audioSrc(url?: string) {
+  return previewMediaUrl(String(url || '').replace(/`/g, '').trim())
+}
 const hasAudio = computed(() => {
   const data: any = props.data || {}
   const info: any = data.musicGenInfo || {}
@@ -65,7 +73,7 @@ function triggerAudioUpload() { fileInput.value?.click() }
           <template v-if="(((data || {}).musicGenInfo?.musicUrls || []).length) <= 1">
             <div class="relative w-full h-[200px] rounded-lg overflow-hidden border border-black/5 dark:border-white/10 group/item" @mouseenter="showControls(0)" @mouseleave="hideControls(0)">
               <template v-if="(((data || {}).musicGenInfo?.imageUrls || []).length) || (data || {}).musicGenInfo?.imageUrl">
-                <img :src="((((data || {}).musicGenInfo?.imageUrls && (data || {}).musicGenInfo?.imageUrls.length) ? (data || {}).musicGenInfo.imageUrls[0] : (data || {}).musicGenInfo.imageUrl) || '')" class="w-full h-full object-cover" />
+                <img :src="coverSrc(0)" class="w-full h-full object-cover" />
                 <div class="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 group/item:hover:opacity-100 transition-opacity">
                 </div>
               </template>
@@ -78,7 +86,7 @@ function triggerAudioUpload() { fileInput.value?.click() }
                 </div>
               </template>
               <div class="absolute left-2 right-2 bottom-2 z-30" v-show="audioControlsVisible[0]">
-                <audio :src="String(((data || {}).musicGenInfo?.musicUrl || ((data || {}).musicGenInfo?.musicUrls || [])[0])||'').replace(/`/g,'').trim()" :ref="(el:any)=>setAudioRef(0, el)" controls class="w-full rounded bg-black/30"></audio>
+                <audio :src="audioSrc(data.musicGenInfo.musicUrl || visibleTrackUrls[0])" :ref="(el:any)=>setAudioRef(0, el)" controls class="w-full rounded bg-black/30"></audio>
               </div>
             </div>
           </template>
@@ -86,7 +94,7 @@ function triggerAudioUpload() { fileInput.value?.click() }
             <div class="flex flex-col gap-2 w-full">
               <div v-for="(u,i) in visibleTrackUrls" :key="String(u)+i" class="relative w-full h-[200px] rounded-lg overflow-hidden border border-black/5 dark:border-white/10 group/item" @mouseenter="showControls(i)" @mouseleave="hideControls(i)">
                 <template v-if="(((data || {}).musicGenInfo?.imageUrls || []).length) || (data || {}).musicGenInfo?.imageUrl">
-                  <img :src="((((data || {}).musicGenInfo?.imageUrls && (data || {}).musicGenInfo?.imageUrls.length) ? (data || {}).musicGenInfo.imageUrls[i] : (data || {}).musicGenInfo.imageUrl) || '')" class="w-full h-full object-cover" />
+                  <img :src="coverSrc(i)" class="w-full h-full object-cover" />
                 </template>
                 <template v-else>
                   <div class="absolute inset-0 bg-gradient-to-br from-gray-200 to-gray-300 dark:from-[#2a2a2a] dark:to-[#333]"></div>
@@ -96,7 +104,7 @@ function triggerAudioUpload() { fileInput.value?.click() }
                 </template>
 
                 <div class="absolute left-2 right-2 bottom-2 z-30" v-show="audioControlsVisible[i]">
-                  <audio :src="String(u||'').replace(/`/g,'').trim()" :ref="(el:any)=>setAudioRef(i, el)" controls class="w-full rounded bg-black/30"></audio>
+                  <audio :src="audioSrc(u)" :ref="(el:any)=>setAudioRef(i, el)" controls class="w-full rounded bg-black/30"></audio>
                 </div>
               </div>
             </div>

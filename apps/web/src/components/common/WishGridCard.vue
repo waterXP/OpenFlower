@@ -5,6 +5,7 @@ const { isMobile } = useBasicLayout()
 import { useIsDark } from '@/hooks/useIsDark'
 import WishContrastImg from './WishContrastImg.vue'
 import { downloadFileSimple } from '@/utils/wishCommon'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 
 const isDrak = useIsDark()
 withDefaults(
@@ -88,7 +89,7 @@ const isHovered = ref(false)
 					<div v-if="imageUrls && imageUrls.length > 1" class="absolute inset-0 grid grid-cols-2 gap-[2px]">
 						<div v-for="(url, index) in imageUrls.slice(0, 4)" :key="index"
 							 class="group/image relative overflow-hidden">
-							<img :src="setOssImgUrl(url)"
+							<img :src="previewMediaUrl(setOssImgUrl(url))"
 								 class="w-full h-full object-cover cursor-pointer hover:scale-105 transition-transform duration-200"
 								 @click="$emits('touchImg')"
 								 draggable="false" />
@@ -109,7 +110,7 @@ const isHovered = ref(false)
 								<img
 									class="h-[calc(100%-70px)]"
 									v-if="priveiwImg"
-									:src="priveiwImg"
+									:src="previewMediaUrl(priveiwImg)"
 									draggable="false"
 									alt="" />
 								<span
@@ -164,7 +165,7 @@ const isHovered = ref(false)
 									]"
 									lazy
 									object-fit="cover"
-									:src="setOssImgUrl(imgSrc)" />
+									:src="previewMediaUrl(setOssImgUrl(imgSrc))" />
 							</slot>
 							<slot v-if="imgSrc" name="imageAction" :url="imgSrc" :index="0" />
 						</div>

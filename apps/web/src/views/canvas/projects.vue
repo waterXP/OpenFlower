@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { NButton, NModal, useMessage, useDialog, NPopover } from 'naive-ui'
@@ -898,7 +899,7 @@ onBeforeUnmount(() => {
             <div class="relative bg-[#1A1A1D] border border-white/10 rounded-xl overflow-hidden aspect-[4/3] flex flex-col transition-transform group-hover:-translate-y-1">
               <!-- Cover -->
               <div class="h-[65%] w-full bg-[#111] relative overflow-hidden" :style="!p.coverImage && p.theme ? { background: getThemeBg(p.theme) } : {}">
-                 <img v-if="p.coverImage" :src="p.coverImage" class="w-full h-full object-cover opacity-60 group-hover:scale-105 transition-transform duration-500" />
+                 <img v-if="p.coverImage" :src="previewMediaUrl(p.coverImage)" class="w-full h-full object-cover opacity-60 group-hover:scale-105 transition-transform duration-500" />
                  <div v-else-if="!p.theme" class="w-full h-full flex items-center justify-center bg-white/5">
                    <SvgIcon icon="mdi:folder-outline" class="text-4xl text-white/10" />
                  </div>
@@ -1405,7 +1406,7 @@ onBeforeUnmount(() => {
           </template>
           <template #priview>
             <div class="w-[320px] h-[320px] rounded-lg overflow-hidden border border-transparent dark:border-[#333]">
-              <img :src="coverUrl" alt="Cover preview" class="w-full h-full object-cover" />
+              <img :src="previewMediaUrl(coverUrl)" alt="Cover preview" class="w-full h-full object-cover" />
             </div>
           </template>
         </WishUpload>

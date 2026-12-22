@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { NSelect } from 'naive-ui'
+import { v4 as newId } from 'uuid'
 import { useAuthStore } from '@/store'
 import { uploadFileDirect } from '@/api/directUpload'
 import { resolveCreativeUserId } from '../identity'
 import { safeMediaUrl } from '../generation'
 import Icon from '../CreativeIcon.vue'
 import AgentArtifact from './AgentArtifact.vue'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { choosePlanner, loadAgentCatalog } from './catalog'
 import { canChangePlanner, useCreativeAgent } from './useCreativeAgent'
 import { TOOL_LABELS, type AgentAsset, type AgentModel, type AgentRun, type AgentStep } from './types'
@@ -274,7 +276,7 @@ async function upload(files: FileList | null) {
           reader.onerror = () => reject(new Error('无法读取音频文件'))
           reader.readAsDataURL(file)
         })
-        asset = { id: crypto.randomUUID(), kind, name: file.name, dataUrl }
+        asset = { id: newId(), kind, name: file.name, dataUrl }
       } else {
         const result = await uploadFileDirect(file, {
           dir: 'creative-chat',
@@ -284,7 +286,7 @@ async function upload(files: FileList | null) {
         })
         const url = safeMediaUrl(result.data)
         if (!url) throw new Error('上传未返回可用地址')
-        asset = { id: crypto.randomUUID(), kind, name: file.name, url }
+        asset = { id: newId(), kind, name: file.name, url }
       }
       if (current()) references.value.push(asset)
     }
@@ -419,7 +421,7 @@ onMounted(loadModels)
               <p>{{ run.prompt }}</p>
               <div v-if="run.references.length" class="ca-user-refs">
                 <span v-for="asset in run.references" :key="asset.id"
-                  ><img v-if="asset.kind === 'image'" :src="asset.url" alt="" />{{ asset.name }}</span
+                  ><img v-if="asset.kind === 'image'" :src="previewMediaUrl(asset.url)" alt="" />{{ asset.name }}</span
                 >
               </div>
             </div>
@@ -513,7 +515,7 @@ onMounted(loadModels)
         >
           <div v-if="references.length" class="ca-reference-chips">
             <div v-for="asset in references" :key="asset.id">
-              <img v-if="asset.kind === 'image'" :src="asset.url" alt="" /><Icon v-else icon="layout" /><span>{{
+              <img v-if="asset.kind === 'image'" :src="previewMediaUrl(asset.url)" alt="" /><Icon v-else icon="layout" /><span>{{
                 asset.name
               }}</span
               ><button

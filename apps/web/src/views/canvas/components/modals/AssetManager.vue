@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { ref, watch, computed, nextTick } from 'vue'
 import { NModal, NTabs, NTabPane, NInput, NSpin, NIcon, NSwitch, NButton, NTag, NEmpty, NUpload } from 'naive-ui'
 import { useAssetStore } from '@/store'
@@ -432,10 +433,10 @@ async function handleRemoveFromTeam(id: string) {
                 <!-- Thumbnail -->
                 <div class="absolute inset-0 bg-gray-50 dark:bg-[#222]">
                   <template v-if="it.type==='image'">
-                    <img :src="it.url" class="w-full h-full object-cover" loading="lazy" />
+                    <img :src="previewMediaUrl(it.url)" class="w-full h-full object-cover" loading="lazy" />
                   </template>
                   <template v-else-if="it.type==='video'">
-                    <video :src="it.url" class="w-full h-full object-cover" muted />
+                    <video :src="previewMediaUrl(it.url)" class="w-full h-full object-cover" muted />
                     <div class="absolute inset-0 flex items-center justify-center bg-black/20">
                       <NIcon size="32" class="text-white/80"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></NIcon>
                     </div>
@@ -550,7 +551,7 @@ async function handleRemoveFromTeam(id: string) {
             </div>
             <div v-if="modalForm.subjectImages.length" class="grid grid-cols-3 gap-2">
               <div v-for="(u, i) in modalForm.subjectImages" :key="u + i" class="relative rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-black/20 group">
-                <img :src="u" class="h-20 w-full object-cover" />
+                <img :src="previewMediaUrl(u)" class="h-20 w-full object-cover" />
                 <button class="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/60 text-white text-xs opacity-0 group-hover:opacity-100" @click.prevent="removeSubjectImage(i)">×</button>
               </div>
             </div>
@@ -575,10 +576,10 @@ async function handleRemoveFromTeam(id: string) {
                 </NUpload>
               </div>
               <div v-if="modalForm.url" class="rounded-lg overflow-hidden border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-black/20 relative group/preview">
-                <img v-if="modalDerivedType === 'image'" :src="modalForm.url" class="max-h-48 w-full object-contain" />
-                <video v-else-if="modalDerivedType === 'video'" :src="modalForm.url" class="max-h-48 w-full" controls />
+                <img v-if="modalDerivedType === 'image'" :src="previewMediaUrl(modalForm.url)" class="max-h-48 w-full object-contain" />
+                <video v-else-if="modalDerivedType === 'video'" :src="previewMediaUrl(modalForm.url)" class="max-h-48 w-full" controls />
                 <div v-else-if="modalDerivedType === 'audio'" class="p-4 flex items-center justify-center">
-                  <audio :src="modalForm.url" controls class="w-full" />
+                  <audio :src="previewMediaUrl(modalForm.url)" controls class="w-full" />
                 </div>
               </div>
             </div>

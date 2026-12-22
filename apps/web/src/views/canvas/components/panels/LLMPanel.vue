@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import ModelsellSupplierSelect from '@/components/creation/ModelsellSupplierSelect.vue'
 import { computed, ref, onMounted } from 'vue'
 import { NInput, NButton, NPopover } from 'naive-ui'
@@ -138,7 +139,7 @@ onMounted(async () => {
           >
               <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
           </div>
-          <img v-for="(u,i) in (mediaRefs || [])" :key="u+i" :src="u" class="w-10 h-10 object-cover rounded-lg border border-white/20 cursor-move" draggable="true" @dragstart="emit('drag-start', i)" @dragover.prevent @drop="emit('drop', i)" @dblclick="emit('preview-media', u)" />
+          <img v-for="(u,i) in (mediaRefs || [])" :key="u+i" :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded-lg border border-white/20 cursor-move" draggable="true" @dragstart="emit('drag-start', i)" @dragover.prevent @drop="emit('drop', i)" @dblclick="emit('preview-media', u)" />
         </div>
     </div>
 
@@ -231,7 +232,7 @@ onMounted(async () => {
 
   <div v-if="activeId && pos && !embedded" class="llm-panel fixed z-[60] bg-white dark:bg-[#181818] border border-[#e5e7eb] dark:border-[#333] text-gray-700 dark:text-gray-200 rounded-xl shadow-xl p-3 w-[420px]" :style="{ left: pos.x + 'px', top: pos.y + 'px' }">
     <div v-if="Array.isArray(mediaRefs) && mediaRefs.length" class="flex items-center gap-2 overflow-x-auto pb-1">
-      <img v-for="(u,i) in mediaRefs" :key="u+i" :src="u" class="w-10 h-10 object-cover rounded cursor-pointer" @dblclick="emit('preview-media', u)" />
+      <img v-for="(u,i) in mediaRefs" :key="u+i" :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded cursor-pointer" @dblclick="emit('preview-media', u)" />
     </div>
     <div v-if="textRefs && textRefs.length > 1" class="w-full min-h-[52px] text-sm text-gray-900 dark:text-gray-200 bg-white dark:bg-[#181818] border border-[#e5e7eb] dark:border-[#333] rounded-md px-2 py-1" @click="promptExtraElOld?.focus?.()">
       <div class="flex flex-wrap items-center gap-1 leading-[1.6]">

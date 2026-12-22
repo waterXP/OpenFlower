@@ -4454,18 +4454,8 @@ const commentsStore = useCanvasCommentsStoreWithOut()
 const collabRef = useYjsCollab({ currentCanvasId, clientId, project, updateNodeInternals, nodes, edges, shareActive: teamShareActive, editingDisabled, lastPoint, viewer: { username: String(authStore.userInfo?.username || ''), avatar: String(authStore.userInfo?.avatar || '') }, onEvent: (evt: any) => { if (onCanvasPersistEvent(evt)) return; try { commentsStore.applySseEvent(evt) } catch {} }, graph: { applyNodesAndEdges: graph.applyNodesAndEdges, addNodes: graph.addNodes, addEdges: graph.addEdges, removeNodesByIds: graph.removeNodesByIds, removeEdgeById: graph.removeEdgeById } })
 collab = collabRef
 const commentsVisible = ref(false)
-const unresolvedCommentCount = computed(() => {
-  try {
-    const threads = (commentsStore as any).threads || []
-    const existingIds = new Set<string>((nodes.value || []).filter((n:any)=>String(n.type)==='comment').map((n:any)=>String(n.id)))
-    const s = new Set<string>()
-    for (const t of threads) {
-      const nid = String((t as any).nodeId || '')
-      if (nid && existingIds.has(nid) && !t.resolved) s.add(nid)
-    }
-    return s.size
-  } catch { return 0 }
-})
+const commentNodeIds = computed(() => nodes.value.filter(node => node.type === 'comment').map(node => String(node.id)))
+const unresolvedCommentCount = computed(() => commentNodeIds.value.filter(id => commentsStore.unresolvedNodeIds.has(id)).length)
 
 function fitViewToContent() {
   const apply = () => {
@@ -8690,6 +8680,7 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
       @change="onCanvasUploadFileFromMenu"
     />
     <CanvasShareErrorOverlay :share-error="shareError" />
+    <Teleport to="body">
       <CanvasImagePreview
         :visible="imagePreviewVisible"
         :urls="imagePreviewUrls"
@@ -8707,6 +8698,7 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
         @toggle-controls="(v:boolean)=>videoPreviewControls = v"
         @snapshot="onVideoSnapshot"
       />
+    </Teleport>
     <CanvasWalletModal :show="walletModalShow" @update:show="(v:boolean)=>walletModalShow=v" />
     <CanvasSideToolbar
       :is-pan-mode="isPanMode"
@@ -8780,7 +8772,7 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
       @hover="onLayerHover"
     />
 
-    <CommentsPanel :show="commentsVisible" :canvasId="String(currentCanvasId||'')" :existingNodeIds="(nodes.filter(n=> (n as any).type==='comment').map(n=>n.id) as any)" @update:show="(v:boolean)=>commentsVisible=v" @locate="onLocateThread" @locateNode="onLocateNode" />
+    <CommentsPanel :show="commentsVisible" :canvasId="String(currentCanvasId||'')" :existingNodeIds="commentNodeIds" @update:show="(v:boolean)=>commentsVisible=v" @locate="onLocateThread" @locateNode="onLocateNode" />
 
     <CanvasContextMenus
       :menu-visible="menuVisible"

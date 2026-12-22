@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { ref, watch } from 'vue'
 import { VueDraggableNext } from 'vue-draggable-next'
 import {
@@ -160,7 +161,7 @@ function handleHover(id: string | null) { emit('hover', id) }
             <div class="layer-thumb" :class="{ 'layer-thumb--media': !!item.thumbUrl }">
               <!-- Image/Video thumbnail -->
               <template v-if="item.thumbUrl">
-                <img :src="item.thumbUrl" class="layer-thumb-img" />
+                <img :src="previewMediaUrl(item.thumbUrl)" class="layer-thumb-img" />
                 <div v-if="item.type === 'video'" class="layer-thumb-play">
                   <n-icon size="12" color="#fff"><PlayOutline /></n-icon>
                 </div>

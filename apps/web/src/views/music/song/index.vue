@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {} from "vue"
+import type { Response } from "@/utils/request"
 import WishSliderGirdCardLayout from "@/components/common/WishSliderGirdCardLayout.vue"
 import drawerMusic from "./components/drawMusic.vue"
 import { musicStateProvideKey, musicStateType } from "./provideKeys/provideKeys"
@@ -41,6 +41,8 @@ const tabs: {
   },
 ]
 const activeTab = ref<musicTabType>("major")
+const activeWorkspace = ref<'generations' | 'examples'>('generations')
+const isGallery = computed(() => activeWorkspace.value === 'examples')
 
 // Current playing music
 const currentMusic = ref<Tp.MusicInfo | null>(null)
@@ -81,22 +83,48 @@ const listArr = ref<Tp.MusicInfo[]>([])
 const pageCount = ref(0)
 const { startLoading, closeLoading } = useLoading()
 
+// Personal jobs may still be polling while the gallery is open.
+const gallery = reactive({
+  rows: [] as Tp.MusicInfo[],
+  page: 0,
+  count: 0,
+  loading: false,
+  failed: false,
+})
+const visibleTracks = computed(() => isGallery.value ? gallery.rows : listArr.value)
+
+function musicListPayload(response: Response<Tp.MusicInfoListRsp> | Tp.MusicInfoListRsp) {
+  const payload = 'rows' in response ? response : response.data
+  if (!Array.isArray(payload?.rows)) throw new Error('音乐列表格式异常')
+  return payload
+}
+
+async function loadGallery() {
+  if (gallery.loading) return
+  gallery.loading = true
+  gallery.failed = false
+  try {
+    const page = gallery.page + 1
+    const { rows, count } = musicListPayload(await aiMusicApi.sonoByCategory({ page, size: 10 }))
+    gallery.rows.push(...rows)
+    gallery.count = Number(count)
+    if (rows.length) gallery.page = page
+  } catch {
+    gallery.failed = true
+    if (isGallery.value && gallery.rows.length) message.error('加载更多灵感作品失败，请重试')
+  } finally {
+    gallery.loading = false
+  }
+}
+
 let touchEndTimer: NodeJS.Timeout
 const getList = async (isHide?: boolean) => {
   startLoading(
     "请求列表中...",
     async () => {
-      console.log("getList")
-      const resp = await aiMusicApi.getMusicList(listState)
-      // Keep the page compatible with both the standard response wrapper and
-      // deployments that return the list payload directly.
-      const payload = (resp as any)?.data?.rows
-        ? (resp as any).data
-        : ((resp as any)?.rows ? resp : (resp as any)?.data)
-      listArr.value = Array.isArray(payload?.rows) ? payload.rows : []
-      // drawerState.value.item = listArr.value[0]
-      pageCount.value = Number(payload?.count || 0)
-      console.log("resp.data", listArr.value)
+      const payload = musicListPayload(await aiMusicApi.getMusicList(listState))
+      listArr.value = payload.rows
+      pageCount.value = Number(payload.count || 0)
       !isHide && closeLoading("success", "请求成功!")
 
       const isHasLoading = listArr.value.find(
@@ -110,6 +138,10 @@ const getList = async (isHide?: boolean) => {
   )
 }
 const touchEnd = async () => {
+  if (isGallery.value) {
+    if (gallery.rows.length < gallery.count) await loadGallery()
+    return
+  }
   if (listState.size >= pageCount.value) return
   listState.size += 10
   await getList()
@@ -185,6 +217,7 @@ const createTask = async () => {
   musicState.customMood = ""
   musicState.customStyle = ""
   message.success("创建成功!")
+  activeWorkspace.value = 'generations'
   getList(true)
 }
 onMounted(() => {
@@ -204,19 +237,14 @@ const drawerState = ref<{
 })
 const touchImg = (item: Tp.MusicInfo) => {
   // Only play music if it's ready
-  if (item.status === 3 && item.musicUrl) {
-    currentMusic.value = item
-    lyricsMusic.value = item
-    showMusicDetails.value = true
+  if (isPlayable(item) || (isGallery.value && hasLyrics(item))) {
+    showLyrics(item)
+  } else if (isGallery.value) {
+    message.warning('该作品暂无可播放的音频')
   } else {
     drawerState.value.item = item
     drawerState.value.show = true
   }
-}
-
-// Change current playing music
-const changeMusic = (music: Tp.MusicInfo) => {
-  currentMusic.value = music
 }
 
 const parseData = (data: Tp.MusicInfo) => {
@@ -242,6 +270,7 @@ const parseData = (data: Tp.MusicInfo) => {
 }
 
 const delTask = async (data: Tp.MusicInfo) => {
+  if (isGallery.value) return
   drawerState.value.show = false
   deletingMusicId.value = data.id
   try {
@@ -266,7 +295,7 @@ const hasLyrics = (item: Tp.MusicInfo) => Boolean(
 )
 
 const showLyrics = (item: Tp.MusicInfo) => {
-  currentMusic.value = item
+  currentMusic.value = isPlayable(item) ? item : null
   lyricsMusic.value = item
   showMusicDetails.value = true
 }
@@ -276,6 +305,12 @@ const closeMusicDrawer = () => {
   currentMusic.value = null
   lyricsMusic.value = null
 }
+
+watch(isGallery, (open) => {
+  closeMusicDrawer()
+  drawerState.value = { show: false, item: undefined }
+  if (open && !gallery.page) loadGallery()
+})
 
 const statusLabel = (status: number) => {
   if (status === 1) return '排队中'
@@ -305,9 +340,10 @@ const statusIcon = (status: number) => {
       >
       </drawerMusic>
       <WishSliderGirdCardLayout
+        v-model:active-workspace="activeWorkspace"
         :host-msg="globalConfig.sunoNoticeInfo"
         @touchEnd="touchEnd"
-        :items="listArr"
+        :items="visibleTracks"
         target-menu="aiMusic"
         @createTask="createTask"
         :panel-width="336"
@@ -385,12 +421,12 @@ const statusIcon = (status: number) => {
               <button v-if="isPlayable(item)" class="music-action-button" aria-label="下载" @click.stop="downloadMusic(item.musicUrl)">
                 <SvgIcon icon="mingcute:download-line" />
               </button>
-              <button v-if="isPlayable(item) && item.modelName == 'chirp-v3' && !item.isContinue" class="music-continue-button" @click.stop="musicState.continueClipId = item.sunoId">
+              <button v-if="!isGallery && isPlayable(item) && item.modelName == 'chirp-v3' && !item.isContinue" class="music-continue-button" @click.stop="musicState.continueClipId = item.sunoId">
                 <SvgIcon icon="mingcute:microphone-line" />
                 <span>续唱</span>
               </button>
             </div>
-            <n-popconfirm positive-text="删除" negative-text="取消" @positive-click="delTask(item)">
+            <n-popconfirm v-if="!isGallery" positive-text="删除" negative-text="取消" @positive-click="delTask(item)">
               <template #trigger>
                 <button class="music-delete-button" type="button" aria-label="删除音乐记录" :disabled="deletingMusicId === item.id" @click.stop>
                   <SvgIcon :icon="deletingMusicId === item.id ? 'svg-spinners:ring-resize' : 'tabler:trash'" />
@@ -401,12 +437,23 @@ const statusIcon = (status: number) => {
           </div>
         </template>
         <template #empty>
-          <div class="music-empty-state">
+          <div class="music-empty-state" role="status">
             <div class="music-empty-state__icon">
-              <SvgIcon icon="mingcute:music-2-line" />
+              <SvgIcon :icon="isGallery && gallery.loading ? 'svg-spinners:blocks-shuffle-2' : 'mingcute:music-2-line'" />
             </div>
-            <h2>还没有生成音乐</h2>
-            <p>在左侧填写描述并点击生成，作品会显示在这里。</p>
+            <template v-if="!isGallery">
+              <h2>还没有生成音乐</h2>
+              <p>在左侧填写描述并点击生成，作品会显示在这里。</p>
+            </template>
+            <h2 v-else-if="gallery.loading">正在加载灵感作品…</h2>
+            <template v-else-if="gallery.failed">
+              <h2>灵感作品加载失败</h2>
+              <button type="button" @click="loadGallery">重新加载</button>
+            </template>
+            <template v-else>
+              <h2>暂无灵感作品</h2>
+              <p>公开和推荐的音乐作品会显示在这里。</p>
+            </template>
           </div>
         </template>
       </WishSliderGirdCardLayout>
@@ -425,8 +472,8 @@ const statusIcon = (status: number) => {
             <MusicPlayer
               v-if="currentMusic"
               :current-music="currentMusic"
-              :music-list="listArr.filter(item => item.status === 3 && item.musicUrl)"
-              @change-music="changeMusic"
+              :music-list="visibleTracks.filter(isPlayable)"
+              @change-music="showLyrics"
               @show-lyrics="showLyrics"
             />
           </div>
@@ -450,6 +497,7 @@ const statusIcon = (status: number) => {
 .music-drawer__player :deep(.compact-player__lyrics) { display: none; }
 .music-track-card {
   position: relative;
+  container-type: inline-size;
   display: flex;
   width: 100%;
   height: 100%;
@@ -470,6 +518,7 @@ const statusIcon = (status: number) => {
 .music-empty-state__icon :deep(svg) { font-size: 34px; }
 .music-empty-state h2 { margin: 0 0 8px; color: #f2f2f2; font-size: 18px; font-weight: 700; }
 .music-empty-state p { margin: 0; color: #777; font-size: 12px; }
+.music-empty-state button { padding: 6px 12px; color: #edcf83; cursor: pointer; }
 .music-track-card:hover { border-color: rgba(237,207,131, .28); background: #1d1d1d; transform: translateY(-2px); box-shadow: 0 10px 24px rgba(0, 0, 0, .24); }
 .music-track-card.is-active { border-color: rgba(237,207,131, .75); box-shadow: 0 0 0 1px rgba(237,207,131, .16), 0 12px 30px rgba(0, 0, 0, .24); }
 .music-track-card.is-processing { border-style: dashed; }
@@ -509,6 +558,10 @@ const statusIcon = (status: number) => {
 .music-continue-button { display: inline-flex; height: 26px; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid rgba(237,207,131,.25); border-radius: 7px; color: #edcf83; background: #292929; font-size: 10px; cursor: pointer; }
 .music-continue-button:hover { background: rgba(237,207,131,.16); }
 .music-continue-button :deep(svg) { font-size: 14px; }
+
+@container (max-width: 145px) {
+  .music-track-actions { position: static; min-height: 28px; flex-wrap: wrap; }
+}
 
 @media (max-width: 760px) {
   .music-page-main.has-lyrics-panel { width: 100%; }

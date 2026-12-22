@@ -168,7 +168,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="km" :class="{ compact: modal }">
+  <!-- Naive UI's focus trap looks for a div as the dialog root. -->
+  <component
+    :is="modal ? 'div' : 'main'"
+    class="km"
+    :class="{ compact: modal }"
+    :role="modal ? 'dialog' : undefined"
+    :aria-modal="modal || undefined"
+    aria-labelledby="km-login-title"
+  >
     <section class="brand" :style="{ backgroundImage: 'url(' + backdrop + ')' }">
       <video v-if="video && !reduced" :src="video" :poster="poster" autoplay muted loop playsinline />
       <div class="identity"><b>KM</b> 新媒体平台</div>
@@ -181,7 +189,7 @@ onBeforeUnmount(() => {
     <section class="entry">
       <button v-if="modal" class="close" type="button" aria-label="关闭登录" @click="emit('close')">×</button>
       <form @submit.prevent="submit">
-        <h2>{{ choice ? '选择组织' : '登录新媒体平台' }}</h2>
+        <h2 id="km-login-title">{{ choice ? '选择组织' : '登录新媒体平台' }}</h2>
         <p>{{ choice ? '进入对应组织的工作台' : '使用注册手机号和密码登录' }}</p>
         <template v-if="choice">
           <label
@@ -225,7 +233,7 @@ onBeforeUnmount(() => {
         </footer>
       </form>
     </section>
-  </main>
+  </component>
 </template>
 
 <style scoped>

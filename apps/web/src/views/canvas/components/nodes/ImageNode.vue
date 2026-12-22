@@ -6,6 +6,7 @@ import { NPopover, NTooltip } from 'naive-ui'
 import { t } from '@/locales'
 import { useAuthStore } from '@/store'
 import { uploadFileDirect } from '@/api/directUpload'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { downloadCanvasImage } from '@/views/canvas/utils/downloadMedia'
 
 const props = defineProps<{ id: string; data: any; selected: boolean; selectedCount?: number; editable: boolean; hidden?: boolean; registerNodeEl?: (id: string, el: Element | null) => void }>()
@@ -146,8 +147,9 @@ async function directUploadToConfiguredStorage(file: File) {
 }
 const images = computed<string[]>(() => Array.isArray((props.data||{}).contentImages) ? (props.data||{}).contentImages : [])
 const otherImages = computed<string[]>(() => images.value.filter(u => u !== (props.data||{}).content).slice(0, 3))
-const mainThumb = computed(() => toThumb((props.data || {}).content, 480))
-const otherThumbs = computed(() => otherImages.value.map((u) => toThumb(u, 240)))
+const originalSrc = computed(() => previewMediaUrl(props.data?.content) || '')
+const mainThumb = computed(() => toThumb(originalSrc.value, 480))
+const otherThumbs = computed(() => otherImages.value.map(u => toThumb(previewMediaUrl(u) || '', 240)))
 const mainSrc = ref('')
 const showSelectedToolbar = computed(() => props.selectedCount == null || props.selectedCount <= 1)
 const progressPercent = computed(() => {
@@ -207,17 +209,19 @@ async function downloadImage() {
     title: String(data.title || ''),
   })
 }
-watch(() => [mainThumb.value, (props.data || {}).content], () => {
-  const next = mainThumb.value || String((props.data || {}).content || '')
-  if (mainSrc.value !== next) mainSrc.value = next
-}, { immediate: true })
+watch(mainThumb, src => { mainSrc.value = src }, { immediate: true })
 
 function onMainError() {
-  const fallback = String((props.data || {}).content || '')
+  const fallback = originalSrc.value
   if (!fallback) return
-  if (mainSrc.value !== fallback) { mainSrc.value = fallback; return }
-  const sep = fallback.includes('?') ? '&' : '?'
-  mainSrc.value = `${fallback}${sep}t=${Date.now()}`
+  // Fall back from an OSS thumbnail to the original, then retry the original only once.
+  if (mainSrc.value === fallback) {
+    const hash = fallback.indexOf('#')
+    const base = hash < 0 ? fallback : fallback.slice(0, hash)
+    mainSrc.value = `${base}${base.includes('?') ? '&' : '?'}t=${Date.now()}${fallback.slice(base.length)}`
+  } else if (mainSrc.value === mainThumb.value) {
+    mainSrc.value = fallback
+  }
 }
 
 // ============================================================

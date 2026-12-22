@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { computed, ref } from 'vue'
 import { t } from '@/locales'
 
@@ -81,7 +82,7 @@ const filteredTemplates = computed(() => {
           <div class="relative w-full aspect-[16/10] bg-gray-100 dark:bg-[#222] overflow-hidden">
             <img
               v-if="tpl.coverUrl"
-              :src="tpl.coverUrl"
+              :src="previewMediaUrl(tpl.coverUrl)"
               :alt="tpl.title"
               class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
               draggable="false"

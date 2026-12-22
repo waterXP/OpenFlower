@@ -418,25 +418,14 @@ export class ModelingQueueProcessor {
   async onQueueFailed(job: Job, err: Error) {
     Logger.error(`Queue failed: ${err.message}: 生成建模失败 ${job.id}`, 'modelingQueueProcessor');
     try {
-      const db = await this.modelingService.findOne({
-        jobId: job.id as string,
+      await this.modelingService.update({
+        id: job.data.id,
+        status: 'failed',
+        failed_reason: err.message || '生成建模失败',
       });
-      db.status = 'failed';
-      db.failed_reason = err.message || '生成建模失败';
-      await this.modelingService.update(db);
-    } catch (error) { }
-    try {
-      const modelingEntity = this.modelingService.getEntity();
-      modelingEntity.update(
-        {
-          jobId: job.id as string,
-        },
-        {
-          status: 'failed',
-          failed_reason: err.message || '生成建模失败',
-        },
-      );
-    } catch (error) { }
+    } catch {
+      this.logger.warn(`建模任务 ${job.id} 已删除或无法更新`);
+    }
   }
 
   /* 队列暂停的时候调用 */

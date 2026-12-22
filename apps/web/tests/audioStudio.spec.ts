@@ -53,6 +53,28 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.useRealTimers() })
 
 describe('audio studio interactions', () => {
+  it('submits KM voice IDs with readable labels and keeps the text after a failed request', async () => {
+    const voice = 'zh_female_vv_uranus_bigtts'
+    mocks.fetchAudioModels.mockResolvedValue({ data: [
+      { ...makeModel('tts', 'seed-tts-2.0', { voices: [voice], voiceLabels: { [voice]: 'Vivi · 女声' },
+        outputFormats: ['wav', 'mp3'], options: { speed: { type: 'number', default: 1 } } }), billingSource: 'ai_paas' },
+      makeModel('asr', 'muse-voice-transcribe-1.0', { supportsAudioUrl: false, convertToMonoWav: true, maxDuration: 480 }),
+    ] })
+    mocks.createAudioGeneration.mockRejectedValueOnce(new Error('KM 音频请求超时'))
+    const wrapper = createWrapper(); await flushPromises()
+    expect(wrapper.text()).toContain('Vivi · 女声')
+    expect(wrapper.find('.generate-action').text()).toContain('KM 计费')
+    await wrapper.find('textarea').setValue('你好')
+    await wrapper.find('.generate-action').trigger('click'); await flushPromises()
+    expect(mocks.createAudioGeneration).toHaveBeenCalledExactlyOnceWith({ model: 'seed-tts-2.0', text: '你好', voice, speed: 1, format: 'wav' })
+    expect(wrapper.find('[role="alert"]').text()).toContain('超时')
+    expect(wrapper.find('textarea').element.value).toBe('你好')
+    await modeButton(wrapper, '语音转文字').trigger('click'); await flushPromises()
+    expect(wrapper.find('.audio-url').exists()).toBe(false)
+    expect(wrapper.text()).toContain('单声道 WAV')
+    expect(wrapper.text()).not.toContain('超时')
+  })
+
   it('excludes music records and opens the dedicated music workspace from its navigation', async () => {
     mocks.fetchAudioGenerations.mockResolvedValue({ data: { rows: [
       { id: 80, mode: 'asr', model: 'asr-model', status: 2, text: 'Speech transcript' },

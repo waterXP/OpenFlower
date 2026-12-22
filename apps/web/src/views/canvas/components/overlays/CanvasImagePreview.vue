@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { SvgIcon } from '@/components/common'
 import { t } from '@/locales'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 
 const props = defineProps<{
   visible: boolean
@@ -170,7 +171,7 @@ onBeforeUnmount(() => {
       <img
         v-if="currentUrl && !failed"
         :key="currentUrl"
-        :src="currentUrl"
+        :src="previewMediaUrl(currentUrl)"
         class="object-contain rounded-xl select-none transition-transform duration-150"
         :class="loading ? 'opacity-0' : 'opacity-100'"
         :style="imageSizeStyle"
@@ -202,7 +203,7 @@ onBeforeUnmount(() => {
           :class="index === currentIndex ? 'border-white opacity-100' : 'border-white/15 opacity-60 hover:opacity-100'"
           @click="selectIndex(index)"
         >
-          <img :src="url" class="w-full h-full object-cover" draggable="false" />
+          <img :src="previewMediaUrl(url)" class="w-full h-full object-cover" draggable="false" />
         </button>
       </div>
     </div>

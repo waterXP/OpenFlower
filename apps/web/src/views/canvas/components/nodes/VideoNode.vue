@@ -5,6 +5,7 @@ import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { NPopover, NTooltip } from 'naive-ui'
 import { t } from '@/locales'
 import { uploadFileDirect } from '@/api/directUpload'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { normalizeVideoLastFrameUrl } from '@/views/video/videoLastFrame'
 import { getCanvasSeedanceDraftEligibility, getCanvasSeedanceFinalEligibility } from '../../composables/utils/seedanceDraftCanvas'
 const props = defineProps<{ id: string; data: any; selected: boolean; selectedCount?: number; editable: boolean; hidden?: boolean; currentUserId?: string; registerNodeEl?: (id: string, el: Element | null) => void; setVideoEl?: (el: HTMLVideoElement | null) => void }>()
@@ -30,9 +31,9 @@ const progressLabel = computed(() => {
   return typeof progressPercent.value === 'number' ? t('canvas.nodes.generatingPercent', { n: progressPercent.value }) : t('canvas.nodes.generating')
 })
 const showSelectedToolbar = computed(() => props.selectedCount == null || props.selectedCount <= 1)
-const lastFrameUrl = computed(() => normalizeVideoLastFrameUrl(props.data?.lastFrameUrl))
+const lastFrameUrl = computed(() => previewMediaUrl(normalizeVideoLastFrameUrl(props.data?.lastFrameUrl)))
 const coverUrl = computed(() => String((props.data || {}).coverUrl || (props.data || {}).cover_url || '').trim())
-const videoThumb = computed(() => coverUrl.value)
+const videoThumb = computed(() => previewMediaUrl(coverUrl.value))
 const useThumb = computed(() => !!coverUrl.value)
 const thumbFailed = ref(false)
 const hoverPlay = ref(false)
@@ -51,7 +52,7 @@ const showVideo = computed(() => !showCover.value && shouldLoadVideo.value)
 const videoSrc = computed(() => {
   const src = String((props.data || {}).content || '').trim()
   if (!src) return ''
-  return shouldLoadVideo.value ? src : ''
+  return shouldLoadVideo.value ? previewMediaUrl(src) : ''
 })
 
 watch(hoverPlay, (v) => {

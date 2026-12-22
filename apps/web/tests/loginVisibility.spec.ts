@@ -126,6 +126,18 @@ it('uses a bundled login backdrop and only shows a video when explicitly provide
   expect(wrapper.get('video').attributes()).toMatchObject({ src: '/intro.mp4', poster: '/poster.jpg' })
 })
 
+it('keeps keyboard focus on both fields inside the real login modal', async () => {
+  mount(ModernLogin, { attachTo: document.body, global: { stubs: { transition: false } } })
+  await flushPromises()
+
+  for (const type of ['tel', 'password']) {
+    const field = document.querySelector<HTMLInputElement>(`.km input[type="${type}"]`)
+    expect(field).not.toBeNull()
+    field!.focus()
+    expect(document.activeElement).toBe(field)
+  }
+})
+
 it('closes the KM dialog with the close button', async () => {
   const wrapper = render(ModernLogin)
   await wrapper.get('[aria-label="关闭登录"]').trigger('click')

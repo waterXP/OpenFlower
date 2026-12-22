@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { ref, onMounted, computed, watch, nextTick } from 'vue'
 import { useMessage, NSpin, NModal, NButton, NSkeleton } from 'naive-ui'
 import { useInfiniteScroll } from '@vueuse/core'
@@ -40,7 +41,7 @@ function detectMediaOrientation(item: any): Promise<boolean> {
     }
 
     // 通过加载图片检测
-    const imgUrl = item?.snapshotUrl || item?.coverUrl
+    const imgUrl = previewMediaUrl(item?.snapshotUrl || item?.coverUrl)
     if (imgUrl) {
       const img = new Image()
       img.onload = () => {
@@ -237,7 +238,7 @@ watch(previewVisible, async (v) => {
                   <!-- Video on Hover -->
                   <video
                     v-if="item.workUrl"
-                    :src="item.workUrl"
+                    :src="previewMediaUrl(item.workUrl)"
                     class="absolute inset-0 w-full h-full object-cover opacity-0 group-hover/card:opacity-100 transition-opacity duration-500 z-10"
                     muted
                     loop
@@ -249,7 +250,7 @@ watch(previewVisible, async (v) => {
                   <!-- Cover Image -->
                   <img
                     v-if="item.snapshotUrl"
-                    :src="item.snapshotUrl"
+                    :src="previewMediaUrl(item.snapshotUrl)"
                     class="w-full h-full object-cover transition-transform duration-500 group-hover/card:scale-105 z-0"
                   />
                   <div v-else class="w-full h-full bg-gray-800 flex items-center justify-center text-gray-700 z-0">
@@ -388,7 +389,7 @@ watch(previewVisible, async (v) => {
           <!-- Video -->
           <video
             v-if="detailItem?.workUrl"
-            :src="detailItem.workUrl"
+            :src="previewMediaUrl(detailItem.workUrl)"
             class="w-full h-full object-cover"
             muted
             loop
@@ -398,7 +399,7 @@ watch(previewVisible, async (v) => {
           <!-- Cover Image -->
           <img
             v-else-if="detailItem?.snapshotUrl"
-            :src="detailItem.snapshotUrl"
+            :src="previewMediaUrl(detailItem.snapshotUrl)"
             class="w-full h-full object-cover"
           />
           <div v-else class="w-full h-full bg-gray-900 flex items-center justify-center text-gray-700">
@@ -516,7 +517,7 @@ watch(previewVisible, async (v) => {
           <!-- Video -->
           <video
             v-if="detailItem?.workUrl"
-            :src="detailItem.workUrl"
+            :src="previewMediaUrl(detailItem.workUrl)"
             class="w-full h-full object-cover opacity-90"
             muted
             loop
@@ -526,7 +527,7 @@ watch(previewVisible, async (v) => {
           <!-- Cover Image -->
           <img
             v-else-if="detailItem?.snapshotUrl"
-            :src="detailItem.snapshotUrl"
+            :src="previewMediaUrl(detailItem.snapshotUrl)"
             class="w-full h-full object-cover opacity-90"
           />
           <div v-else class="w-full h-full bg-gray-800 flex items-center justify-center text-gray-700">

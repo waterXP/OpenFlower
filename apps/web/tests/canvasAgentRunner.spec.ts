@@ -13,7 +13,12 @@ beforeEach(() => {
   storage.getItem.mockImplementation(async (key: string) => storage.values.get(key) || null)
   storage.setItem.mockImplementation(async (key: string, value: unknown) => { storage.values.set(key, value) })
 })
-afterEach(async () => { scopes.splice(0).forEach(scope => scope.stop()); await flushPromises(); vi.clearAllMocks() })
+afterEach(async () => {
+  scopes.splice(0).forEach(scope => scope.stop())
+  await flushPromises()
+  vi.clearAllMocks()
+  vi.unstubAllGlobals()
+})
 
 async function setup() {
   const identity = reactive({ userId: 'user-a', canvasId: 'canvas-a' })
@@ -30,6 +35,15 @@ async function setup() {
 const plan: CanvasAgentTurnResponse = { message: '创建文本', done: false, actions: [{ id: 'a', type: 'create_node', nodeId: 'draft', nodeType: 'text', content: '内容' }] }
 
 describe('canvas agent multi-turn runner', () => {
+  it('sends a turn with distinct run and message IDs without crypto.randomUUID', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    const { agent, requestTurn } = await setup()
+    await agent.send('整理画布')
+    expect(agent.messages.value.map(message => message.role)).toEqual(['user', 'assistant'])
+    const ids = [requestTurn.mock.calls[0][0].runId, ...agent.messages.value.map(message => message.id)]
+    expect(new Set(ids).size).toBe(3)
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+  })
   it('executes sequentially, sends real results and fresh context back with one run ID', async () => {
     const { agent, requestTurn, execute, getContext } = await setup()
     requestTurn.mockResolvedValueOnce(plan)

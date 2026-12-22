@@ -1,12 +1,12 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { getTripo3dTaskInfo, uploadFile } from '../common/utils';
+import { getTripo3dTaskInfo } from '../common/utils';
 import { GlobalConfigService } from '@/modules/globalConfig/globalConfig.service';
 import { ModelingEntity } from '../entity/modeling.entity';
 import { IsNull, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Sleep } from '@/common/utils/tools';
 import { UploadService } from '@/modules/upload/upload.service';
-import { Request, Response } from 'express';
+import { Request } from 'express';
 import { modelingFindDto } from '../dto/modeling.dto';
 
 type PartialModelingEntity = Partial<ModelingEntity>;
@@ -88,69 +88,39 @@ export class ModelingService {
    * 处理任务
    */
   async handleJob(jobData: Modeling.ModelingJobData, jobId: string) {
-    Logger.debug('modelingHandleJob', jobData);
     const { id, task_id, timeout, mode } = jobData;
-    let isTaskEnd = false;
-    const startTime = new Date().getTime();
-    let findCount = 0;
-    // 获取超时时间
-    const getTimeout = () => {
-      return Math.ceil(timeout - (new Date().getTime() - startTime) / 1000);
-    };
-    while (!isTaskEnd && getTimeout() > 0) {
-      findCount++;
+    if (mode !== 'tripo3d') throw new Error('不支持的建模模式');
+    const deadline = Date.now() + timeout;
+    while (Date.now() < deadline) {
       await Sleep(10);
-      try {
-        if (mode === 'tripo3d') {
-          //查询任务状态
-          const { tripo3dUrl = 'https://api.tripo3d.ai/v2/openapi', tripo3dToken } = await this.globalConfigService.getConfigs([
-            'tripo3dUrl',
-            'tripo3dToken',
-          ]);
-          const taskInfo = await getTripo3dTaskInfo(task_id, tripo3dUrl, tripo3dToken);
-          if (!taskInfo) throw new Error('查询任务失败');
-          const { status, progress, create_time, output } = taskInfo;
-          // 判断任务状态
-          if (['failed', 'cancelled', 'unknown'].includes(status)) {
-            // 任务失败\取消\未知情况
-            isTaskEnd = true;
-            throw new Error(`任务失败,状态码:${status}`);
-          }
-          if (status === 'success') {
-            // 任务成功
-            isTaskEnd = true;
-
-            Logger.debug('Modeling handle output', output);
-            // 上传oss
-            const filePath = await this.uploadService.uploadFile(jobData?.pbr ? output.pbr_model : output.model);
-            const imagePath = await this.uploadService.uploadFile(output.rendered_image);
-            // 更新任务
-            await this.update({
-              id,
-              progress,
-              create_time,
-              filePath,
-              imagePath,
-              status,
-            });
-          }
-          if (['queued', 'running', null].includes(status)) {
-            // 任务进行中
-            await this.update({
-              id,
-              progress,
-              status,
-              create_time,
-            });
-          }
-        }
-      } catch (error) {
-        Logger.error(`查询任务状态失败:${error.message}`, 'modelingVideoServer.handleJob');
-        throw new Error(error.message || error);
+      const { tripo3dUrl, tripo3dToken } = await this.globalConfigService.getConfigs(['tripo3dUrl', 'tripo3dToken']);
+      const task = await getTripo3dTaskInfo(task_id, tripo3dUrl, tripo3dToken);
+      if (!task) throw new Error('查询建模任务失败');
+      const { status, progress, create_time, output } = task;
+      if (status === 'queued' || status === 'running' || status === null) {
+        await this.update({ id, progress, status, create_time });
+        continue;
       }
-    }
+      if (status !== 'success') throw new Error(`建模任务未完成（${status}）`);
 
-    Logger.log(`任务结束,耗时:${new Date().getTime() - startTime}ms`, `lumaVideoServer.handleJob ${jobId}`);
+      const model = (jobData.pbr && output?.pbr_model) || output?.model || output?.base_model;
+      if (!model) throw new Error('建模服务未返回模型文件');
+      const filePath = await this.uploadService.uploadFile(model);
+      if (!filePath) throw new Error('模型文件保存失败');
+
+      // A missing cover must not prevent access to the interactive model.
+      let imagePath: string | undefined;
+      if (output.rendered_image) {
+        try {
+          imagePath = await this.uploadService.uploadFile(output.rendered_image);
+        } catch {
+          Logger.warn(`建模任务 ${jobId} 缩略图保存失败`, 'ModelingService');
+        }
+      }
+      await this.update({ id, progress, create_time, filePath, imagePath, status });
+      return;
+    }
+    throw new Error('建模任务超时');
   }
 
   getEntity() {

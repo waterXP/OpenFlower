@@ -1,78 +1,94 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Matches, Max, Min, ValidateIf } from 'class-validator';
 
 export class addModelingDto {
-  // mode
   @ApiProperty({ description: '模式 mode' })
+  @IsIn(['tripo3d'], { message: '不支持的建模模式' })
   mode: Modeling.Mode;
 
-  // type
-  @ApiProperty({ description: '类型 type' })
+  @ApiProperty({ description: '生成类型' })
+  @IsIn(['text_to_model', 'image_to_model', 'multiview_to_model'], { message: '不支持的建模类型' })
   type: Modeling.Tripo3dType;
 
-  // 使用的模型
-  @ApiProperty({ description: '使用的模型 model' })
-  model_version: string;
+  @ApiPropertyOptional({ description: '模型版本' })
+  @IsOptional()
+  @IsString()
+  model_version?: string;
 
-  // 提示词
-  @ApiProperty({ description: '正面提示词' })
-  prompt: string;
+  @ApiPropertyOptional({ description: '正面提示词' })
+  @ValidateIf(body => body.type === 'text_to_model' || body.prompt != null)
+  @Matches(/\S/, { message: '请输入模型描述' })
+  prompt?: string;
 
-  // fileList
-  @ApiProperty({ description: '文件 用来从第三方upload取file_token' })
-  fileList: string[];
+  @ApiPropertyOptional({ description: '参考图片地址' })
+  @ValidateIf(body => body.type !== 'text_to_model' || body.fileList != null)
+  @IsArray()
+  @IsString({ each: true })
+  fileList?: string[];
 
-  // 负面提示词
-  @ApiProperty({ description: '负面提示词' })
-  negative_prompt: string;
+  @ApiPropertyOptional({ description: '负面提示词' })
+  @IsOptional()
+  @IsString()
+  negative_prompt?: string;
 
-  // 文字种子
-  @ApiProperty({ description: '文字种子' })
-  text_seed: string;
+  @ApiPropertyOptional({ description: '文字种子' })
+  @IsOptional()
+  @IsInt()
+  text_seed?: number;
 
-  // 模型种子
-  @ApiProperty({ description: '模型种子' })
-  model_seed: string;
+  @ApiPropertyOptional({ description: '模型种子' })
+  @IsOptional()
+  @IsInt()
+  model_seed?: number;
 
-  // 最大面数
-  @ApiProperty({ description: '最大面数' })
-  faces_limit: number;
+  @ApiPropertyOptional({ description: '最大面数' })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  face_limit?: number;
 
-  // 纹理
-  @ApiProperty({ description: '纹理' })
-  texture: boolean;
+  @ApiPropertyOptional({ description: '纹理' })
+  @IsOptional()
+  @IsBoolean()
+  texture?: boolean;
 
-  // 纹理种子
-  @ApiProperty({ description: '纹理种子' })
-  texture_seed: number;
+  @ApiPropertyOptional({ description: '纹理种子' })
+  @IsOptional()
+  @IsInt()
+  texture_seed?: number;
 
-  // pbr
-  @ApiProperty({ description: 'pbr' })
-  pbr: boolean;
+  @ApiPropertyOptional({ description: 'pbr' })
+  @IsOptional()
+  @IsBoolean()
+  pbr?: boolean;
 
-  // 原模型的task_id
-  @ApiProperty({ description: '原模型的task_id' })
-  draft_model_task_id: string;
+  @ApiPropertyOptional({ description: '正交投影和透视投影' })
+  @IsOptional()
+  @IsBoolean()
+  orthographic_projection?: boolean;
 
-  // 正交投影和透视投影
-  @ApiProperty({ description: '正交投影和透视投影' })
-  orthographic_projection: boolean;
-
-  // 模型的名称
-  @ApiProperty({ description: '视图模型的方向' })
-  viewMode: string;
+  @ApiPropertyOptional({ description: '视图方向' })
+  @IsOptional()
+  @IsIn(['LEFT', 'RIGHT'])
+  viewMode?: string;
 }
 
 export class modelingFindDto {
-  @ApiProperty({ description: 'page' })
-  page: number;
+  @ApiPropertyOptional({ description: 'page' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  page?: number;
 
-  @ApiProperty({ description: 'pageSize' })
-  pageSize: number;
+  @ApiPropertyOptional({ description: 'pageSize' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  pageSize?: number;
 }
 
 export class modelingDelDto {
-  // id
   @ApiProperty({ description: 'id' })
   @IsNotEmpty({ message: 'id不能为空' })
   id: number;

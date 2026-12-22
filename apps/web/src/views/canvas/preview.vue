@@ -7,6 +7,7 @@ import '@vue-flow/core/dist/theme-default.css'
 import '@vue-flow/node-resizer/dist/style.css'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/store'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { useMessage, NButton, NTooltip, NIcon } from 'naive-ui'
 import { RemoveOutline, AddOutline } from '@vicons/ionicons5'
 import lightDarkLogo from '@/components/lightDarkLogo.vue'
@@ -544,7 +545,7 @@ defineExpose({ createCopy, fit })
     </div>
     <div v-if="imagePreviewVisible" class="fixed inset-0 z-[10003] bg-black/70 backdrop-blur-sm flex items-center justify-center" @click.self="imagePreviewVisible=false">
       <div class="relative inline-block">
-        <img :src="imagePreviewUrls[0]" class="object-contain rounded-xl" :style="{ maxWidth: 'calc(100vw - 80px)', maxHeight: 'calc(100vh - 160px)' }" />
+        <img :src="previewMediaUrl(imagePreviewUrls[0])" class="object-contain rounded-xl" :style="{ maxWidth: 'calc(100vw - 80px)', maxHeight: 'calc(100vh - 160px)' }" />
         <button class="absolute -top-8 -right-8 w-9 h-9 flex items-center justify-center rounded-full bg-white/95 dark:bg-[#181818]/95 border border-gray-200 dark:border-[#333] text-gray-700 dark:text-gray-200 shadow" @click="imagePreviewVisible=false">
           <SvgIcon icon="mingcute:close-line" class="w-5 h-5" />
         </button>
@@ -553,7 +554,7 @@ defineExpose({ createCopy, fit })
 
     <div v-if="videoPreviewVisible" class="fixed inset-0 z-[10003] bg-black/70 backdrop-blur-sm flex items-center justify-center" @click.self="videoPreviewVisible=false">
       <div class="relative inline-block">
-        <video :src="videoPreviewUrl" :controls="videoPreviewControls" autoplay playsinline class="object-contain rounded-xl" :style="{ maxWidth: 'calc(100vw - 80px)', maxHeight: 'calc(100vh - 160px)' }" @mouseenter="videoPreviewControls = true" @mouseleave="videoPreviewControls = false" />
+        <video :src="previewMediaUrl(videoPreviewUrl)" :controls="videoPreviewControls" autoplay playsinline class="object-contain rounded-xl" :style="{ maxWidth: 'calc(100vw - 80px)', maxHeight: 'calc(100vh - 160px)' }" @mouseenter="videoPreviewControls = true" @mouseleave="videoPreviewControls = false" />
         <button class="absolute -top-8 -right-8 w-9 h-9 flex items-center justify-center rounded-full bg-white/95 dark:bg-[#181818]/95 border border-gray-200 dark:border-[#333] text-gray-700 dark:text-gray-200 shadow" @click="videoPreviewVisible=false">
           <SvgIcon icon="mingcute:close-line" class="w-5 h-5" />
         </button>

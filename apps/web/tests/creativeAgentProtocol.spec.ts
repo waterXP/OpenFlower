@@ -96,6 +96,26 @@ const stream = (chunks: Uint8Array[]) =>
     }),
   )
 describe('Agent validated plan boundary', () => {
+  it('recognizes a split final summary as text only, including commas and braces inside the message', () => {
+    const message = '星际飞船已完成。\n示例 "}, {" 不应被拆分。'
+    const parts = [JSON.stringify({ message }), '{"calls": [], "done": true}'].join(', ')
+    for (const raw of [parts, `[${parts}]`, `\`\`\`json\n${parts}\n\`\`\``])
+      expect(parseAgentPlan(raw, models, [], run())).toEqual({ message, calls: [], done: true })
+  })
+  it('rejects split tool plans, ambiguous summaries, extra content and truncated replies', () => {
+    const summary = '{"message":"完成"}'
+    const end = '{"calls":[],"done":true}'
+    for (const raw of [
+      `${summary}, {"calls":[${JSON.stringify(call())}],"done":false}`,
+      `{"message":"完成","calls":[${JSON.stringify(call())}]}, ${end}`,
+      `${summary}, {"calls":[],"done":false}`,
+      `${summary}, {"calls":[],"done":true,"message":"不同的消息"}`,
+      `${summary}, ${end}, ${end}`,
+      `${summary}, ${end.slice(0, -1)}`,
+      `${summary}, ${end} 完成`,
+      `{"message":""}, ${end}`,
+    ]) expect(() => parseAgentPlan(raw, models, [], run())).toThrow()
+  })
   it('accepts text-to-image dependencies and rejects forward dependencies', () => {
     const calls = [call(), call({ id: 'image', tool: 'create_image', model: 'image', inputSteps: ['write'] })]
     expect(parseAgentPlan(plan(calls), models, [], run()).calls).toHaveLength(2)
@@ -123,7 +143,9 @@ describe('Agent validated plan boundary', () => {
     expect(() => parseAgentPlan(plan([call()]), [{ ...models[0], disabledReason: 'closed' }], [], run())).toThrow()
     const r = run()
     r.steps = Array.from({ length: 6 }, (_, i) => ({ ...call({ id: `old${i}` }), state: 'completed', outputs: [] }))
-    expect(() => parseAgentPlan(plan([call()]), models, [], r)).toThrow()
+    expect(() => parseAgentPlan(plan([call()]), models, [], r)).toThrow(/新增 1 次.*剩余 0 次/)
+    expect(() => parseAgentPlan('{"message":"完成"}', models, [], r)).toThrow('格式无效')
+    expect(parseAgentPlan(plan([]), models, [], r).done).toBe(true)
   })
   it('keeps private audio, URLs and tokens out of the planner context', () => {
     const r = run()

@@ -13,12 +13,12 @@ onMounted(async () => { if (props.canvasId) { try { await store.fetchAll(props.c
 watch(() => props.canvasId, async (v) => { if (v) { try { await store.fetchAll(v) } catch {} } })
 
 const grouped = computed(() => {
-  const list = store.threads || []
+  const list = store.threadsWithComments
   const filtered = filter.value === 'open' ? list.filter(x => !x.resolved) : filter.value === 'resolved' ? list.filter(x => !!x.resolved) : list
   const map: Record<string, { threads: any[] }> = {}
   const unlinkedKey = t('canvas.commentsPanel.unlinked')
   for (const t of filtered) {
-    const key = String((t as any).nodeId || unlinkedKey)
+    const key = String(t.nodeId || unlinkedKey)
     if (!map[key]) map[key] = { threads: [] }
     map[key].threads.push(t)
   }
@@ -40,7 +40,7 @@ const grouped = computed(() => {
     else status = allResolved ? t('canvas.commentsPanel.statusResolved') : t('canvas.commentsPanel.statusOpen')
     groups.push({ key, rows, comments: top5, status, latestTs })
   }
-  return groups.filter(g => g.comments && g.comments.length > 0).sort((a: any, b: any) => String(b.latestTs||'').localeCompare(String(a.latestTs||'')))
+  return groups.sort((a, b) => b.latestTs.localeCompare(a.latestTs))
 })
 
 function locate(tid: string | number) { emit('locate', tid); emit('update:show', false) }
@@ -59,6 +59,9 @@ function handleGroupClick(g: any) {
         <NSelect size="small" :options="[{label:t('canvas.commentsPanel.all'),value:'all'},{label:t('canvas.commentsPanel.open'),value:'open'},{label:t('canvas.commentsPanel.resolved'),value:'resolved'}]" v-model:value="filter" />
       </div>
       <div class="max-h-[70vh] overflow-auto">
+        <div v-if="!store.loading && !grouped.length" class="py-8 text-center text-sm text-gray-500">
+          {{ t('canvas.commentsPanel.noComments') }}
+        </div>
         <div v-for="g in grouped" :key="g.key" class="mb-3">
           <div class="p-2 border border-[#e5e7eb] dark:border-[#333] rounded mb-2 cursor-pointer hover:bg-[#f5f5f5] dark:hover:bg-[#262626]"
                @click="handleGroupClick(g)">
@@ -77,7 +80,6 @@ function handleGroupClick(g: any) {
                   <div class="text-sm truncate">{{ c.content }}</div>
                 </div>
               </div>
-              <div v-if="!g.comments.length" class="text-xs text-gray-500">{{ t('canvas.commentsPanel.noComments') }}</div>
             </div>
           </div>
         </div>

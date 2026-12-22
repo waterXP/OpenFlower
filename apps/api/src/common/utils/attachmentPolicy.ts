@@ -53,10 +53,14 @@ export function validateMultipartAttachment(file: Express.Multer.File): void {
 export function setAttachmentHeaders(res: Response, filename: string): void {
   const extension = extname(filename).slice(1).toLowerCase();
   const type = Object.prototype.hasOwnProperty.call(mediaTypes, extension) ? mediaTypes[extension] : '';
+  const isAudioVideo = type.startsWith('audio/') || type.startsWith('video/');
+  const inline = isAudioVideo || type.startsWith('image/');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
-  if (!type.startsWith('image/') && !type.startsWith('video/') && !type.startsWith('audio/')) {
-    res.setHeader('Content-Type', 'application/octet-stream');
-    res.setHeader('Content-Disposition', 'attachment');
-  }
+  // The browser's standalone player needs its original origin to request the media again.
+  res.setHeader(
+    'Content-Security-Policy',
+    isAudioVideo ? "sandbox allow-same-origin; default-src 'none'; media-src 'self'" : "sandbox; default-src 'none'",
+  );
+  res.setHeader('Content-Type', inline ? type : 'application/octet-stream');
+  if (!inline) res.setHeader('Content-Disposition', 'attachment');
 }

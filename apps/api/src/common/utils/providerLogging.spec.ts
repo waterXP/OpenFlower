@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Readable } from 'node:stream';
 import { inspect } from 'node:util';
 import { sendMessageFromOpenAi } from '@/modules/chatgpt/openai';
+import * as media from './publicHttpTarget';
 import { getTripo3dTaskInfo, uploadFile } from '@/modules/modeling/common/utils';
 
 jest.mock('axios', () => ({ default: jest.fn() }));
@@ -65,7 +66,7 @@ describe('provider log privacy', () => {
     const failure = new Error('private-error');
     const config = { getConfigs: async ([name]: string[]) => name === 'tripo3dToken' ? 'private-key' : 'https://example.invalid' };
     const upload = () => uploadFile(config as any, 'https://example.invalid/private-file.png');
-    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('sample')).mockRejectedValueOnce(failure);
+    jest.spyOn(media, 'downloadPublicImage').mockResolvedValueOnce(Buffer.from('89504e470d0a1a0a', 'hex')).mockRejectedValueOnce(failure);
     request.mockResolvedValue({ data: { data: { image_token: 'private-image' } } });
     await expect(upload()).resolves.toEqual({ type: 'png', file_token: 'private-image' });
     await expect(upload()).rejects.toBe(failure);

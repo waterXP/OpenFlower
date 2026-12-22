@@ -1,3 +1,5 @@
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
+
 /** Render saved/generated labels as text, never as executable markup. */
 export function renderFocusChipContent(
   element: HTMLElement,
@@ -7,7 +9,7 @@ export function renderFocusChipContent(
   element.replaceChildren()
   if (chip.sourceUrl) {
     const image = document.createElement('img')
-    image.src = chip.sourceUrl
+    image.src = previewMediaUrl(chip.sourceUrl) ?? chip.sourceUrl
     image.className = 'focus-chip-thumb'
     image.alt = ''
     element.append(image)

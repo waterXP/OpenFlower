@@ -11,6 +11,7 @@ import WishDrawCardLayout from '@/components/common/WishDrawCardLayout.vue'
 import { useRouter } from 'vue-router'
 import { copyText } from '@/utils/format'
 import { useMessage } from 'naive-ui'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 
 const message = useMessage()
 const router = useRouter()
@@ -72,7 +73,7 @@ const currentImageIndex = ref(0)
 
 // 当前显示的图片
 const currentImage = computed(() => {
-	return imageUrls.value[currentImageIndex.value] || fileImg.value
+	return previewMediaUrl(imageUrls.value[currentImageIndex.value] || fileImg.value) ?? ''
 })
 
 // 是否有多张图片
