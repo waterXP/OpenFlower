@@ -342,7 +342,13 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
       </section>
       <section class="audio-section"><button type="button" class="music-entry" @click="router.push('/music')"><SvgIcon icon="tabler:music" /><span><b>歌曲与音乐工具</b><small>查看歌曲创作与已开放音乐工具</small></span><SvgIcon icon="tabler:arrow-right" /></button></section>
     </template>
-    <template #action><button type="button" class="generate-action" :disabled="generating || readingAudio || !currentModel || !Number(currentModel.enabled)" @click="generate"><SvgIcon :icon="generating ? 'svg-spinners:blocks-shuffle-2' : modes.find(item => item.value === mode)?.icon || 'tabler:sparkles'" /><span>{{ generating ? '处理中...' : operationLabel }}</span><small v-if="currentModel?.billingSource === 'ai_paas'">KM 计费</small><small v-else-if="accountFeatures.personalKey && modelsellStatus?.executionMode === 'modelsell_key'">自有 Key 计费</small></button></template>
+    <template #action>
+      <button type="button" class="generate-action" :disabled="generating || readingAudio || !currentModel || !Number(currentModel.enabled)" @click="generate">
+        <SvgIcon :icon="generating ? 'svg-spinners:blocks-shuffle-2' : modes.find(item => item.value === mode)?.icon || 'tabler:sparkles'" />
+        <span>{{ generating ? '处理中...' : operationLabel }}</span>
+        <small v-if="currentModel?.billingSource !== 'ai_paas' && accountFeatures.personalKey && modelsellStatus?.executionMode === 'modelsell_key'">自有 Key 计费</small>
+      </button>
+    </template>
     <template #content>
       <div v-if="activeWorkspace === 'generations'" class="audio-workspace">
         <div class="result-tabs"><button type="button" :class="{ 'is-active': resultView === 'audio' }" @click="resultView = 'audio'">音频与识别记录</button><button type="button" :class="{ 'is-active': resultView === 'voices' }" @click="resultView = 'voices'; loadVoices()">我的音色 · {{ voices.length }}</button><button type="button" class="refresh-results" aria-label="刷新音频记录" @click="loadGenerations(); loadVoices()"><SvgIcon icon="tabler:refresh" /></button></div>

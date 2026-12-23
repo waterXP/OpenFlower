@@ -2,6 +2,9 @@ import { createGptImage26Options, isGptImage26Model } from '../../image/gptImage
 import { ref, type Ref, watch } from 'vue'
 import { createSeedreamImageOptions, getLatestImageReferenceLimit, isDolaSeedreamModel, isSeedream55, isSeedreamImageModel } from '../../image/imageModelCatalog'
 
+// KM maps doubao-seedream-5-0-pro-260628 to this canvas model ID.
+export const DEFAULT_CANVAS_IMAGE_MODEL = 'dola-seedream-5-0-pro-260628'
+
 /** 根据模型返回合理的 size 默认值 */
 export function getDefaultSizeForMode(mode: string): string {
   if (isGptImage26Model(mode)) return 'auto'
@@ -18,18 +21,28 @@ export function useCanvasImageRefs(deps: {
   updateNodeData: (id: string, data: any) => void
   safeSendCanvasCollabEvent: (type: string, payload: any) => void
 }) {
+  // Only reuse dimensions from the preferred model. A different model belongs to its own node.
+  const lastImageDefaults = ref({
+    mode: DEFAULT_CANVAS_IMAGE_MODEL,
+    scale: '1:1',
+    size: getDefaultSizeForMode(DEFAULT_CANVAS_IMAGE_MODEL),
+  })
+  try {
+    const stored = JSON.parse(localStorage.getItem('canvas:lastImageDefaults') || 'null')
+    if (stored?.mode === DEFAULT_CANVAS_IMAGE_MODEL) {
+      if (typeof stored.scale === 'string' && stored.scale) lastImageDefaults.value.scale = stored.scale
+      if (['1K', '1.5K', '2K'].includes(stored.size)) lastImageDefaults.value.size = stored.size
+    }
+  } catch {}
+
   const imgPrompt = ref('')
-  const imgMode = ref<string>('flux')
-  const imgScale = ref<string>('1:1')
-  const imgSize = ref('1024x1024')
+  const imgMode = ref<string>(DEFAULT_CANVAS_IMAGE_MODEL)
+  const imgScale = ref(lastImageDefaults.value.scale)
+  const imgSize = ref(lastImageDefaults.value.size)
   const imgBackground = ref('auto')
   const imgQuantity = ref(1)
-  const imgSeedreamOptions = ref(createSeedreamImageOptions(''))
+  const imgSeedreamOptions = ref(createSeedreamImageOptions(DEFAULT_CANVAS_IMAGE_MODEL))
   const imgGptImage26Options = ref(createGptImage26Options())
-
-  let lastImageDefaultsInit: { mode: string; scale: string; size: string } = { mode: 'flux', scale: '1:1', size: '1024x1024' }
-  try { const raw = localStorage.getItem('canvas:lastImageDefaults'); if (raw) lastImageDefaultsInit = JSON.parse(raw) } catch {}
-  const lastImageDefaults = ref(lastImageDefaultsInit)
 
   const imgRefImages = ref<string[]>([])
   const imgStyleRefImages = ref<string[]>([])
@@ -138,7 +151,8 @@ export function useCanvasImageRefs(deps: {
   }
 
   watch([imgMode, imgScale, imgSize], () => {
-    lastImageDefaults.value = { mode: String(imgMode.value), scale: String(imgScale.value), size: String(imgSize.value) }
+    if (imgMode.value !== DEFAULT_CANVAS_IMAGE_MODEL || imgSize.value === 'auto') return
+    lastImageDefaults.value = { mode: DEFAULT_CANVAS_IMAGE_MODEL, scale: imgScale.value, size: imgSize.value }
     try { localStorage.setItem('canvas:lastImageDefaults', JSON.stringify(lastImageDefaults.value)) } catch {}
   })
 

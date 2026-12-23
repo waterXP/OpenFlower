@@ -24,15 +24,18 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.useRealTimers() })
 
 describe('music workspace tools', () => {
-  it('shows real disabled reasons without offering unavailable lyrics or splitting forms', async () => {
+  it('keeps Suno generation unavailable even if the catalog enables it and shows other disabled reasons', async () => {
     mocks.fetchMusicToolCatalog.mockResolvedValue({ data: [
       { operation: 'music', label: '歌曲创作', enabled: true },
       { operation: 'lyrics', label: '歌词生成', enabled: false, disabledReason: '当前默认音乐通道未提供歌词内容，暂时关闭。' },
       { operation: 'stem', label: '音轨分离', enabled: false, disabledReason: '当前默认音乐通道尚未完整支持音轨分离。' },
     ] })
     const wrapper = createWrapper(); await flushPromises()
-    await wrapper.find('.tool-submit').trigger('click')
-    expect(wrapper.emitted('openCreation')).toHaveLength(1)
+    const song = wrapper.get('.tool-catalog button')
+    expect(song.text()).toContain('暂未开放')
+    expect(song.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('.tool-submit').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Suno v6 暂未开放')
     await wrapper.findAll('.tool-catalog button').find(button => button.text().includes('歌词生成'))!.trigger('click')
     expect(wrapper.text()).toContain('当前默认音乐通道未提供歌词内容，暂时关闭。')
     expect(wrapper.find('textarea').exists()).toBe(false)

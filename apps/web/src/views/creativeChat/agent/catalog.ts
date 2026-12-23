@@ -1,4 +1,5 @@
 import { fetchModelDisplayConfig, fetchAudioModels } from '@/api/modelDisplayConfig'
+import { musicFeatures } from '@/constants/musicFeatures'
 import { isEnabled, modelSettings } from '../generation'
 import { canvasAgentVideoUnavailableReason } from '../../canvas/agent/canvasAgentVideo'
 import type { AgentModel, ToolName } from './types'
@@ -84,6 +85,7 @@ export async function loadAgentCatalog(
     model: 'suno-v6',
     name: 'Suno v6',
     tool: 'create_music',
+    disabledReason: musicFeatures.sunoV6 ? '' : '暂未开放',
     capabilities: { version: 'v6', mv: 'chirp-hawk', instrumental: true },
     description: '歌曲、歌词与纯音乐',
   })

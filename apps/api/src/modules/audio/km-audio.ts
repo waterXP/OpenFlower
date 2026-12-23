@@ -3,31 +3,10 @@ import { kmAudioModes, kmProfile, KmScope, localModel } from '../auth/km-models'
 import type { AudioModelEntity } from './audioModel.entity';
 import { AudioProviderResult, parseAudioData } from './audioProvider.client';
 
-const voiceLabels = {
-  zh_female_vv_uranus_bigtts: 'Vivi · 女声',
-  zh_female_xiaohe_uranus_bigtts: '小何 · 女声',
-  zh_male_ruyayichen_uranus_bigtts: '儒雅逸辰 · 男声',
-  zh_male_xuanyijieshuo_uranus_bigtts: '悬疑解说 · 男声',
-};
+import tts from '../modelDisplayConfig/km/audio/seed-tts-2.0';
+import asr from '../modelDisplayConfig/km/audio/muse-voice-transcribe-1.0';
 
-const descriptors = {
-  tts: {
-    id: -1, displayName: '豆包 Seed TTS 2.0', provider: 'Doubao',
-    capabilities: {
-      protocol: 'openai_speech', maxTextLength: 2000,
-      voices: Object.keys(voiceLabels), voiceLabels, defaultVoice: 'zh_female_vv_uranus_bigtts',
-      outputFormats: ['wav', 'mp3'], defaultFormat: 'wav',
-      options: { speed: { type: 'number', label: '语速（倍）', min: 0.5, max: 2, step: 0.1, default: 1 } },
-    },
-  },
-  asr: {
-    id: -2, displayName: 'Muse Voice Transcribe 1.0', provider: 'Meta',
-    capabilities: {
-      protocol: 'openai_transcription', inputFormats: ['wav', 'mp3', 'm4a', 'flac', 'ogg', 'webm'],
-      supportsAudioUrl: false, maxUploadMB: 24, maxDuration: 480, convertToMonoWav: true,
-    },
-  },
-};
+const descriptors = { tts, asr };
 
 // Only presentation and availability can be overridden locally. KM owns the protocol and billing.
 export async function kmAudioCatalog(scope: KmScope, overrides: AudioModelEntity[], mode?: string) {

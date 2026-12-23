@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { userAvatar } from '@openflower/ui/home'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { SvgIcon, HoverButton } from '@/components/common'
 import { useBasicLayout } from '@/hooks/useBasicLayout'
@@ -6,7 +8,7 @@ const { isMobile } = useBasicLayout()
 import { NAvatar, NTooltip } from 'naive-ui'
 import { homeStore, useAuthStore, useChatStore } from '@/store'
 const chatStore = useChatStore()
-import defaultAvatar from '@/assets/avatar.jpg'
+import defaultAvatar from '@/assets/avatar.png'
 
 //import gallery from '@/views/gallery/index.vue'
 
@@ -139,7 +141,7 @@ const chatId = computed(() => chatStore.active ?? '1002')
 				<NAvatar
 					size="large"
 					round
-					:src="userInfo.avatar"
+					:src="previewMediaUrl(userAvatar(userInfo.avatar))"
 					v-if="userInfo.avatar"
 					:fallback-src="defaultAvatar"
 					class="cursor-pointer" />

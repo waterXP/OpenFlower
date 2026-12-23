@@ -21,7 +21,7 @@ const menuTipText = ref('');
 const menuTipOrder = ref(0);
 const visibleIcon = ref(false);
 
-const formInline = ref({
+const newMenuForm = () => ({
     menuTipText: '',
     menuIframeUrl: '',
     isJump: false,
@@ -39,6 +39,7 @@ const formInline = ref({
     badge: null,
     badgeColor: '#ffffff'
 });
+const formInline = ref(newMenuForm());
 
 const rules = {
     menuTipText: [{ required: true, trigger: 'blur', message: '请填写菜单名称' }],
@@ -93,6 +94,7 @@ async function handleDelete(row: any) {
 
 async function handleAddMenu() {
     formRef.value?.resetFields();
+    formInline.value = newMenuForm();
     activeMenuId.value = 0;
     visible.value = true;
 }
@@ -102,35 +104,52 @@ async function handleConfirm(formEl: FormInstance | undefined) {
         if (!valid) {
             return;
         }
-        const params = Object.assign(
-            formInline.value,
-            { id: activeMenuId },
-            { menuPlatform: menuPlatform.value }
-        );
-        params.badge = params.badge ? params.badge : null;
-        await apiMenu.setMenu(params);
+        const res = await apiMenu.setMenu({
+            ...formInline.value,
+            id: activeMenuId.value,
+            menuPlatform: menuPlatform.value,
+            badge: formInline.value.badge || null,
+            badgeColor: formInline.value.badgeColor || '#ffffff',
+        });
+        if (res.data === false) {
+            ElMessage.error('菜单未更新，请刷新后重试');
+            return;
+        }
         ElMessage.success('操作成功！');
         formEl.resetFields();
         visible.value = false;
         queryMenu();
     });
 }
-const changeMenu = async (row: any) => {
-    await apiMenu.setMenu({
-        ...row
-    });
-    ElMessage.success('操作成功！');
-    queryMenu();
-};
+
+type MenuSwitch = 'isToolbox' | 'isToolTop';
+const pendingSwitches = ref(new Map<number, MenuSwitch>());
+
+async function changeMenu(id: number, field: MenuSwitch, value: boolean) {
+    if (pendingSwitches.value.has(id)) return false;
+    pendingSwitches.value.set(id, field);
+    try {
+        const res = await apiMenu.setMenu({ id, [field]: value });
+        if (res.data !== true) {
+            ElMessage.error('菜单未更新，请刷新后重试');
+            return false;
+        }
+        ElMessage.success('操作成功！');
+        return true;
+    } catch {
+        // 请求拦截器已提示错误，阻止开关改变当前值。
+        return false;
+    } finally {
+        pendingSwitches.value.delete(id);
+    }
+}
 
 function handleEditMenu(row: any) {
-    const { id, menuPath } = row;
-    activeMenuId.value = id;
+    activeMenuId.value = row.id;
     formInline.value = {
-        ...row
-        //isSystem: !menuPath,
+        ...row,
+        isSystem: !row.menuPath,
     };
-    console.log('formInline', formInline.value);
     visible.value = true;
 }
 
@@ -202,7 +221,7 @@ onMounted(async () => {
                     </div>
                 </div>
             </template>
-            <el-table :data="menuList" style="width: 100%">
+            <el-table :data="menuList" row-key="id" style="width: 100%">
                 <el-table-column prop="menuTipText" label="菜单文本" fixed />
         <el-table-column prop="menuType" label="所属分类">
           <template #default="scope">
@@ -234,7 +253,9 @@ onMounted(async () => {
                     <template #default="scope">
                         <el-switch
                             v-model="scope.row.isToolbox"
-                            @click="changeMenu(scope.row)"
+                            :before-change="() => changeMenu(scope.row.id, 'isToolbox', !scope.row.isToolbox)"
+                            :loading="pendingSwitches.get(scope.row.id) === 'isToolbox'"
+                            :disabled="pendingSwitches.has(scope.row.id)"
                             :active-value="true"
                             :inactive-value="false"
                         >
@@ -249,7 +270,9 @@ onMounted(async () => {
                     <template #default="scope">
                         <el-switch
                             v-model="scope.row.isToolTop"
-                            @click="changeMenu(scope.row)"
+                            :before-change="() => changeMenu(scope.row.id, 'isToolTop', !scope.row.isToolTop)"
+                            :loading="pendingSwitches.get(scope.row.id) === 'isToolTop'"
+                            :disabled="pendingSwitches.has(scope.row.id)"
                             :active-value="true"
                             :inactive-value="false"
                         >

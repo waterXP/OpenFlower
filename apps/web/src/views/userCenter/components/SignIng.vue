@@ -50,7 +50,7 @@ const tabs = [
 								:key="i">
 								<img
 									class="primaryRadius w-[40px] h-[40px]"
-									src="../../../assets/avatar_old.png"
+									src="../../../assets/avatar.png"
 									alt="" />
 								<div class="flex flex-col w-[70px] pl-[10px]">
 									<n-ellipsis class="w-[70px]">

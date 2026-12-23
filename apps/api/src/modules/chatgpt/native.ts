@@ -3,6 +3,7 @@ import { getTokenCount } from './openai';
 import { Logger } from '@nestjs/common';
 import axios from 'axios';
 import { createPublicOnlyAgents, normalizePublicHttpTarget } from '@/common/utils/publicHttpTarget';
+import { kmDefinition } from '../modelDisplayConfig/km';
 import { kmChatTransport } from './km-chat-transport';
 
 type ToolCall = {
@@ -518,6 +519,14 @@ async function runOpenAiChat(params: NativeChatParams): Promise<NativeChatResult
         payload.reasoning_effort = reasoningEffort;
       }
     }
+    const efforts = params.km && kmDefinition('chat', model)?.capabilities.reasoningEfforts;
+    if (efforts?.length) {
+      payload.thinking = { type: thinkingEnabled ? 'enabled' : 'disabled' };
+      if (thinkingEnabled) {
+        delete payload.temperature;
+        payload.reasoning_effort = efforts.includes(reasoningEffort) ? reasoningEffort : efforts[0];
+      }
+    }
     if (enableTools) {
       payload.tools = TOOL_DEFS;
       payload.tool_choice = 'auto';
@@ -864,7 +873,7 @@ async function runKmClaude(params: NativeChatParams): Promise<NativeChatResult> 
   const target = params.proxyUrl + '/v1/messages';
   const url = transport ? target : await normalizePublicHttpTarget(target);
   const system = params.messages.filter(m => m.role === 'system').map(m => m.content).join('\n');
-  const messages = params.messages.filter(m => m.role !== 'system').map(m => {
+  const messages: { role: string; content: any }[] = params.messages.filter(m => m.role !== 'system').map(m => {
     const content = toOpenAIContent(m.contentBlocks ?? m.content);
     return { role: m.role, content: Array.isArray(content) ? content.map(part => {
       if (part.type !== 'image_url') return part;
@@ -873,17 +882,40 @@ async function runKmClaude(params: NativeChatParams): Promise<NativeChatResult> 
       return { type: 'image', source: data ? { type: 'base64', media_type: data[1], data: data[2] } : { type: 'url', url: value } };
     }) : content };
   });
-  const { data } = await axios.post(url, { model: params.model, system, messages, max_tokens: 8192, temperature: params.temperature ?? 0.2 }, {
-    headers: { 'x-api-key': params.apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-    ...(transport ?? createPublicOnlyAgents()), timeout: 180000, maxRedirects: 0,
-  });
-  const blocks = Array.isArray(data?.content) ? data.content : [];
-  const tool = blocks.find(part => part.type === 'tool_use' && part.input !== undefined);
-  const text = tool ? JSON.stringify(tool.input) : blocks.filter(part => part.type === 'text').map(part => part.text).join('\n');
-  if (!text) throw new Error('AI-PaaS 未返回对话内容');
-  const input = Number(data.usage?.input_tokens || 0), output = Number(data.usage?.output_tokens || 0);
-  params.onProgress?.({ id: data.id, text, isFinish: true });
-  return { id: data.id, text, usage: { prompt_tokens: input, completion_tokens: output, total_tokens: input + output } };
+  const tools = params.enableTools ? TOOL_DEFS.map(({ function: fn }) => ({
+    name: fn.name, description: fn.description, input_schema: fn.parameters,
+  })) : undefined;
+  let input = 0, output = 0;
+  for (let round = 0; ; round++) {
+    const { data } = await axios.post(url, {
+      model: params.model, system, messages: [...messages], max_tokens: 8192,
+      ...(tools && { tools }),
+      ...(params.thinkingEnabled ? { thinking: { type: 'adaptive' } } : { temperature: params.temperature ?? 0.2 }),
+    }, {
+      headers: { 'x-api-key': params.apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
+      ...(transport ?? createPublicOnlyAgents()), timeout: 180000, maxRedirects: 0,
+    });
+    input += Number(data.usage?.input_tokens || 0);
+    output += Number(data.usage?.output_tokens || 0);
+    const blocks = Array.isArray(data?.content) ? data.content : [];
+    const calls = blocks.filter(part => part.type === 'tool_use' && part.input !== undefined);
+    if (tools && calls.length) {
+      checkToolRound(round, params.maxIterations ?? 3);
+      // Keep signed thinking blocks intact when continuing an Anthropic tool turn.
+      messages.push({ role: 'assistant', content: blocks });
+      const results = [];
+      for (const call of calls) {
+        const value = await runToolCall({ id: call.id, name: call.name, args: call.input });
+        results.push({ type: 'tool_result', tool_use_id: call.id, content: String(value ?? '') });
+      }
+      messages.push({ role: 'user', content: results });
+      continue;
+    }
+    const text = calls.length ? JSON.stringify(calls[0].input) : blocks.filter(part => part.type === 'text').map(part => part.text).join('\n');
+    if (!text) throw new Error('AI-PaaS 未返回对话内容');
+    params.onProgress?.({ id: data.id, text, isFinish: true });
+    return { id: data.id, text, usage: { prompt_tokens: input, completion_tokens: output, total_tokens: input + output } };
+  }
 }
 
 export async function runNativeChat(params: NativeChatParams): Promise<NativeChatResult> {

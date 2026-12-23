@@ -14,6 +14,7 @@ import lightDarkLogo from '@/components/lightDarkLogo.vue'
 import { fetchCanvasPublicDetail, fetchCanvasClone } from '@/api/canvasProject'
 import { fetchCanvasTemplateDetail, useCanvasTemplate } from '@/api/canvasTemplate'
 import TextNode from './components/nodes/TextNode.vue'
+import { DEFAULT_CANVAS_IMAGE_MODEL, getDefaultSizeForMode } from './composables/useCanvasImageRefs'
 import ImageNode from './components/nodes/ImageNode.vue'
 import VideoNode from './components/nodes/VideoNode.vue'
 import GroupNode from './components/nodes/GroupNode.vue'
@@ -101,9 +102,9 @@ const hideImagePanel = computed(() => {
 })
 const imgPanelPos = ref<{ x: number; y: number } | null>(null)
 const imgPrompt = ref('')
-const imgMode = ref('flux')
+const imgMode = ref<string>(DEFAULT_CANVAS_IMAGE_MODEL)
 const imgScale = ref('1:1')
-const imgSize = ref('1024x1024')
+const imgSize = ref(getDefaultSizeForMode(DEFAULT_CANVAS_IMAGE_MODEL))
 const imgBackground = ref('auto')
 const imgRefImages = ref<string[]>([])
 const imgStyleRefImages = ref<string[]>([])
@@ -121,6 +122,7 @@ const videoMode = ref('luma')
 const videoAspect = ref('3:4')
 const videoSeconds = ref(10)
 const videoResolution = ref('720p')
+const videoInputType = ref<'reference' | 'head-tail'>('reference')
 const videoHeadImage = ref<string | null>(null)
 const videoTailImage = ref<string | null>(null)
 const videoRefImages = ref<string[]>([])
@@ -267,17 +269,17 @@ onMounted(() => {
       imgActiveNodeId.value = node.id
       updateImagePanelPosition()
       imgPrompt.value = ''
-      imgMode.value = 'flux'
+      imgMode.value = DEFAULT_CANVAS_IMAGE_MODEL
       imgScale.value = '1:1'
-      imgSize.value = '1024x1024'
+      imgSize.value = getDefaultSizeForMode(DEFAULT_CANVAS_IMAGE_MODEL)
       try {
         const info: any = (findNode(node.id)?.data as any)?.imgGenInfo
         if (info) {
           imgPrompt.value = info?.prompt || ''
-          imgMode.value = info?.mode || 'flux'
-          imgBackground.value = info?.background || 'auto'
-          if (imgMode.value === 'dola-seedream-5-5-261028') imgSize.value = info?.size || '2K'
-          if (imgMode.value === 'seedream') { imgSize.value = info?.size || '1024x1024' } else { imgScale.value = info?.scale || '1:1' }
+          imgMode.value = info.mode || DEFAULT_CANVAS_IMAGE_MODEL
+          imgBackground.value = info.background || 'auto'
+          imgSize.value = info.size || getDefaultSizeForMode(imgMode.value)
+          imgScale.value = info.scale || '1:1'
           const refs: string[] = Array.isArray(info?.referenceImages) ? info.referenceImages.filter((u: any) => !!u) : (Array.isArray(info?.refImages) ? info.refImages.filter((u: any) => !!u) : [])
           imgRefImages.value = refs
           imgStyleRefImages.value = Array.isArray(info?.styleReferenceImages) ? info.styleReferenceImages.filter((u: any) => !!u).slice(0, 5) : []
@@ -297,6 +299,7 @@ onMounted(() => {
       try {
         const info: any = (findNode(node.id)?.data as any)?.videoGenInfo
         videoPrompt.value = info?.prompt || ''
+        videoInputType.value = info?.videoInputType === 'head-tail' ? 'head-tail' : 'reference'
         videoHeadImage.value = info?.headImage || null
         videoTailImage.value = info?.tailImage || null
         videoMode.value = info?.mode || 'luma'
@@ -393,7 +396,7 @@ defineExpose({ createCopy, fit })
 <template>
   <div class="w-full relative" :class="props.fitContainer ? 'h-full' : 'h-[calc(100vh-var(--app-header-height,0px))]'">
     <div v-if="initialLoading" class="fixed inset-0 z-[2000] flex flex-col gap-5 items-center justify-center bg-white/80 dark:bg-black/50" role="status" aria-live="polite" aria-busy="true">
-      <img class="openflower-logo-spinner" src="/logo.svg" width="64" height="64" alt="">
+      <img class="openflower-logo-spinner" src="/logo-dark.svg" width="64" height="64" alt="">
       <span>正在加载画布...</span>
     </div>
     <div v-else-if="loadError" class="fixed inset-0 z-[2000] flex items-center justify-center">
@@ -478,6 +481,7 @@ defineExpose({ createCopy, fit })
         embedded
         :activeId="videoActiveNodeId"
         :pos="null"
+        :video-input-type="videoInputType"
         :headImage="videoHeadImage"
         :tailImage="videoTailImage"
         :refImages="videoRefImages"

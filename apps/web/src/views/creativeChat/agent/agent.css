@@ -1,4 +1,5 @@
 .creative-agent {
+  position: relative;
   min-width: 0;
   overflow: hidden;
 }
@@ -186,8 +187,6 @@
 }
 .ca-timeline.is-empty {
   display: flex;
-  align-items: center;
-  justify-content: center;
 }
 .ca-welcome {
   width: 100%;
@@ -523,10 +522,6 @@
   align-items: center;
   gap: 9px;
   margin-bottom: 15px;
-}
-.ca-response-heading > svg {
-  font-size: 24px;
-  color: var(--cc-accent);
 }
 .ca-response-heading strong {
   font-size: 12px;
@@ -945,19 +940,20 @@
     display: none;
   }
   .ca-timeline {
-    padding: 22px 16px;
+    padding: 16px;
   }
   .ca-welcome {
-    padding: 10px 0;
+    padding: 0;
   }
   .ca-welcome-mark {
     width: 40px;
     height: 40px;
     font-size: 34px;
-    margin-bottom: 14px;
+    margin-bottom: 8px;
   }
   .ca-eyebrow {
     font-size: 8px;
+    margin-bottom: 10px;
   }
   .ca-welcome h2 {
     font-size: 31px;
@@ -973,7 +969,7 @@
   }
   .ca-starters {
     gap: 8px;
-    margin-top: 25px;
+    margin-top: 16px;
   }
   .ca-starters strong {
     font-size: 11px;
@@ -1086,11 +1082,8 @@
     transition: none !important;
   }
 }
-.creative-agent.is-embedded .ca-header {
-  padding-right: 190px;
-}
-@media (max-width: 760px) {
-  .creative-agent.is-embedded .ca-header > div:last-child {
-    display: none;
+@media (min-width: 1024px) {
+  .ca-header {
+    padding-right: var(--studio-account-space, 30px);
   }
 }

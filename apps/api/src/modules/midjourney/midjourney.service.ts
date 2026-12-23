@@ -570,6 +570,7 @@ export class MidjourneyService {
       // 除了mj和niji外的其他模型都按flux方式处理
       if (drawInfo.mode !== 'v' && drawInfo.mode !== 'niji') {
         const { version, prompt, scale, size, image } = drawInfo;
+        const km = kmMediaContext.getStore();
         let normalizedOptions: any = {};
         try { normalizedOptions = drawInfo.extend ? JSON.parse(drawInfo.extend) : {}; } catch {}
 
@@ -588,6 +589,9 @@ export class MidjourneyService {
             || (supportsDataUrl && /^data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/.test(u))
           ));
           if (filtered.length < raw.length) {
+            if (km?.km.upstream === 'qwen-image-2.0') {
+              throw new HttpException('千问参考图未上传完成或地址无效，请重新上传', HttpStatus.BAD_REQUEST);
+            }
             midjourneyLogger.warn('invalid_image_url_filtered', {
               id: drawInfo.id,
               removed: raw.length - filtered.length,
@@ -635,8 +639,9 @@ export class MidjourneyService {
           imageReferences: normalizedOptions.images,
           verifyAcceleratedImages: true,
         });
-        const km = kmMediaContext.getStore();
-        if (km) return await sendKmImage(km, body, { ...normalizedOptions, prompt, scale: normalizedOptions.aspectRatio || scale, size: normalizedOptions.resolution || size });
+        if (km) return await sendKmImage(km, body, {
+          ...normalizedOptions, prompt, scale: normalizedOptions.aspectRatio || scale, size: normalizedOptions.resolution || size,
+        }, this.globalConfigService);
         midjourneyLogger.debug('provider_request', { id: drawInfo.id, provider: version, url: resUrl, body });
 
         // 执行请求（重试 + 阶梯超时 + keepAlive: false）

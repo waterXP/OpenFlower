@@ -3,7 +3,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import UserInfo from './UserInfo.vue'
 import OpenFlowerTopNav from './OpenFlowerTopNav.vue'
-import { useAppStore } from '@/store'
+import { useAppStore, useAuthStore } from '@/store'
+import { ROUTE_PATHS } from '@/router/paths'
 import { useBasicLayout } from '@/hooks/useBasicLayout'
 import lightDarkLogo from '@/components/lightDarkLogo.vue'
 import { setLocale } from '@/locales'
@@ -17,6 +18,7 @@ const props = defineProps<{ showUser?: boolean }>()
 
 const route = useRoute()
 const appStore = useAppStore()
+const authStore = useAuthStore()
 const { isMobile } = useBasicLayout()
 
 const showLangDropdown = ref(false)
@@ -59,26 +61,21 @@ function switchLanguage(lang: Language) {
   <header class="openflower-header">
     <div class="openflower-header__inner">
       <div class="openflower-header__left">
-        <a
-          href="/home"
+        <component
+          :is="authStore.isLogin ? 'span' : 'a'"
+          :href="authStore.isLogin ? undefined : ROUTE_PATHS.home"
           class="openflower-header__brand"
-          aria-label="返回 OpenFlower 首页"
-          @click="mobileMenuOpen = false"
+          :aria-label="authStore.isLogin ? undefined : `返回 ${authStore.siteName} 首页`"
+          :title="authStore.siteName"
         >
           <lightDarkLogo disable-link :h="32" />
-          <span class="openflower-header__brand-name">OpenFlower</span>
-        </a>
+          <span class="openflower-header__brand-name">{{ authStore.siteName }}</span>
+        </component>
 
         <OpenFlowerTopNav v-if="!isMobile" :items="navigationItems" />
       </div>
 
       <div class="openflower-header__actions">
-        <RouterLink
-          v-if="!navigationItems.some(item => item.href.split(/[?#]/, 1)[0] === '/creative-chat')"
-          to="/creative-chat"
-          class="header-creative-link"
-          :aria-current="route.path === '/creative-chat' ? 'page' : undefined"
-        ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5ZM20 2v4m-2-2h4" /></svg><span>对话创作</span></RouterLink>
         <div
           v-if="!isMobile"
           class="language-menu"
@@ -142,12 +139,6 @@ function switchLanguage(lang: Language) {
         id="openflower-mobile-navigation"
         class="mobile-menu-panel"
       >
-        <RouterLink
-          v-if="!navigationItems.some(item => item.href.split(/[?#]/, 1)[0] === '/creative-chat')"
-          to="/creative-chat"
-          class="mobile-creative-link"
-          @click="mobileMenuOpen = false"
-        >对话创作</RouterLink>
         <OpenFlowerTopNav :items="navigationItems" mobile @select="mobileMenuOpen = false" />
 
         <div class="mobile-menu-panel__languages" aria-label="语言切换">
@@ -166,13 +157,6 @@ function switchLanguage(lang: Language) {
     </Transition>
   </header>
 </template>
-
-<style scoped>
-.header-creative-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border: 1px solid rgba(237,207,131,.22); border-radius: 7px; color: var(--brand-accent, #edcf83); font-size: 12px; white-space: nowrap; text-decoration: none; }
-.header-creative-link:hover, .header-creative-link[aria-current="page"] { background: rgba(237,207,131,.1); }
-.mobile-creative-link { display: flex; align-items: center; min-height: 44px; padding: 0 14px; margin-bottom: 4px; border-radius: 10px; color: var(--brand-accent, #edcf83); background: rgba(237,207,131,.08); font-size: 15px; text-decoration: none; }
-@media (max-width: 767px) { .header-creative-link { display: none; } }
-</style>
 
 <style scoped>
 .openflower-header {
@@ -222,11 +206,18 @@ function switchLanguage(lang: Language) {
   padding: 2px 4px 2px 0;
   border: 0;
   background: transparent;
+}
+
+a.openflower-header__brand {
   cursor: pointer;
   transition: opacity 160ms ease;
 }
 
 .openflower-header__brand-name {
+  max-width: min(18vw, 240px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: rgb(250 250 250);
   font-size: 16px;
   font-weight: 650;
@@ -234,8 +225,8 @@ function switchLanguage(lang: Language) {
   line-height: 1;
 }
 
-.openflower-header__brand:hover,
-.openflower-header__brand:focus-visible {
+a.openflower-header__brand:hover,
+a.openflower-header__brand:focus-visible {
   opacity: 0.82;
   outline: none;
 }

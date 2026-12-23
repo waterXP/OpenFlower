@@ -1,3 +1,4 @@
+import { resolveSiteName } from "@openflower/ui/home"
 import { defineStore } from "pinia"
 import { useChatStore } from "../chat"
 
@@ -26,7 +27,7 @@ export const useAuthStore = defineStore("auth-store", {
     isAuthorizedLogin: (state: AuthState) => isAuthorizedLoginToken(state.token),
     isEmbeddedAuthorizedLogin: (state: AuthState) => isEmbeddedAuthorizedLoginToken(state.token),
     siteName(state) {
-      return state.globalConfig.siteName || "OpenFlower"
+      return resolveSiteName(state.globalConfig.siteName)
     },
   },
 

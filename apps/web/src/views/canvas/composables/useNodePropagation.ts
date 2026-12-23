@@ -1,13 +1,6 @@
+import { orderConnectedRefs } from './utils/canvasImageReferences'
 import { isSeedance25CanvasMode } from './utils/seedance25Canvas'
 export function useNodePropagation(deps: { findNode: (id: string) => any; updateNodeData: (id: string, data: any) => void; safeSendCanvasCollabEvent?: (type: string, payload: any) => void }) {
-  function orderConnectedRefs(connected: string[], savedOrder: string[]) {
-    const current = Array.from(new Set((connected || []).map((u) => String(u || '').trim()).filter(Boolean)))
-    const saved = Array.from(new Set((savedOrder || []).map((u) => String(u || '').trim()).filter(Boolean)))
-    const kept = saved.filter((u) => current.includes(u))
-    const added = current.filter((u) => !kept.includes(u))
-    return [...kept, ...added]
-  }
-
   function getUpstreamOutputs(edges: any[], targetId: string): Array<{ label: string; value: string }> {
     const list: Array<{ label: string; value: string }> = []
     for (const e of edges as any[]) {
@@ -72,6 +65,7 @@ export function useNodePropagation(deps: { findNode: (id: string) => any; update
       const node = deps.findNode(tid as string)
       // 重新计算该 target 当前所有上游 image 节点的 url 快照（含本次更新后的新 url）
       const connected = getConnectedImageRefs(edges, tid as string)
+      const uploads: string[] = node?.data?.uploadedReferenceImages || []
 
       if ((node as any)?.type === 'image') {
         const prev: any = (node as any)?.data?.imgGenInfo || {}
@@ -80,9 +74,8 @@ export function useNodePropagation(deps: { findNode: (id: string) => any; update
         const styleRefs = Array.isArray(prev?.styleReferenceImages) ? prev.styleReferenceImages : []
         const charRefs = Array.isArray(prev?.characterReferenceImages) ? prev.characterReferenceImages : []
         const omniRefs = Array.isArray(prev?.omniReferenceImages) ? prev.omniReferenceImages : []
-        const ordered = orderConnectedRefs(connected, Array.isArray(prev?.referenceImages) ? prev.referenceImages : [])
-        const filtered = ordered.filter((u: string) => !styleRefs.includes(u) && !charRefs.includes(u) && !omniRefs.includes(u))
-        const list = (prev?.mode === 'midjourney' || prev?.mode === 'Midjourney') ? filtered.slice(0, 5) : filtered
+        const ordered = orderConnectedRefs(connected, prev.referenceImages, uploads)
+        const list = ordered.filter((u: string) => !styleRefs.includes(u) && !charRefs.includes(u) && !omniRefs.includes(u))
 
         const patch = { imgGenInfo: { ...prev, referenceImages: list, linkedImages: newLinked, time: Date.now() } } as any
         deps.updateNodeData(tid as string, patch)
@@ -98,15 +91,15 @@ export function useNodePropagation(deps: { findNode: (id: string) => any; update
         let h = (prev?.headImage as string | null) ?? null
         let t = (prev?.tailImage as string | null) ?? null
         const isStale = (u: string | null) =>
-          !!u && prevLinked !== null && prevLinked.includes(u as string) && !connected.includes(u as string)
+          !!u && !uploads.includes(u) && prevLinked !== null && prevLinked.includes(u as string) && !connected.includes(u as string)
         const hStale = isStale(h)
         const tStale = isStale(t)
         if (hStale) h = url
         if (tStale) t = url
 
-        let list = orderConnectedRefs(connected, Array.isArray(prev?.referenceImages) ? prev.referenceImages : [])
+        let list = orderConnectedRefs(connected, prev.referenceImages, uploads)
 
-        if (String(prev?.mode || '') === 'wan2.6') {
+        if (String(prev?.mode || '') === 'wan2.6' && !(uploads.length && prev.videoInputType === 'reference')) {
           // wan2.6 专属：仅在没有发生替换时，按原"首次连线即填入 head/tail"语义兜底
           if (!hStale && !tStale) {
             if (!h) h = url

@@ -57,3 +57,20 @@ export async function readLocalImage(filename: string, remaining: number) {
     throw new BadRequestException('本地参考图无法读取，请重新上传图片');
   }
 }
+
+// Share the read budget across a whole request and never fetch an arbitrary LAN URL.
+export async function inlineLocalImages(urls: string[], bases: string[]): Promise<string[]> {
+  let remaining = maxAttachmentBytes;
+  const result: string[] = [];
+  for (const url of urls) {
+    const filename = localImageFilename(url, bases);
+    if (!filename) {
+      result.push(url);
+      continue;
+    }
+    const image = await readLocalImage(filename, remaining);
+    remaining -= image.bytes.length;
+    result.push(`data:${image.mime};base64,${image.bytes.toString('base64')}`);
+  }
+  return result;
+}

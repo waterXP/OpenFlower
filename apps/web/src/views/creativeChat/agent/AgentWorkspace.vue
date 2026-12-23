@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { brandImage } from '@openflower/ui/home'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { NSelect } from 'naive-ui'
 import { v4 as newId } from 'uuid'
@@ -302,7 +303,8 @@ function onScroll() {
   if (el) following.value = el.scrollHeight - el.scrollTop - el.clientHeight < 120
 }
 function scrollToBottom() {
-  if (timeline.value && following.value) timeline.value.scrollTop = timeline.value.scrollHeight
+  if (timeline.value && following.value)
+    timeline.value.scrollTop = activeSession.value?.runs.length ? timeline.value.scrollHeight : 0
 }
 watch(
   () => [
@@ -337,15 +339,11 @@ watch(() => auth.userInfo.km?.hasModelPreferences, loadModels)
 onMounted(loadModels)
 </script>
 <template>
-  <div
-    class="creative-chat creative-agent"
-    :class="{ 'is-embedded': auth.isAuthorizedLogin }"
-    @keydown.esc="sidebarOpen = false"
-  >
+  <div class="creative-chat creative-agent" @keydown.esc="sidebarOpen = false">
     <button v-if="sidebarOpen" class="ca-backdrop" aria-label="关闭创作历史" @click="sidebarOpen = false" />
     <aside id="agent-history" class="ca-sidebar" :class="{ 'is-open': sidebarOpen }">
       <div class="ca-brand">
-        <img src="/logo.svg" alt="" /><strong>创作空间</strong><span>AGENT</span
+        <img :src="previewMediaUrl(brandImage('darkClientLogoPath', auth.globalConfig))" alt="" /><strong>创作空间</strong><span>AGENT</span
         ><button class="ca-mobile" aria-label="关闭历史" @click="sidebarOpen = false"><Icon icon="x" /></button>
       </div>
       <button class="ca-new" :disabled="uploading" @click="newSession">
@@ -373,7 +371,7 @@ onMounted(loadModels)
         <small>对话记录保存在当前浏览器<br />登录账号之间相互独立</small>
       </div>
     </aside>
-    <main class="ca-main">
+    <section class="ca-main" aria-labelledby="creative-chat-title">
       <header class="ca-header">
         <div>
           <button
@@ -385,7 +383,7 @@ onMounted(loadModels)
           >
             <Icon icon="layout-sidebar-left-expand" />
           </button>
-          <h1>对话创作</h1>
+          <h1 id="creative-chat-title">对话创作</h1>
           <span class="ca-agent-label">Agent</span>
         </div>
         <div>
@@ -427,7 +425,7 @@ onMounted(loadModels)
             </div>
             <div class="ca-response">
               <div class="ca-response-heading">
-                <Icon icon="flower" /><strong>OpenFlower</strong
+                <img :src="previewMediaUrl(brandImage('robotAvatar', auth.globalConfig))" width="20" height="20" alt="" /><strong>{{ auth.siteName }}</strong
                 ><span :class="{ 'is-working': runningId === run.id }">{{ runLabel(run) }}</span>
               </div>
               <p v-for="(message, index) in run.messages" :key="index" class="ca-message">{{ message }}</p>
@@ -580,6 +578,6 @@ onMounted(loadModels)
           @change="upload(($event.target as HTMLInputElement).files)"
         />
       </div>
-    </main>
+    </section>
   </div>
 </template>

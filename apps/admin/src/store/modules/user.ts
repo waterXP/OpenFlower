@@ -11,6 +11,7 @@ const useUserStore = defineStore(
     const menuStore = useMenuStore()
 
     const username = ref(localStorage.username ?? '')
+    const avatar = ref('')
     const token = ref(localStorage.token ?? '')
     const failure_time = ref(localStorage.failure_time ?? '')
     const permissions = ref<string[]>([])
@@ -38,6 +39,7 @@ const useUserStore = defineStore(
       localStorage.removeItem('username')
       localStorage.removeItem('token')
       localStorage.removeItem('failure_time')
+      avatar.value = ''
       username.value = ''
       token.value = ''
       failure_time.value = ''
@@ -50,6 +52,7 @@ const useUserStore = defineStore(
       const { userInfo } = res.data
       localStorage.setItem('username', userInfo.username)
       const { role } = userInfo
+      avatar.value = userInfo.avatar || ''
       username.value = userInfo.username
       if (!['admin', 'super'].includes(role)) {
         ElMessage.error('您没有权限访问该系统!!!')
@@ -64,6 +67,7 @@ const useUserStore = defineStore(
       const { userInfo } = res.data
       const { username: name } = userInfo
       localStorage.setItem('username', name)
+      avatar.value = userInfo.avatar || ''
       username.value = name
 
       permissions.value = [
@@ -84,6 +88,7 @@ const useUserStore = defineStore(
 
     return {
       username,
+      avatar,
       token,
       permissions,
       isLogin,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { NModal } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -17,6 +17,7 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const brand = computed(() => ({ siteName: authStore.siteName }))
 const phase = ref<'preparing' | 'consent' | 'submitting' | 'cancelled' | 'error'>('preparing')
 const pending = ref<ModelsellSsoConsent | null>(null)
 const errorMessage = ref('')
@@ -88,23 +89,23 @@ function closeConsent(show: boolean) {
   <main class="min-h-screen bg-[#0b0d10] text-white flex items-center justify-center px-6">
     <section class="max-w-md text-center" role="status" aria-live="polite">
       <div v-if="phase === 'preparing' || phase === 'submitting'" class="mx-auto mb-5 size-10 rounded-full border-2 border-white/20 border-t-white animate-spin" />
-      <h1 class="text-xl font-semibold">{{ t('creation.consent.title') }}</h1>
+      <h1 class="text-xl font-semibold">{{ t('creation.consent.title', brand) }}</h1>
       <p v-if="phase === 'preparing' || phase === 'submitting'" class="mt-3 text-sm text-white/60">{{ t('creation.embed.entering') }}</p>
       <p v-else-if="phase === 'cancelled'" class="mt-3 text-sm text-white/60">{{ t('creation.consent.cancelled') }}</p>
       <template v-else-if="phase === 'error'">
         <p class="mt-3 text-sm text-white/80">{{ errorMessage }}</p>
-        <p class="mt-3 text-sm text-white/60">{{ t('creation.consent.restart') }}</p>
+        <p class="mt-3 text-sm text-white/60">{{ t('creation.consent.restart', brand) }}</p>
       </template>
     </section>
     <NModal
       :show="phase === 'consent'"
       preset="card"
-      :title="t('creation.consent.title')"
+      :title="t('creation.consent.title', brand)"
       :mask-closable="false"
       style="width: calc(100% - 32px); max-width: 480px"
       @update:show="closeConsent"
     >
-      <p class="text-sm leading-6">{{ t('creation.consent.description') }}</p>
+      <p class="text-sm leading-6">{{ t('creation.consent.description', brand) }}</p>
       <div class="my-5 rounded-xl border border-current/10 bg-current/5 p-4 text-sm break-words">
         <p>{{ pending?.siteOrigin }}</p>
         <p v-if="pending?.username" class="mt-2">{{ pending.username }}</p>
@@ -112,9 +113,9 @@ function closeConsent(show: boolean) {
       </div>
       <ul class="list-disc pl-5 space-y-3 text-sm leading-6">
         <li>{{ t('creation.consent.identity') }}</li>
-        <li>{{ t('creation.consent.account') }}</li>
-        <li>{{ t('creation.consent.credential') }}</li>
-        <li v-if="pending?.workspaceManagementRequired">{{ t('creation.consent.workspaceManagement') }}</li>
+        <li>{{ t('creation.consent.account', brand) }}</li>
+        <li>{{ t('creation.consent.credential', brand) }}</li>
+        <li v-if="pending?.workspaceManagementRequired">{{ t('creation.consent.workspaceManagement', brand) }}</li>
       </ul>
       <div class="mt-6 flex justify-end gap-3">
         <button type="button" class="rounded-lg border border-current/20 px-4 py-2 text-sm" @click="decide(false)">{{ t('creation.consent.cancel') }}</button>

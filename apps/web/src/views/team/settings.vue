@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { userAvatar } from '@openflower/ui/home'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { ref, onMounted, computed } from 'vue'
 import { useMessage, NInput, NAvatar, NTable, NModal, NSkeleton } from 'naive-ui'
 import { useAuthStore } from '@/store'
@@ -124,7 +126,7 @@ onMounted(load)
       <!-- Owner Info -->
       <div class="flex items-center gap-4 p-4 rounded-xl bg-white/5 border border-white/5 mb-6">
         <NSkeleton v-if="loading" circle width="48px" height="48px" class="bg-white/10" />
-        <NAvatar v-else :src="auth.userInfo.avatar" :size="48" class="border-2 border-white/10" />
+        <NAvatar v-else :src="previewMediaUrl(userAvatar(auth.userInfo.avatar))" :size="48" class="border-2 border-white/10" />
 
         <div v-if="loading" class="flex flex-col gap-2">
            <NSkeleton width="100px" height="20px" class="bg-white/10" />
@@ -159,7 +161,7 @@ onMounted(load)
           </thead>
           <tbody>
             <tr v-for="m in members" :key="m.id">
-              <td><NAvatar :src="m.user?.avatar" size="small" /></td>
+              <td><NAvatar :src="previewMediaUrl(userAvatar(m.user?.avatar))" size="small" /></td>
               <td><span class="text-gray-200">{{ m.user?.username }}</span></td>
               <td>
                 <span class="px-2 py-0.5 rounded text-xs" :class="m.role === 'owner' ? 'bg-teal-500/10 text-teal-400' : 'bg-white/5 text-gray-400'">
@@ -191,7 +193,7 @@ onMounted(load)
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div v-for="tm in joinedTeamsMine" :key="tm.teamId" class="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5 hover:border-white/10 transition-colors">
           <div class="flex items-center gap-3">
-            <NAvatar :src="tm.owner?.avatar" />
+            <NAvatar :src="previewMediaUrl(userAvatar(tm.owner?.avatar))" />
             <div>
               <div class="font-medium text-white">{{ tm.team?.name || ('#' + tm.teamId) }}</div>
               <div class="text-xs text-gray-500">{{ t('userCenter.teamOwner') }}{{ tm.owner?.username || tm.team?.ownerId }}</div>
@@ -212,7 +214,7 @@ onMounted(load)
         <div v-if="noResult" class="text-gray-500 text-xs text-center py-4">{{ t('userCenter.userNotFound') }}</div>
         <div v-if="searchResult" class="flex items-center justify-between p-3 rounded-lg bg-white/5 border border-white/5 mt-2">
           <div class="flex items-center gap-3">
-            <NAvatar :src="searchResult.avatar" />
+            <NAvatar :src="previewMediaUrl(userAvatar(searchResult.avatar))" />
             <div class="font-medium text-white">{{ searchResult.username }}</div>
           </div>
           <button class="px-3 py-1 rounded bg-teal-500/10 hover:bg-teal-500/20 text-teal-400 text-xs transition-colors" @click="addMember">{{ t('userCenter.add') }}</button>

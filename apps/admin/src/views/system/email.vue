@@ -147,21 +147,21 @@ onMounted(() => {
         <el-row>
           <el-col :xs="24" :md="20" :lg="15" :xl="12">
             <el-form-item label="注册验证码下发邮件标题" prop="registerVerifyEmailTitle">
-              <el-input v-model="formInline.registerVerifyEmailTitle" placeholder="默认标题: OpenFlower团队验证码" clearable />
+              <el-input v-model="formInline.registerVerifyEmailTitle" placeholder="默认标题: KM Flower 账号验证" clearable />
             </el-form-item>
           </el-col>
         </el-row>
         <el-row>
           <el-col :xs="24" :md="20" :lg="15" :xl="12">
             <el-form-item label="注册验证码下发邮件来源" prop="registerVerifyEmailFrom">
-              <el-input v-model="formInline.registerVerifyEmailFrom" placeholder="邮件尾部来源 From: (默认： OpenFlower)" clearable />
+              <el-input v-model="formInline.registerVerifyEmailFrom" placeholder="邮件尾部来源（默认 KM Flower）" clearable />
             </el-form-item>
           </el-col>
         </el-row>
         <el-row>
           <el-col :xs="24" :md="20" :lg="15" :xl="12">
             <el-form-item label="注册时下发邮件详细内容" prop="registerVerifyEmailDesc">
-              <el-input v-model="formInline.registerVerifyEmailDesc" type="textarea" :rows="3" placeholder="默认内容(欢迎使用OpenFlower团队AI团队的产品服务,请在三十分钟内完成你的账号激活,点击以下按钮激活您的账号) | 发送的邮件内容、会追加一个激活按钮、详细内容请查看文档。    " clearable />
+              <el-input v-model="formInline.registerVerifyEmailDesc" type="textarea" :rows="3" placeholder="欢迎使用 KM Flower，请在五分钟内完成账号激活。邮件会自动附上激活按钮。" clearable />
             </el-form-item>
           </el-col>
         </el-row>
@@ -183,14 +183,14 @@ onMounted(() => {
         <el-row>
           <el-col :xs="24" :md="20" :lg="15" :xl="12">
             <el-form-item label="注册成功通知页标题内容" prop="registerSuccessEmailTitle">
-              <el-input v-model="formInline.registerSuccessEmailTitle" placeholder="默认标题: OpenFlower团队账户激活成功" clearable />
+              <el-input v-model="formInline.registerSuccessEmailTitle" placeholder="默认标题: KM Flower 账号激活成功" clearable />
             </el-form-item>
           </el-col>
         </el-row>
         <el-row>
           <el-col :xs="24" :md="20" :lg="15" :xl="12">
             <el-form-item label="注册成功通知页团队名称" prop="registerSuccessEmailTeamName">
-              <el-input v-model="formInline.registerSuccessEmailTeamName" placeholder="邮件尾部来源 From: (默认： OpenFlower)" clearable />
+              <el-input v-model="formInline.registerSuccessEmailTeamName" placeholder="邮件尾部来源（默认 KM Flower）" clearable />
             </el-form-item>
           </el-col>
         </el-row>
@@ -209,14 +209,14 @@ onMounted(() => {
         <el-row>
           <el-col :xs="24" :md="20" :lg="15" :xl="12">
             <el-form-item label="注册失败通知页标题内容" prop="registerFailEmailTitle">
-              <el-input v-model="formInline.registerFailEmailTitle" placeholder="默认标题: OpenFlower团队账户激活失败" clearable />
+              <el-input v-model="formInline.registerFailEmailTitle" placeholder="默认标题: KM Flower 账号激活失败" clearable />
             </el-form-item>
           </el-col>
         </el-row>
         <el-row>
           <el-col :xs="24" :md="20" :lg="15" :xl="12">
             <el-form-item label="注册失败通知页团队名称" prop="registerFailEmailTeamName">
-              <el-input v-model="formInline.registerFailEmailTeamName" placeholder="邮件尾部来源 From: (默认： OpenFlower)" clearable />
+              <el-input v-model="formInline.registerFailEmailTeamName" placeholder="邮件尾部来源（默认 KM Flower）" clearable />
             </el-form-item>
           </el-col>
         </el-row>

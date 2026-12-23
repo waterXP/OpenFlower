@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { canvasFeatures } from '@/constants/canvasFeatures'
 import { t } from '@/locales'
 import {
   TextOutline,
@@ -182,7 +183,7 @@ const emit = defineEmits<{
       {{ t('canvas.leftToolbar.history') }}
     </n-tooltip>
 
-    <n-tooltip placement="right">
+    <n-tooltip v-if="canvasFeatures.commentEntries" placement="right">
       <template #trigger>
         <n-button quaternary circle @click="emit('add-comment')">
           <n-icon size="20"><ChatbubbleEllipsesOutline /></n-icon>

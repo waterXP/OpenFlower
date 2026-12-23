@@ -13,7 +13,7 @@ const presetOptions = computed(() => props.capabilities.presets.map(value => ({ 
 const taskOptions = computed(() => (form.value.inputType === 'head-tail' ? [] : props.capabilities.taskTypes).map(value => ({ label: videoTaskTypeLabels[value] || value, value })))
 const outputOptions = computed(() => props.capabilities.outputFormats.map(value => ({ label: value.toUpperCase(), value })))
 const sourceVideoTask = computed(() => ['edit', 'extend'].includes(form.value.taskType))
-const requiresAdaptive = computed(() => Boolean(props.capabilities.taskTypes.length) && (sourceVideoTask.value || (form.value.inputType === 'head-tail' && Boolean(form.value.headImage || form.value.tailImage))))
+const requiresAdaptive = computed(() => Boolean(props.capabilities.adaptiveFrameRatio) && (sourceVideoTask.value || (form.value.inputType === 'head-tail' && Boolean(form.value.headImage || form.value.tailImage))))
 watch(requiresAdaptive, value => { if (value) form.value.ratio = 'adaptive' })
 watch(() => form.value.inputType, value => { if (value === 'head-tail') form.value.taskType = 'auto' })
 watch(() => form.value.taskType, value => {
@@ -29,13 +29,13 @@ watch(() => form.value.draft, value => {
   <div class="generic-video-panel">
     <section v-if="!hideMedia && (capabilities.supportsHeadImage || capabilities.supportsRefImages || capabilities.supportsRefVideo || capabilities.supportsAudio)" class="generic-video-section">
       <header><span>REFERENCE</span><small>可选素材</small></header>
-      <n-radio-group v-if="capabilities.supportsHeadImage && capabilities.supportsRefImages" v-model:value="form.inputType" :disabled="readonly || sourceVideoTask">
+      <n-radio-group v-if="capabilities.supportsHeadImage && (capabilities.supportsRefImages || capabilities.supportsRefVideo || capabilities.supportsAudio)" v-model:value="form.inputType" :disabled="readonly || sourceVideoTask">
         <n-radio-button value="reference">参考素材</n-radio-button><n-radio-button value="head-tail">首尾帧</n-radio-button>
       </n-radio-group>
       <template v-if="form.inputType === 'head-tail'">
         <div v-if="capabilities.supportsHeadImage" class="generic-video-field"><strong>首帧图片</strong><WishUpload v-model:url="form.headImage" :file-size="30" :max="1" :astrict-types="imageUploadTypes" /></div>
         <div v-if="capabilities.supportsTailImage" class="generic-video-field"><strong>尾帧图片（可选）</strong><WishUpload v-model:url="form.tailImage" :file-size="30" :max="1" :astrict-types="imageUploadTypes" /></div>
-        <p v-if="capabilities.taskTypes.length">画面比例会跟随首帧自动调整。</p>
+        <p v-if="capabilities.adaptiveFrameRatio">画面比例会跟随首帧自动调整。</p>
       </template>
       <template v-else>
       <div v-if="capabilities.supportsRefImages" class="generic-video-field">

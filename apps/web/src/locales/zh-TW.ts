@@ -1,3 +1,4 @@
+import { DEFAULT_SITE_NAME } from '@openflower/ui/home'
 export default {
   common: {
     add: '新增',
@@ -253,7 +254,7 @@ export default {
       advancedWorkflow: '高級工作流',
       toolkitDesc: '去背、高清放大、局部重繪等專業工具',
       workflow: '工作流',
-      lovagents: 'OpenFlower 工作流',
+      lovagents: `${DEFAULT_SITE_NAME} 工作流`,
       storyDesc: '在這個無限空間中，與 AI 一起講述您的故事'
     },
     workflow: {

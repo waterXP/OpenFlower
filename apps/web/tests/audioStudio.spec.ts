@@ -63,7 +63,7 @@ describe('audio studio interactions', () => {
     mocks.createAudioGeneration.mockRejectedValueOnce(new Error('KM 音频请求超时'))
     const wrapper = createWrapper(); await flushPromises()
     expect(wrapper.text()).toContain('Vivi · 女声')
-    expect(wrapper.find('.generate-action').text()).toContain('KM 计费')
+    expect(wrapper.get('.generate-action').text()).toBe('生成音频')
     await wrapper.find('textarea').setValue('你好')
     await wrapper.find('.generate-action').trigger('click'); await flushPromises()
     expect(mocks.createAudioGeneration).toHaveBeenCalledExactlyOnceWith({ model: 'seed-tts-2.0', text: '你好', voice, speed: 1, format: 'wav' })

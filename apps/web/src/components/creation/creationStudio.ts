@@ -9,17 +9,18 @@ export interface CreationNavItem {
 
 export const CREATION_NAV_ITEMS: CreationNavItem[] = [
   { label: '对话', labelKey: 'creation.nav.chat', path: '/chat', icon: 'tabler:message-circle' },
+  { label: '对话创作', labelKey: 'creation.nav.creativeChat', path: '/creative-chat', icon: 'tabler:sparkles' },
   { label: '图片', labelKey: 'creation.nav.image', path: '/image', icon: 'tabler:photo' },
   { label: '视频', labelKey: 'creation.nav.video', path: '/video', icon: 'tabler:video' },
+  { label: '画布', labelKey: 'creation.nav.canvas', path: '/projects', icon: 'tabler:layout-board' },
   { label: '音乐', labelKey: 'creation.nav.music', path: '/music', icon: 'tabler:music' },
   { label: '音频', labelKey: 'creation.nav.audio', path: '/audio', icon: 'tabler:wave-sine' },
   { label: '3D', labelKey: 'creation.nav.modeling', path: '/modeling', icon: 'tabler:cube' },
-  { label: '画布', labelKey: 'creation.nav.canvas', path: '/projects', icon: 'tabler:layout-board' },
 ]
 
 export const CREATION_COMPACT_BREAKPOINT = 1024
 export const CREATION_PANEL_SECTIONS = ['model', 'prompt', 'references', 'settings', 'advanced'] as const
-export const CREATION_STUDIO_ROUTES = ['/chat', '/image', '/video', '/music', '/audio', '/modeling'] as const
+export const CREATION_STUDIO_ROUTES = ['/chat', '/creative-chat', '/image', '/video', '/music', '/audio', '/modeling'] as const
 
 export function isCreationStudioRoute(path: string): boolean {
   return CREATION_STUDIO_ROUTES.some(route => path === route || path.startsWith(`${route}/`))

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { brandDefaults, brandImage } from '@openflower/ui/home'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { computed, ref, watch } from 'vue'
 import { useIsDark } from '@/hooks/useIsDark'
 import { useAuthStore } from '@/store'
@@ -14,29 +16,23 @@ withDefaults(
   },
 )
 
-const isDrak = useIsDark()
+const isDark = useIsDark()
 const authStore = useAuthStore()
-const fallbackLogoPath = '/logo.svg'
-const logoPath = computed(() => authStore.globalConfig.clientLogoPath)
-const darkLogoPath = computed(() => authStore.globalConfig.darkClientLogoPath)
 const homePage = computed(() => authStore.globalConfig.clientHomePath || '/')
-const configuredLogoSrc = computed(() => {
-  const lightLogo = logoPath.value || fallbackLogoPath
-  return isDrak.value ? (darkLogoPath.value || lightLogo) : lightLogo
-})
-const logoSrc = ref(fallbackLogoPath)
+const logoKey = computed(() => isDark.value ? 'darkClientLogoPath' : 'clientLogoPath')
+const configuredLogoSrc = computed(() => previewMediaUrl(brandImage(logoKey.value, authStore.globalConfig)))
+const logoSrc = ref('')
 watch(configuredLogoSrc, (src) => {
-  logoSrc.value = src || fallbackLogoPath
+  logoSrc.value = src || brandDefaults[logoKey.value]
 }, { immediate: true })
 function handleLogoError() {
-  if (logoSrc.value !== fallbackLogoPath)
-    logoSrc.value = fallbackLogoPath
+  logoSrc.value = brandDefaults[logoKey.value]
 }
 </script>
 
 <template>
   <img
-    v-if="disableLink"
+    v-if="disableLink || authStore.isLogin"
     draggable="false"
     :src="logoSrc"
     alt=""

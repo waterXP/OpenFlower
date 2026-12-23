@@ -64,16 +64,29 @@ test('regrouping preserves inherited permissions and rejects missing or duplicat
   assert.throws(() => buildAdminNavigation(restricted, [...section, ...section], layout), /Invalid/)
 })
 
-test('admin logo and favicon are the same assets used by the frontend', () => {
-  const logo = readFileSync(new URL('../../web/public/logo.svg', import.meta.url))
-  for (const path of [
-    '../src/assets/images/logo.svg',
-    '../src/assets/icons/menu-logo.svg',
-    '../public/logo.svg',
-    '../public/favicon.svg',
-    '../../web/public/favicon.svg',
-    '../../landing/logo.svg',
-  ]) {
-    assert.deepEqual(readFileSync(new URL(path, import.meta.url)), logo, path)
+test('the five brand slots have distinct artwork, shared between Admin and Web', () => {
+  const images = ['robot-avatar.svg', 'user-avatar.svg', 'logo.svg', 'logo-dark.svg', 'favicon.svg']
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const art = images.map(name => read(`../public/${name}`))
+  assert.equal(new Set(art).size, 5)
+  images.forEach((name, i) => assert.equal(read(`../../web/public/${name}`), art[i]))
+  assert.equal(read('../../../design/brand/orbit-cat.svg'), art[0])
+  assert.equal(read('../src/assets/images/logo.svg'), art[2])
+  assert.equal(read('../src/assets/icons/menu-logo.svg'), art[2])
+  assert.equal(read('../../landing/logo.svg'), art[3])
+  assert.equal(read('../../landing/favicon.svg'), art[4])
+})
+
+test('the management toolbar and brand previews use the bundled avatar when unset', () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const settings = read('../src/views/client/base.vue')
+  for (const key of ['userDefautlAvatar', 'robotAvatar', 'clientLogoPath', 'darkClientLogoPath', 'clientFavoIconPath']) {
+    assert.ok(settings.includes(`key: '${key}'`), key)
   }
+  assert.ok(settings.includes(':src="previewUpload(brandImage(field.key, formInline))"'))
+  assert.ok(settings.includes(`@click="formInline[field.key] = ''"`))
+  assert.ok(settings.includes('恢复默认'))
+  assert.match(read('../src/layouts/components/Tools/index.vue'), /<el-avatar[^>]+src=[^>]+userAvatar/)
+  assert.doesNotMatch(read('../public/logo.svg'), /openflower-gold/)
+  assert.deepEqual(readFileSync(new URL('../public/favicon.ico', import.meta.url)), readFileSync(new URL('../../web/public/favicon.ico', import.meta.url)))
 })

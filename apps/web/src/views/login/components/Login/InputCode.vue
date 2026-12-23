@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref, onMounted, nextTick } from 'vue'
+import { computed, ref, onMounted, nextTick } from 'vue'
 import { useMessage } from 'naive-ui'
 import { useAuthStore } from '@/store'
 import { fetchActivateByInviteCode, fetchGenTaskCode } from '@/api'
@@ -27,13 +27,18 @@ const taskLoading = ref(false)
 const generatedCode = ref('')
 const isFocused = ref(false)
 
-const promoTexts = [
-    "【重构你的创作直觉：为什么我把 AI 绘图实验室搬进了 OpenFlower】\n最近大家都在聊“无限画布”这种创作新范式。如果说传统的 AI 工具是在“抽卡”，那么 OpenFlower 的出现，更像是给了创作者一整套“视觉 IDE”。\n01 像导演一样思考\n以前用 AI 是单点作战，但在 OpenFlower，我可以利用无限画布进行故事剧本的全局编排。从灵感分镜到叙事逻辑，这种直观输出模式，让创作者能像管理工程项目一样管理视觉资产。\n02 超强模型适配与性价比\n它适配了全网超多主流模型，且做到了模型调用极低的价格。对于高频创作者来说，这不仅是工具的升级，更是创作成本的降维打击。如果你也想体验这种沉浸式的协作创作，现在内测中，快冲！\n#OpenFlower #AI创作 #无限画布 #内测邀请",
-    "【别再把 AI 当成纯画笔：聊聊创作环境的“工程化”革命】\n在 AI 时代，创作者的身份正在从“执行者”转变为“管理者”。OpenFlower 的多人协作模式与直观的工作流输出，正是这种转变的最好体现。\n故事剧本创作新模式：利用画布的连贯性，让 AI 真正理解你的一连串创作意图。\n全网模型最低价：打破昂贵的算力壁垒，让创意真正自由生长。\n这才是我们这个时代的创作者需要的“超级工具”。\n#OpenFlower #AI绘图 #创作效率 #内测",
-    "【发现一个可以“无限生长”的灵感空间：OpenFlower 实测】\n作为一个深度用户，我一直在寻找能打破“输入-等待-输出”这种呆板循环的产品。OpenFlower 给了我这种通透感：全网模型适配 + 全局无限画布。\n不管是写实还是概念设计，都能在同一个画布中流转。更重要的是，它实现了全网模型最低价的覆盖，真正让 AI 创作不再贵。快来和我一起加入这场创作新模式！\n#OpenFlower #AI实验室 #邀请码分享",
-    "【创作者的“心流”IDE：OpenFlower 为什么让我停不下来？】\n好的工具应该改变工作范式。OpenFlower 的故事剧本创作模式，让我第一次感觉到手中的 AI 不仅仅是生成器，而是能跟我一起思考、进行多人协作的创意搭档。\n在这里，你可以用最直观的方式管理复杂度，适配各种专业模型。这不仅是技术的红利，更是思维的解放。内测福利派送中，名额有限！\n#OpenFlower #创意引擎 #AI协作 #内测福利"
-]
-const displayPromoText = ref(promoTexts[0])
+const promoTexts = computed(() => {
+    const name = authStore.siteName
+    const tag = name.replace(/\s+/g, '')
+    return [
+        `【重构你的创作直觉：为什么我把 AI 绘图实验室搬进了 ${name}】\n最近大家都在聊“无限画布”这种创作新范式。如果说传统的 AI 工具是在“抽卡”，那么 ${name} 的出现，更像是给了创作者一整套“视觉 IDE”。\n01 像导演一样思考\n以前用 AI 是单点作战，但在 ${name}，我可以利用无限画布进行故事剧本的全局编排。从灵感分镜到叙事逻辑，这种直观输出模式，让创作者能像管理工程项目一样管理视觉资产。\n02 超强模型适配与性价比\n它适配了全网超多主流模型，且做到了模型调用极低的价格。对于高频创作者来说，这不仅是工具的升级，更是创作成本的降维打击。如果你也想体验这种沉浸式的协作创作，现在内测中，快冲！\n#${tag} #AI创作 #无限画布 #内测邀请`,
+        `【别再把 AI 当成纯画笔：聊聊创作环境的“工程化”革命】\n在 AI 时代，创作者的身份正在从“执行者”转变为“管理者”。${name} 的多人协作模式与直观的工作流输出，正是这种转变的最好体现。\n故事剧本创作新模式：利用画布的连贯性，让 AI 真正理解你的一连串创作意图。\n全网模型最低价：打破昂贵的算力壁垒，让创意真正自由生长。\n这才是我们这个时代的创作者需要的“超级工具”。\n#${tag} #AI绘图 #创作效率 #内测`,
+        `【发现一个可以“无限生长”的灵感空间：${name} 实测】\n作为一个深度用户，我一直在寻找能打破“输入-等待-输出”这种呆板循环的产品。${name} 给了我这种通透感：全网模型适配 + 全局无限画布。\n不管是写实还是概念设计，都能在同一个画布中流转。更重要的是，它实现了全网模型最低价的覆盖，真正让 AI 创作不再贵。快来和我一起加入这场创作新模式！\n#${tag} #AI实验室 #邀请码分享`,
+        `【创作者的“心流”IDE：${name} 为什么让我停不下来？】\n好的工具应该改变工作范式。${name} 的故事剧本创作模式，让我第一次感觉到手中的 AI 不仅仅是生成器，而是能跟我一起思考、进行多人协作的创意搭档。\n在这里，你可以用最直观的方式管理复杂度，适配各种专业模型。这不仅是技术的红利，更是思维的解放。内测福利派送中，名额有限！\n#${tag} #创意引擎 #AI协作 #内测福利`
+    ]
+})
+const promoIndex = ref(0)
+const displayPromoText = computed(() => promoTexts.value[promoIndex.value])
 
 function focusInput() {
     inputRef.value?.focus()
@@ -77,7 +82,7 @@ function enterTaskMode() {
     mode.value = 'task'
     currentStep.value = 1
     // 随机选择一个文案展示
-    displayPromoText.value = promoTexts[Math.floor(Math.random() * promoTexts.length)]
+    promoIndex.value = Math.floor(Math.random() * promoTexts.value.length)
 }
 
 // 切换回输入模式

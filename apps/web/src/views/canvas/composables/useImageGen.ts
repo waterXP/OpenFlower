@@ -493,16 +493,20 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
     }
   }
 
-  async function send(id: string, prompt: string, mode: string, scale: string, size: string, refImages: string[], canvasId?: string, opts?: SeedreamImageOptionInput & { gptImage26Options?: Partial<GptImage26Options>; styleRefs?: string[]; charRefs?: string[]; omniRefs?: string[]; weights?: { iw?: number; sw?: number; cw?: number; ow?: number }; focusRefs?: Array<{ label: string; maskUrl?: string; sourceNodeId: string; point: { x: number; y: number } }>; rawPrompt?: string; compiledPrompt?: string; referenceMap?: Record<string, string>; canvasNodeId?: string; propagateImage?: boolean }) {
+  async function send(id: string, prompt: string, mode: string, scale: string, size: string, refImages: string[], canvasId?: string, opts?: SeedreamImageOptionInput & { kmOptions?: import('../../image/kmImageOptions').KmImageOptions; gptImage26Options?: Partial<GptImage26Options>; styleRefs?: string[]; charRefs?: string[]; omniRefs?: string[]; weights?: { iw?: number; sw?: number; cw?: number; ow?: number }; focusRefs?: Array<{ label: string; maskUrl?: string; sourceNodeId: string; point: { x: number; y: number } }>; rawPrompt?: string; compiledPrompt?: string; referenceMap?: Record<string, string>; canvasNodeId?: string; propagateImage?: boolean }) {
     if (!id || !prompt) return
-    const seedreamOptions = createSeedreamImageOptions(mode, opts)
+    const seedreamOptions = createSeedreamImageOptions(mode, opts?.kmOptions ?? opts)
     const gptImage26Options = createGptImage26Options(opts?.gptImage26Options)
     if (isGptImage26Model(mode)) {
       const error = validateGptImage26Options(gptImage26Options, refImages, prompt)
       if (error) { try { (window as any).$message?.error(error) } catch {} ; return }
     }
-    const referenceError = validateLatestImageReferences(mode, refImages, seedreamOptions)
-      || validateLatestImageReferences(mode, refImages.filter(isValidPublicUrl), seedreamOptions)
+    const readyRefs = refImages.filter(isValidPublicUrl)
+    // Removing a pending image changes which reference 图1、图2、图3 point to.
+    const referenceError = opts?.kmOptions && mode === 'qwen-image-2.0' && readyRefs.length !== refImages.length
+      ? '参考图尚未上传完成或地址无效，请等待上传完成或重新选择图片'
+      : validateLatestImageReferences(mode, refImages, seedreamOptions)
+        || validateLatestImageReferences(mode, readyRefs, seedreamOptions)
     if (referenceError) {
       try { (window as any).$message?.error(referenceError) } catch {}
       return
@@ -638,7 +642,14 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
       delete params.scale
       Object.assign(params, buildGptImage26Payload(gptImage26Options))
     }
-    if (isDolaSeedreamModel(nm)) {
+    if (opts?.kmOptions && !isGptImage26Model(nm)) {
+      // KM uses structured reference images and dimensions, not prompt suffixes.
+      params.prompt = prompt
+      params.image = readyRefs
+      params.resolution = size
+      delete params.outputFormat
+      Object.assign(params, opts.kmOptions)
+    } else if (isDolaSeedreamModel(nm)) {
       Object.assign(params, seedreamOptions)
       if (seedreamOptions.layerDecomposition) {
         delete params.aspectRatio
@@ -669,6 +680,7 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
       }
     }
     const imgGenInfo = {
+      kmOptions: opts?.kmOptions,
       ...(isDolaSeedreamModel(nm) ? seedreamOptions : {}),
       ...(isGptImage26Model(nm) ? { gptImage26Options } : {}),
       prompt: opts?.rawPrompt || prompt,

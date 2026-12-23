@@ -89,7 +89,7 @@ async function select(value: string | number) {
       <NButton v-if="editable && supported" text size="tiny" :disabled="loading || switching || disabled" aria-label="刷新供应商" @click="loadSuppliers(true)">刷新</NButton>
     </div>
     <template v-if="!editable">
-      <p class="model-supplier__help">团队画布使用所有者的供应商配置，请联系所有者切换。</p>
+      <p class="model-supplier__help">当前画布使用所有者的供应商配置，请联系所有者切换。</p>
     </template>
     <template v-else-if="supported">
       <NSelect

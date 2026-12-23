@@ -1,3 +1,4 @@
+import { DEFAULT_SITE_NAME } from '@/common/constants/site.constant';
 import { approvedCredentialTarget } from '@/common/utils/approvedCredentialTarget';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -126,7 +127,7 @@ export class ModelsellSsoService {
     const resolved = site
       ? { issuerOrigin: site.origin, claim: await this.exchangeWithNewApi(code, site, siteOrigin, siteOrigin, callbackUrl) }
       : await this.exchangeWithAuthorizedMainSite(code, siteOrigin, sites, callbackUrl);
-    if (!resolved) throw new HttpException('该 new-api 站点未获得 OpenFlower 授权', HttpStatus.FORBIDDEN);
+    if (!resolved) throw new HttpException(`该 new-api 站点未获得 ${DEFAULT_SITE_NAME} 授权`, HttpStatus.FORBIDDEN);
 
     const claim = resolved.claim;
     const externalUserId = String(claim.sub || '').trim();
@@ -163,7 +164,7 @@ export class ModelsellSsoService {
           if (identity) {
             const user = await this.userRepo.findOne({ where: { id: identity.userId } });
             if (!user || user.status !== UserStatusEnum.ACTIVE || (user.sessionVersion || 0) !== Number(payload.sv || 0) || user.role !== payload.role) {
-              throw new HttpException('OpenFlower 账号当前不可用', HttpStatus.FORBIDDEN);
+              throw new HttpException(`${DEFAULT_SITE_NAME} 账号当前不可用`, HttpStatus.FORBIDDEN);
             }
             // A workspace management grant is new authority. Existing model-key
             // consent must never silently grow into key-management consent.
@@ -201,7 +202,7 @@ export class ModelsellSsoService {
   async confirmConsent(consentTokenInput: string, consent: unknown, req?: any) {
     const consentToken = String(consentTokenInput || '').trim();
     if (!/^[A-Za-z0-9_-]{43}$/.test(consentToken) || (consent !== true && consent !== false)) {
-      throw new HttpException('请明确同意或取消 OpenFlower 联登授权', HttpStatus.BAD_REQUEST);
+      throw new HttpException(`请明确同意或取消 ${DEFAULT_SITE_NAME} 联登授权`, HttpStatus.BAD_REQUEST);
     }
     // Read and delete atomically so approval, cancellation and retries cannot reuse a grant.
     const encrypted = await this.redisCacheService.getClient().eval(
@@ -215,7 +216,7 @@ export class ModelsellSsoService {
 
     const pending: PendingModelsellConsent = JSON.parse(decryptModelsellApiKey(encrypted));
     const user = await this.resolveUser(pending.claim, String(pending.claim.sub), pending.issuerOrigin, pending.mergeByVerifiedEmail, req);
-    if (user.status !== UserStatusEnum.ACTIVE) throw new HttpException('OpenFlower 账号当前不可用', HttpStatus.FORBIDDEN);
+    if (user.status !== UserStatusEnum.ACTIVE) throw new HttpException(`${DEFAULT_SITE_NAME} 账号当前不可用`, HttpStatus.FORBIDDEN);
 
     await this.syncConsentCredential(user.id, pending);
     if (req) await this.userRepo.update({ id: user.id }, { lastLoginIp: getClientIp(req) });
@@ -354,7 +355,7 @@ export class ModelsellSsoService {
     }
     if (binding) {
       const boundUser = await this.userRepo.findOne({ where: { id: binding.userId } });
-      if (!boundUser) throw new HttpException('本站点绑定的 OpenFlower 账号不存在', HttpStatus.CONFLICT);
+      if (!boundUser) throw new HttpException(`本站点绑定的 ${DEFAULT_SITE_NAME} 账号不存在`, HttpStatus.CONFLICT);
       return boundUser;
     }
 
@@ -377,7 +378,7 @@ export class ModelsellSsoService {
       if (conflictingBinding && conflictingBinding.modelsellUserId !== modelsellUserId) {
         throw new HttpException('该邮箱已绑定其他站点账号', HttpStatus.CONFLICT);
       }
-      if (user.status !== UserStatusEnum.ACTIVE) throw new HttpException('OpenFlower 账号当前不可用', HttpStatus.FORBIDDEN);
+      if (user.status !== UserStatusEnum.ACTIVE) throw new HttpException(`${DEFAULT_SITE_NAME} 账号当前不可用`, HttpStatus.FORBIDDEN);
     } else {
       const username = this.createUsername(claim.display_name || claim.username);
       user = await this.userRepo.save(

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import PhoneVerify from '@/layout/components/Login/PhoneVerify.vue'
 import { post } from '@/utils/request'
 import { useAuthStore } from '@/store'
@@ -12,66 +12,40 @@ import { t } from '@/locales'
 
 const ms = useMessage()
 const authStore = useAuthStore()
-const userInfo = computed(() => {
-	return authStore.userInfo
-})
-const username = ref(authStore.userInfo.username ?? t('userCenter.notLoggedIn'))
-const sign = ref(
-	authStore.userInfo.sign ??
-	t('userCenter.defaultSign')
-)
-watch(
-	[sign, username],
-	() => {
-		userForm.username = username.value
-		userForm.sign = sign.value
-	},
-	{
-		deep: true,
-	}
-)
-
+const userInfo = computed(() => authStore.userInfo)
+const userFormRef = ref<FormInst>()
+const userForm = reactive({ username: '' })
 const btnDisabled = ref(false)
-async function updateUserInfo(options: {
-	avatar?: string
-	username?: string
-	sign?: string
-}) {
-	try {
-		btnDisabled.value = true
-		const res: ResData = await fetchUpdateInfoAPI(options)
-		btnDisabled.value = false
-		if (!res.success) return ms.error(res.message || '操作失败，请重试')
-		ms.success(t('userCenter.updateSuccess'))
-		authStore.getUserInfo()
-	} catch (error) {
-		btnDisabled.value = false
-	}
-}
-const avatarUri = ref('')
+const canSaveNickname = computed(() => {
+	const username = userForm.username.trim()
+	return !btnDisabled.value && !!username && username !== userInfo.value.username
+})
 watch(
-	() => avatarUri.value,
-	(val) => {
-		console.log(val, 'val')
-		updateUserInfo({ avatar: val })
-	}
+	() => userInfo.value.username,
+	username => { userForm.username = username ?? '' },
+	{ immediate: true }
 )
 
-const userFormRef = ref<FormInst | undefined>()
-const userForm = reactive({
-	username: username.value,
-	sign: sign.value,
-})
 const userRules = computed<FormRules>(() => ({
 	username: [{ required: true, message: t('userCenter.usernameRequired'), trigger: 'blur' }],
-	// sign: [{ required: true, message: '请输入个性签名', trigger: 'blur' }],
 }))
-const upUserInfo = async () => {
-	userFormRef.value && (await userFormRef.value.validate())
-	updateUserInfo({
-		username: userForm.username,
-		sign: userForm.sign,
-	})
+async function upUserInfo() {
+	if (!canSaveNickname.value) return
+	const username = userForm.username.trim()
+	const token = authStore.token
+	btnDisabled.value = true
+	try {
+		await userFormRef.value?.validate()
+		const res: ResData = await fetchUpdateInfoAPI({ username })
+		if (authStore.token !== token) return
+		if (!res.success) return ms.error(res.message || '操作失败，请重试')
+		authStore.userInfo.username = username
+		ms.success(t('userCenter.updateSuccess'))
+	} catch {
+		// Validation and request errors are displayed by the form and request handler.
+	} finally {
+		btnDisabled.value = false
+	}
 }
 
 const safeFormRef = ref<FormInst | undefined>()
@@ -201,12 +175,12 @@ async function verifyLocalEmail() {
 					:tab-style="{ color: '#9ca3af', '--n-tab-text-color-active': '#fff', '--n-bar-color': '#14b8a6' }"
 				>
 					<n-tab-pane name="a" :tab="t('userCenter.basicInfo')">
-						<n-form ref="formRef" :model="userForm" :rules="userRules" label-placement="left" label-width="80" require-mark-placement="right-hanging">
+						<n-form ref="userFormRef" :model="userForm" :rules="userRules" label-placement="left" label-width="80" require-mark-placement="right-hanging">
 							<n-form-item path="username" :label="t('userCenter.nickname')">
-								<n-input v-model:value="userForm.username" @keydown.enter.prevent :placeholder="t('userCenter.enterNickname')" class="dark-input" />
+								<n-input v-model:value="userForm.username" :disabled="btnDisabled" @keydown.enter.prevent :placeholder="t('userCenter.enterNickname')" class="dark-input" />
 							</n-form-item>
 							<n-form-item>
-								<n-button type="primary" :disabled="btnDisabled" @click="upUserInfo" class="dark-button">{{ t('userCenter.saveChanges') }}</n-button>
+								<n-button type="primary" :disabled="!canSaveNickname" @click="upUserInfo" class="dark-button">{{ t('userCenter.saveChanges') }}</n-button>
 							</n-form-item>
 						</n-form>
 					</n-tab-pane>

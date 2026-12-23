@@ -3,9 +3,9 @@ import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import PublishModal from '../modals/PublishModal.vue'
 import type { PublishFormData } from '../modals/PublishModal.vue'
 import type { CanvasSwitcherItem } from '../../utils/projectNavigation'
-import lightDarkLogo from '@/components/lightDarkLogo.vue'
 import UserInfo from '@/layout/components/UserInfo.vue'
 import { SvgIcon } from '@/components/common'
+import { canvasFeatures } from '@/constants/canvasFeatures'
 import { t } from '@/locales'
 import { useAuthStore } from '@/store'
 
@@ -77,9 +77,15 @@ function selectCanvas(item: CanvasSwitcherItem) {
 <template>
   <div class="canvas-topbar pointer-events-auto">
     <div class="canvas-topbar-left">
-      <div class="canvas-logo-button" @click.capture.prevent.stop="emit('go-project')">
-        <lightDarkLogo :h="34" disable-link class="canvas-logo cursor-pointer" />
-      </div>
+      <button
+        type="button"
+        class="topbar-action topbar-clickable canvas-back-button"
+        :aria-label="t('canvas.leftToolbar.backToProject')"
+        :title="t('canvas.leftToolbar.backToProject')"
+        @click.stop="emit('go-project')"
+      >
+        <SvgIcon icon="mdi:arrow-left" aria-hidden="true" />
+      </button>
 
       <div class="title-status-wrap">
         <div v-if="props.editing" class="title-control is-editing">
@@ -194,7 +200,7 @@ function selectCanvas(item: CanvasSwitcherItem) {
         <SvgIcon icon="mdi:creation-outline" class="action-icon" />
         <span>画布助手</span>
       </button>
-      <n-tooltip display-directive="show" trigger="hover" placement="bottom">
+      <n-tooltip v-if="!props.teamBalanceInfo || canvasFeatures.teamBalance" display-directive="show" trigger="hover" placement="bottom">
         <template #trigger>
           <button class="topbar-action" type="button">
             <SvgIcon icon="lets-icons:lightning-fill" class="action-icon power-icon" />
@@ -205,7 +211,7 @@ function selectCanvas(item: CanvasSwitcherItem) {
         {{ props.powerTooltip }}
       </n-tooltip>
 
-      <n-tooltip display-directive="show" trigger="hover" placement="bottom">
+      <n-tooltip v-if="canvasFeatures.commentEntries" display-directive="show" trigger="hover" placement="bottom">
         <template #trigger>
           <button class="topbar-action topbar-clickable" type="button" @click="emit('toggle-comments')">
             <SvgIcon icon="mdi:comment-text-outline" class="action-icon" />
@@ -217,7 +223,7 @@ function selectCanvas(item: CanvasSwitcherItem) {
       </n-tooltip>
 
       <n-popover
-        v-if="!props.isShareView && props.isOwner"
+        v-if="canvasFeatures.shareEntry && !props.isShareView && props.isOwner"
         :show="props.sharePanelShow"
         trigger="click"
         placement="bottom-end"
@@ -293,8 +299,8 @@ function selectCanvas(item: CanvasSwitcherItem) {
         </div>
       </n-popover>
 
-      <div class="canvas-account-control">
-      <UserInfo v-if="authStore.isEmbeddedAuthorizedLogin" show-user account-only />
+      <div v-if="authStore.isEmbeddedAuthorizedLogin" class="canvas-account-control">
+        <UserInfo show-user account-only />
       </div>
     </div>
 
@@ -346,7 +352,7 @@ function selectCanvas(item: CanvasSwitcherItem) {
 
 .canvas-topbar-left {
   min-width: 0;
-  gap: 28px;
+  gap: 12px;
   flex: 1 1 auto;
 }
 
@@ -359,26 +365,26 @@ function selectCanvas(item: CanvasSwitcherItem) {
   display: flex;
   min-height: 40px;
   align-items: center;
+}
+
+.canvas-account-control:not(:first-child) {
   margin-left: 2px;
   padding-left: 10px;
   border-left: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.canvas-logo {
-  display: block;
+.topbar-action.canvas-back-button {
   flex: 0 0 auto;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  font-size: 22px;
 }
 
-.canvas-logo-button {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  cursor: pointer;
-}
-
-.canvas-logo :deep(a) {
-  display: flex;
-  align-items: center;
+.canvas-back-button:focus-visible {
+  outline: 2px solid #edcf83;
+  outline-offset: 2px;
 }
 
 .title-status-wrap {
@@ -707,10 +713,6 @@ function selectCanvas(item: CanvasSwitcherItem) {
   .canvas-topbar {
     gap: 14px;
     padding: 0 16px;
-  }
-
-  .canvas-topbar-left {
-    gap: 16px;
   }
 
   .title-control {

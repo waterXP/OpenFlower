@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import path from 'path'
+import { DEFAULT_SITE_NAME } from '../../packages/ui/home/content.mjs'
 import type { PluginOption } from 'vite'
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
@@ -37,8 +38,8 @@ function setupPlugins(env: ImportMetaEnv): PluginOption[] {
 			injectRegister: 'auto',
 			workbox: { maximumFileSizeToCacheInBytes: 3 * 1024 * 1024 },
 			manifest: {
-				name: 'OpenFlower',
-				short_name: 'OpenFlower',
+				name: DEFAULT_SITE_NAME,
+				short_name: DEFAULT_SITE_NAME,
 				icons: [
 					{ src: 'logo.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
 				],

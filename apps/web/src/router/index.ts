@@ -6,8 +6,10 @@ import {
 	// createWebHashHistory,
 	createWebHistory,
 } from 'vue-router'
+import { setupSiteBranding } from './siteBranding'
 import { setupPageGuard } from './permission'
 import { LEGACY_ROUTE_REDIRECTS, ROUTE_PATHS } from './paths'
+import { accountFeatures } from '@/constants/accountFeatures'
 import { Layout } from '@/layout'
 
 const legacyRedirectRoutes: RouteRecordRaw[] = Object.entries(LEGACY_ROUTE_REDIRECTS).map(([path, target]) => ({
@@ -30,7 +32,7 @@ const routes: RouteRecordRaw[] = [
 		path: '/',
 		name: 'Layout',
 		component: Layout,
-		redirect: '/home',
+		redirect: ROUTE_PATHS.home,
 		children: [
 			{
 				path: ROUTE_PATHS.creativeChat,
@@ -45,7 +47,7 @@ const routes: RouteRecordRaw[] = [
 			},
 			// 首页
 			{
-				path: '/home',
+				path: ROUTE_PATHS.home,
 				name: 'Liblib',
 				component: () => import('@/views/liblib/CanvasHome.vue'),
 			},
@@ -68,7 +70,7 @@ const routes: RouteRecordRaw[] = [
 				component: () => import('@/views/canvas/index.vue'),
 			},
 			{
-				path: '/projects',
+				path: ROUTE_PATHS.projects,
 				name: 'CanvasProjects',
 				component: () => import('@/views/canvas/projects.vue'),
 			},
@@ -214,12 +216,14 @@ const routes: RouteRecordRaw[] = [
 					requiresAuth: true
 				}
 			},
-			{
-				path: '/team/settings',
-				name: 'TeamSettings',
-				component: () => import('@/views/team/settings.vue'),
-				meta: { title: '团队设置', requiresAuth: true }
-			},
+			accountFeatures.teamSettings
+				? {
+					path: ROUTE_PATHS.teamSettings,
+					name: 'TeamSettings',
+					component: () => import('@/views/team/settings.vue'),
+					meta: { title: '团队设置', requiresAuth: true },
+				}
+				: { path: ROUTE_PATHS.teamSettings, redirect: ROUTE_PATHS.home },
 		],
 	},
 	{
@@ -256,7 +260,7 @@ const routes: RouteRecordRaw[] = [
 	},
 	{
 		path: '/canvas-projects',
-		redirect: '/projects',
+		redirect: ROUTE_PATHS.projects,
 	},
 	{
 		path: '/canvas-explore',
@@ -280,6 +284,7 @@ export const router = createRouter({
 setupPageGuard(router)
 
 export async function setupRouter(app: App) {
+	app.onUnmount(app.runWithContext(() => setupSiteBranding(router)))
 	app.use(router)
 	await router.isReady()
 }

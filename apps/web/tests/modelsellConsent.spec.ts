@@ -4,8 +4,10 @@ import ModelsellCallback from '../src/views/auth/ModelsellCallback.vue'
 import ModelsellEmbed from '../src/views/auth/ModelsellEmbed.vue'
 import i18n, { setLocale } from '../src/locales'
 import { ss } from '../src/utils/storage'
+import { LANGUAGE_OPTIONS } from '../src/locales/languages'
 
 const mocks = vi.hoisted(() => ({
+  siteName: 'KM Flower',
   route: { path: '', query: {} as Record<string, string> },
   replace: vi.fn(),
   exchange: vi.fn(),
@@ -25,7 +27,7 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: mocks.replace }),
 }))
 vi.mock('@/store', () => ({
-  useAuthStore: () => ({ setToken: mocks.setToken, getUserInfo: mocks.getUserInfo }),
+  useAuthStore: () => ({ siteName: mocks.siteName, setToken: mocks.setToken, getUserInfo: mocks.getUserInfo }),
 }))
 vi.mock('naive-ui', () => ({
   NModal: {
@@ -39,6 +41,7 @@ let wrapper: VueWrapper | undefined
 
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.siteName = 'KM Flower'
   ss.set('loginRedirect', '/image')
   setLocale('zh-CN')
   mocks.exchange.mockResolvedValue({ data: {
@@ -65,6 +68,16 @@ describe.each([
     return wrapper
   }
 
+  it.each(LANGUAGE_OPTIONS)('uses the configured site name in $value authorization prompts', async ({ value }) => {
+    setLocale(value)
+    mocks.siteName = '星海创作'
+    const view = await render()
+    const prompt = view.get('[role="dialog"]')
+    expect(prompt.attributes('aria-label')).toContain(mocks.siteName)
+    expect(prompt.text()).toContain(mocks.siteName)
+    expect(view.text()).not.toMatch(/OpenFlower|KM Flower|\{siteName\}/)
+  })
+
   it('shows identity and permissions while keeping the user signed out until approval', async () => {
     const view = await render()
     expect(view.get('[role="dialog"]').text()).toContain('https://modelsell.example')
@@ -72,7 +85,7 @@ describe.each([
     expect(view.text()).toContain('jack@example.com')
     expect(view.text()).toContain('首次登录将创建或绑定')
     expect(view.text()).toContain('模型 API Key')
-    expect(view.text()).toContain('仅授权 OpenFlower 管理你的 OpenFlower 工作区 API Key')
+    expect(view.text()).toContain('仅授权 KM Flower 管理你的 KM Flower 工作区 API Key')
     expect(mocks.consent).not.toHaveBeenCalled()
     expect(mocks.setToken).not.toHaveBeenCalled()
     if (flow === 'callback') {

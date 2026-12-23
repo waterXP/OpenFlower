@@ -207,7 +207,7 @@ it('filters disabled, duplicate, unsupported and delisted catalog rows', () => {
   ).toHaveLength(1);
 });
 
-it('reuses a local identity only inside the same organization, and never signs upstream secrets', async () => {
+it('keeps the local identity and nickname within the same organization and never signs upstream secrets', async () => {
   const users = new Map();
   const repo = {
     create: (v: any) => v,
@@ -218,10 +218,12 @@ it('reuses a local identity only inside the same organization, and never signs u
     },
   };
   const jwt = new JwtService({ secret: 'fixture' });
+  const localUser = (id: number) => [...users.values()].find(user => user.id === id);
+  const getUserInfo = (id: number) => ({ userInfo: { username: localUser(id).username } });
   const service = new AuthService(
     {} as any,
     repo as any,
-    { savaLoginIp: jest.fn(), getUserInfo: () => ({ userInfo: {} }) } as any,
+    { savaLoginIp: jest.fn(), getUserInfo } as any,
     jwt,
     {} as any,
     {} as any,
@@ -239,10 +241,15 @@ it('reuses a local identity only inside the same organization, and never signs u
     return service.getInfo(req);
   };
   expect(await signIn()).toMatchObject({ userInfo: { id: 1, username: '小明', km: { corpId: 'a' } } });
-  await signIn();
+  localUser(1).username = '';
+  expect(await service.getInfo(req)).toMatchObject({ userInfo: { username: '小明' } });
+  localUser(1).username = '新昵称';
+  const renamed = { userInfo: { id: 1, username: '新昵称', km: { displayName: '小明', corpId: 'a' } } };
+  expect(await service.getInfo(req)).toMatchObject(renamed);
+  expect(await signIn()).toMatchObject(renamed);
   expect(users.size).toBe(1);
   organizations = [{ corpId: 'b' }];
-  expect(await signIn()).toMatchObject({ userInfo: { id: 2, km: { corpId: 'b' } } });
+  expect(await signIn()).toMatchObject({ userInfo: { id: 2, username: '小明', km: { corpId: 'b' } } });
 });
 
 it('invalidates a logged-out session and refuses stale upstream identities', async () => {

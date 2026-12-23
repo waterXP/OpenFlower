@@ -15,7 +15,6 @@ const dialogVisible = ref(false)
 const rows = ref<any[]>([])
 const chatCategories = ref<any[]>([])
 const editingId = ref<number | null>(null)
-const enableCapabilityEditing = computed(() => props.scene === 'video')
 const imageIconExamples = ['ByteDance.Color', 'Google.Color', 'Gemini.Color', 'OpenAI', 'Qwen.Color', 'Midjourney']
 const videoIconExamples = ['ByteDance.Color', 'Bailian.Color', 'XAI.Color', 'OpenAI', 'Google.Color', 'Minimax.Color', 'Kling.Color', 'Luma', 'Pika', 'Runway', 'Vidu.Color']
 const chatIconExamples = ['OpenAI', 'Anthropic.Color', 'Google.Color', 'Gemini.Color', 'Qwen.Color', 'DeepSeek.Color', 'Moonshot.Color', 'Minimax.Color']
@@ -98,13 +97,27 @@ const form = reactive<any>({
   capabilities: defaultCapabilities(props.scene),
 })
 
+type KmPreset = { model: string, upstream: string, capabilities: Record<string, any> }
+const presets = ref<KmPreset[]>([])
+const currentPreset = computed(() => presets.value.find(p => p.model === form.model || p.upstream === form.model))
+
+function applyPreset(model: string) {
+  const preset = presets.value.find(p => p.model === model || p.upstream === model)
+  if (!preset) return
+  if (!editingId.value) {
+    const row = rows.value.find(r => r.model === preset.model || r.model === preset.upstream)
+    if (row) return openEdit(row)
+    if (form.model !== preset.model || !form.displayName) form.displayName = preset.upstream
+    form.model = preset.model
+  }
+  form.capabilities = { ...defaultCapabilities(props.scene), ...JSON.parse(JSON.stringify(preset.capabilities)) }
+}
+
 const scene = computed(() => props.scene)
 const title = computed(() => props.scene === 'chat' ? '对话模型展示与能力' : (props.scene === 'image' ? '生图模型展示与能力' : '生视频模型展示与能力'))
 const hint = computed(() => props.scene === 'chat'
-	? '这里维护前台对话模型分类、展示和能力，不需要配置平台 Key；模型图标选填，留空时使用所属分类图标。'
-  : (props.scene === 'video'
-      ? '价格仍在原配置中维护；这里配置的通用视频字段会直接决定用户操作面板。'
-      : '价格仍在原配置中维护；这里仅控制前台展示和合规下架。能力配置字段保留，暂不开放编辑。'))
+  ? '可维护对话模型分类、展示和能力。模型图标留空时使用所属分类图标。'
+  : '选择 KM 能力预设即可调整前台选项和参考素材上限。价格仍在原配置中维护。')
 const iconExamples = computed(() => props.scene === 'chat' ? chatIconExamples : (props.scene === 'image' ? imageIconExamples : videoIconExamples))
 const formIcon = computed(() => form.icon || (props.scene === 'chat' ? chatCategories.value.find(item => Number(item.id) === Number(form.categoryId))?.icon : ''))
 
@@ -138,6 +151,8 @@ async function loadList() {
   try {
     const res: any = await modelDisplayConfigApi.list({ scene: props.scene })
     rows.value = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : [])
+    const defaults: any = await modelDisplayConfigApi.kmPresets(props.scene)
+    presets.value = Array.isArray(defaults) ? defaults : defaults?.data || []
     if (props.scene === 'chat') {
       const categoryRes: any = await aiCateApi.list()
       chatCategories.value = Array.isArray(categoryRes?.data) ? categoryRes.data : []
@@ -173,6 +188,9 @@ async function submit() {
       visible: form.visible ? 1 : 0,
       enabled: form.enabled ? 1 : 0,
       capabilities: { ...form.capabilities },
+    }
+    if (props.scene === 'image' && payload.capabilities.channel === 'km') {
+      payload.capabilities.supportsRefImages = payload.capabilities.maxRefImages > 0
     }
     if (editingId.value) await modelDisplayConfigApi.update(payload)
     else await modelDisplayConfigApi.create(payload)
@@ -248,7 +266,7 @@ onMounted(loadList)
         </template>
       </el-table-column>
       <el-table-column label="描述" prop="description" min-width="220" show-overflow-tooltip />
-      <el-table-column v-if="enableCapabilityEditing" label="能力摘要" min-width="260" show-overflow-tooltip>
+      <el-table-column label="能力摘要" min-width="260" show-overflow-tooltip>
         <template #default="{ row }">{{ capabilitySummary(row) }}</template>
       </el-table-column>
       <el-table-column label="操作" width="150" fixed="right">
@@ -261,10 +279,17 @@ onMounted(loadList)
 
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑模型配置' : '新增模型配置'" width="760px" destroy-on-close>
       <el-form label-width="120px" :model="form">
+        <el-form-item v-if="presets.length" label="KM 能力预设">
+          <el-select v-if="!editingId" :model-value="currentPreset?.model" filterable placeholder="选择模型，填入默认能力" style="width: 320px" @change="applyPreset">
+            <el-option v-for="preset in presets" :key="preset.model" :value="preset.model" :label="preset.upstream" />
+          </el-select>
+          <el-button v-if="currentPreset" link type="primary" @click="applyPreset(form.model)">恢复模型默认能力</el-button>
+          <div class="icon-tip">KM 已授权的模型自动使用预设。保存此配置可限制可用选项，删除配置后恢复预设。</div>
+        </el-form-item>
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="模型标识" required>
-              <el-input v-model="form.model" placeholder="如 nano-banana-pro / wan2.6" />
+              <el-input v-model="form.model" @change="value => { if (!editingId && currentPreset) applyPreset(value) }" placeholder="如 nano-banana-pro / wan2.6" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
@@ -315,7 +340,7 @@ onMounted(loadList)
           <el-input v-model="form.disabledReason" placeholder="enabled=false 时返回给用户的提示" />
         </el-form-item>
 
-        <template v-if="enableCapabilityEditing || scene === 'chat'">
+        <template v-if="scene !== 'image' || currentPreset">
         <el-divider content-position="left">能力配置</el-divider>
 
         <template v-if="scene === 'chat'">
@@ -323,13 +348,13 @@ onMounted(loadList)
             <el-col :span="8"><el-form-item label="上下文 Token"><el-input-number v-model="form.capabilities.maxModelTokens" :min="1" :step="1024" /></el-form-item></el-col>
             <el-col :span="8"><el-form-item label="最大回复 Token"><el-input-number v-model="form.capabilities.maxResponseTokens" :min="1" :step="256" /></el-form-item></el-col>
             <el-col :span="8"><el-form-item label="最大轮次"><el-input-number v-model="form.capabilities.maxRounds" :min="1" :max="100" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="多模态"><el-switch v-model="form.capabilities.isMultimodal" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="任意多模态"><el-switch v-model="form.capabilities.isArbitraryMultimodal" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="工具调用"><el-switch v-model="form.capabilities.supportsTools" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="支持思考"><el-switch v-model="form.capabilities.supportsReasoning" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.isMultimodal" :span="8"><el-form-item label="多模态"><el-switch v-model="form.capabilities.isMultimodal" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.isArbitraryMultimodal" :span="8"><el-form-item label="任意多模态"><el-switch v-model="form.capabilities.isArbitraryMultimodal" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsTools" :span="8"><el-form-item label="工具调用"><el-switch v-model="form.capabilities.supportsTools" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsReasoning" :span="8"><el-form-item label="支持思考"><el-switch v-model="form.capabilities.supportsReasoning" /></el-form-item></el-col>
             <el-col :span="8">
               <el-form-item label="思考协议">
-                <el-select v-model="form.capabilities.reasoningType" style="width: 100%">
+                <el-select v-model="form.capabilities.reasoningType" :disabled="!!currentPreset" style="width: 100%">
                   <el-option label="无" value="none" />
                   <el-option label="GPT reasoning_effort" value="reasoning_effort" />
                   <el-option label="Claude thinking" value="thinking" />
@@ -341,27 +366,46 @@ onMounted(loadList)
           </el-row>
         </template>
         <template v-else-if="scene === 'image'">
-          <el-form-item label="比例">
-            <el-checkbox-group v-model="form.capabilities.ratios">
-              <el-checkbox v-for="item in imageRatioOptions" :key="item" :label="item" />
+          <el-form-item v-if="!currentPreset?.capabilities.hideRatio" label="比例">
+            <el-checkbox-group v-model="form.capabilities.ratios" :min="currentPreset ? 1 : 0">
+              <el-checkbox v-for="item in currentPreset?.capabilities.ratios || imageRatioOptions" :key="item" :label="item" />
             </el-checkbox-group>
           </el-form-item>
-          <el-form-item label="尺寸">
-            <el-checkbox-group v-model="form.capabilities.sizes">
-              <el-checkbox v-for="item in imageSizeOptions" :key="item" :label="item" />
+          <el-form-item v-if="!currentPreset?.capabilities.hideSize" label="尺寸">
+            <el-checkbox-group v-model="form.capabilities.sizes" :min="currentPreset ? 1 : 0">
+              <el-checkbox v-for="item in currentPreset?.capabilities.sizes || imageSizeOptions" :key="item" :label="item" />
             </el-checkbox-group>
+          </el-form-item>
+          <el-form-item v-if="currentPreset?.capabilities.qualities?.length" label="图片质量">
+            <el-checkbox-group v-model="form.capabilities.qualities" :min="1">
+              <el-checkbox v-for="q in currentPreset.capabilities.qualities" :key="q" :label="q" />
+            </el-checkbox-group>
+          </el-form-item>
+          <el-form-item v-if="currentPreset?.capabilities.outputFormats?.length" label="输出格式">
+            <el-checkbox-group v-model="form.capabilities.outputFormats" :min="1">
+              <el-checkbox v-for="format in currentPreset.capabilities.outputFormats" :key="format" :label="format" />
+            </el-checkbox-group>
+          </el-form-item>
+          <el-form-item v-if="currentPreset?.capabilities.supportsWatermark" label="水印开关">
+            <el-switch v-model="form.capabilities.supportsWatermark" />
+          </el-form-item>
+          <el-form-item v-if="currentPreset?.capabilities.supportsNegativePrompt" label="反向提示词">
+            <el-switch v-model="form.capabilities.supportsNegativePrompt" />
+          </el-form-item>
+          <el-form-item v-if="currentPreset?.capabilities.supportsPromptExpansion" label="提示词改写">
+            <el-switch v-model="form.capabilities.supportsPromptExpansion" />
           </el-form-item>
           <el-form-item label="参考图上限">
-            <el-input-number v-model="form.capabilities.maxRefImages" :min="0" :max="30" />
+            <el-input-number v-model="form.capabilities.maxRefImages" :min="0" :max="currentPreset?.capabilities.maxRefImages ?? 30" />
           </el-form-item>
           <el-row :gutter="16">
-            <el-col :span="8"><el-form-item label="风格参考"><el-switch v-model="form.capabilities.supportsStyleRef" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="角色参考"><el-switch v-model="form.capabilities.supportsCharacterRef" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="全能参考"><el-switch v-model="form.capabilities.supportsOmniRef" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="焦点编辑"><el-switch v-model="form.capabilities.supportsFocusEdit" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="局部重绘"><el-switch v-model="form.capabilities.supportsInpaint" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="隐藏比例"><el-switch v-model="form.capabilities.hideRatio" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="隐藏尺寸"><el-switch v-model="form.capabilities.hideSize" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsStyleRef" :span="8"><el-form-item label="风格参考"><el-switch v-model="form.capabilities.supportsStyleRef" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsCharacterRef" :span="8"><el-form-item label="角色参考"><el-switch v-model="form.capabilities.supportsCharacterRef" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsOmniRef" :span="8"><el-form-item label="全能参考"><el-switch v-model="form.capabilities.supportsOmniRef" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsFocusEdit" :span="8"><el-form-item label="焦点编辑"><el-switch v-model="form.capabilities.supportsFocusEdit" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsInpaint" :span="8"><el-form-item label="局部重绘"><el-switch v-model="form.capabilities.supportsInpaint" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset?.capabilities.hideRatio" :span="8"><el-form-item label="隐藏比例"><el-switch v-model="form.capabilities.hideRatio" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset?.capabilities.hideSize" :span="8"><el-form-item label="隐藏尺寸"><el-switch v-model="form.capabilities.hideSize" /></el-form-item></el-col>
           </el-row>
         </template>
 
@@ -369,7 +413,7 @@ onMounted(loadList)
           <el-row :gutter="16">
             <el-col :span="12">
               <el-form-item label="运行通道">
-                <el-select v-model="form.capabilities.runtimeMode" style="width: 100%">
+                <el-select v-model="form.capabilities.runtimeMode" :disabled="!!currentPreset" style="width: 100%">
                   <el-option label="Luma / 默认视频" value="lumaOther" />
                   <el-option label="Seedance" value="seedanceModel" />
                   <el-option label="Veo" value="veoModel" />
@@ -386,61 +430,61 @@ onMounted(loadList)
             </el-col>
             <el-col :span="12">
               <el-form-item label="提交模型">
-                <el-input v-model="form.capabilities.runtimeModel" placeholder="留空则使用模型标识" />
+                <el-input v-model="form.capabilities.runtimeModel" :disabled="!!currentPreset" placeholder="留空则使用模型标识" />
               </el-form-item>
             </el-col>
           </el-row>
           <el-form-item label="用户操作面板">
-            <el-select v-model="form.capabilities.inputSchema" style="width: 240px">
+            <el-select v-model="form.capabilities.inputSchema" :disabled="!!currentPreset" style="width: 240px">
               <el-option label="历史模型面板" value="legacy" />
               <el-option label="通用视频面板" value="generic-video" />
             </el-select>
           </el-form-item>
-          <el-form-item label="比例">
-            <el-checkbox-group v-model="form.capabilities.ratios">
-              <el-checkbox v-for="item in videoRatioOptions" :key="item" :label="item">{{ item === 'adaptive' ? '自适应' : item }}</el-checkbox>
+          <el-form-item v-if="!currentPreset?.capabilities.hideRatio" label="比例">
+            <el-checkbox-group v-model="form.capabilities.ratios" :min="currentPreset ? 1 : 0">
+              <el-checkbox v-for="item in currentPreset?.capabilities.ratios || videoRatioOptions" :key="item" :label="item">{{ item === 'adaptive' ? '自适应' : item }}</el-checkbox>
             </el-checkbox-group>
           </el-form-item>
           <el-form-item label="时长">
-            <el-checkbox-group v-model="form.capabilities.durations">
-              <el-checkbox v-for="item in videoDurationOptions" :key="item" :label="item">{{ item === -1 ? '自动时长' : `${item}s` }}</el-checkbox>
+            <el-checkbox-group v-model="form.capabilities.durations" :min="currentPreset ? 1 : 0">
+              <el-checkbox v-for="item in currentPreset?.capabilities.durations || videoDurationOptions" :key="item" :label="item">{{ item === -1 ? '自动时长' : `${item}s` }}</el-checkbox>
             </el-checkbox-group>
           </el-form-item>
           <el-form-item label="清晰度">
-            <el-checkbox-group v-model="form.capabilities.resolutions">
-              <el-checkbox v-for="item in videoResolutionOptions" :key="item" :label="item" />
+            <el-checkbox-group v-model="form.capabilities.resolutions" :min="currentPreset ? 1 : 0">
+              <el-checkbox v-for="item in currentPreset?.capabilities.resolutions || videoResolutionOptions" :key="item" :label="item" />
             </el-checkbox-group>
           </el-form-item>
-          <el-form-item label="任务能力">
+          <el-form-item v-if="!currentPreset" label="任务能力">
             <el-checkbox-group v-model="form.capabilities.taskTypes">
               <el-checkbox label="auto">自动识别</el-checkbox><el-checkbox label="reference">参考生成</el-checkbox><el-checkbox label="edit">视频编辑</el-checkbox><el-checkbox label="extend">视频延长</el-checkbox>
             </el-checkbox-group>
           </el-form-item>
-          <el-form-item label="输出格式"><el-checkbox-group v-model="form.capabilities.outputFormats"><el-checkbox label="mp4">MP4</el-checkbox><el-checkbox label="mov">MOV</el-checkbox></el-checkbox-group></el-form-item>
-          <el-form-item label="风格预设">
+          <el-form-item v-if="!currentPreset" label="输出格式"><el-checkbox-group v-model="form.capabilities.outputFormats"><el-checkbox label="mp4">MP4</el-checkbox><el-checkbox label="mov">MOV</el-checkbox></el-checkbox-group></el-form-item>
+          <el-form-item v-if="!currentPreset" label="风格预设">
             <el-checkbox-group v-model="form.capabilities.presets">
               <el-checkbox v-for="item in ['fun', 'normal', 'spicy', 'custom']" :key="item" :label="item" />
             </el-checkbox-group>
           </el-form-item>
           <el-form-item label="参考图上限">
-            <el-input-number v-model="form.capabilities.maxRefImages" :min="0" :max="30" />
+            <el-input-number v-model="form.capabilities.maxRefImages" :min="0" :max="currentPreset?.capabilities.maxRefImages ?? 30" />
           </el-form-item>
           <el-row :gutter="16">
-            <el-col :span="8"><el-form-item label="首帧"><el-switch v-model="form.capabilities.supportsHeadImage" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="尾帧"><el-switch v-model="form.capabilities.supportsTailImage" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="参考图"><el-switch v-model="form.capabilities.supportsRefImages" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="参考视频"><el-switch v-model="form.capabilities.supportsRefVideo" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="音频输入"><el-switch v-model="form.capabilities.supportsAudio" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="生成音频"><el-switch v-model="form.capabilities.supportsGenerateAudio" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="水印开关"><el-switch v-model="form.capabilities.supportsWatermark" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="自动时长"><el-switch v-model="form.capabilities.supportsAutomaticDuration" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="返回尾帧"><el-switch v-model="form.capabilities.supportsReturnLastFrame" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="联网搜索"><el-switch v-model="form.capabilities.supportsWebSearch" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="纯音频参考"><el-switch v-model="form.capabilities.supportsAudioOnly" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsHeadImage" :span="8"><el-form-item label="首帧"><el-switch v-model="form.capabilities.supportsHeadImage" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsTailImage" :span="8"><el-form-item label="尾帧"><el-switch v-model="form.capabilities.supportsTailImage" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsRefImages" :span="8"><el-form-item label="参考图"><el-switch v-model="form.capabilities.supportsRefImages" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsRefVideo" :span="8"><el-form-item label="参考视频"><el-switch v-model="form.capabilities.supportsRefVideo" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsAudio" :span="8"><el-form-item label="音频输入"><el-switch v-model="form.capabilities.supportsAudio" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsGenerateAudio" :span="8"><el-form-item label="生成音频"><el-switch v-model="form.capabilities.supportsGenerateAudio" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsWatermark" :span="8"><el-form-item label="水印开关"><el-switch v-model="form.capabilities.supportsWatermark" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsAutomaticDuration" :span="8"><el-form-item label="自动时长"><el-switch v-model="form.capabilities.supportsAutomaticDuration" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsReturnLastFrame" :span="8"><el-form-item label="返回尾帧"><el-switch v-model="form.capabilities.supportsReturnLastFrame" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsWebSearch" :span="8"><el-form-item label="联网搜索"><el-switch v-model="form.capabilities.supportsWebSearch" /></el-form-item></el-col>
+            <el-col v-if="!currentPreset || currentPreset.capabilities.supportsAudioOnly" :span="8"><el-form-item label="纯音频参考"><el-switch v-model="form.capabilities.supportsAudioOnly" /></el-form-item></el-col>
           </el-row>
           <el-row :gutter="16">
-            <el-col :span="8"><el-form-item label="参考视频上限"><el-input-number v-model="form.capabilities.maxRefVideos" :min="0" :max="10" /></el-form-item></el-col>
-            <el-col :span="8"><el-form-item label="参考音频上限"><el-input-number v-model="form.capabilities.maxRefAudios" :min="0" :max="10" /></el-form-item></el-col>
+            <el-col :span="8"><el-form-item label="参考视频上限"><el-input-number v-model="form.capabilities.maxRefVideos" :min="0" :max="currentPreset?.capabilities.maxRefVideos ?? 10" /></el-form-item></el-col>
+            <el-col :span="8"><el-form-item label="参考音频上限"><el-input-number v-model="form.capabilities.maxRefAudios" :min="0" :max="currentPreset?.capabilities.maxRefAudios ?? 10" /></el-form-item></el-col>
           </el-row>
         </template>
         </template>

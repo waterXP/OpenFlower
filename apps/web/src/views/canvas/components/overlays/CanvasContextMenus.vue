@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /* eslint-disable vue/custom-event-name-casing */
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { canvasFeatures } from '@/constants/canvasFeatures'
 import { t } from '@/locales'
 
 const props = defineProps<{
@@ -75,18 +76,41 @@ interface PrimaryMenuItem {
   disabled?: boolean
 }
 
-const menuMode = ref<'main' | 'nodes'>('main')
+const nodeMenuOpen = ref(false)
+let closeTimer: ReturnType<typeof setTimeout> | undefined
 
-const menuStyle = computed(() => {
+function showNodes() {
+  clearTimeout(closeTimer)
+  nodeMenuOpen.value = true
+}
+
+function hideNodes() {
+  clearTimeout(closeTimer)
+  nodeMenuOpen.value = false
+}
+
+function scheduleHideNodes() {
+  clearTimeout(closeTimer)
+  closeTimer = setTimeout(hideNodes, 180)
+}
+
+const menuLayout = computed(() => {
   const x = props.menuPos?.x || 0
   const y = props.menuPos?.y || 0
   const width = 240
-  const height = menuMode.value === 'main' ? 416 : 238
-  const maxX = typeof window === 'undefined' ? x : Math.max(8, window.innerWidth - width - 8)
+  // 菜单内边距和边框共 14px，每行 42px，组间分隔线含外边距 13px。
+  const height = 14 + primaryGroups.value.flat().length * 42 + (primaryGroups.value.length - 1) * 13
+  const viewportWidth = typeof window === 'undefined' ? Infinity : window.innerWidth
+  const flyoutWidth = Math.min(184, viewportWidth - 16)
+  const left = Math.max(8, Math.min(x, viewportWidth - width - 8))
+  const spaceRight = viewportWidth - left - width
+  const opensLeft = spaceRight < flyoutWidth + 14 && left > spaceRight
+  const flyoutLeft = opensLeft ? Math.max(8, left - flyoutWidth - 6) : Math.min(left + width + 6, viewportWidth - flyoutWidth - 8)
   const maxY = typeof window === 'undefined' ? y : Math.max(8, window.innerHeight - height - 8)
   return {
-    left: `${Math.min(x, maxX)}px`,
-    top: `${Math.min(y, maxY)}px`,
+    style: { left: `${left}px`, top: `${Math.min(y, maxY)}px`, width: `${width}px` },
+    opensLeft,
+    flyoutStyle: { width: `${flyoutWidth}px`, left: `${flyoutLeft - left - 1}px` },
   }
 })
 
@@ -104,7 +128,9 @@ const primaryGroups = computed<PrimaryMenuItem[][]>(() => [
     { action: 'save-assets' as MenuAction, label: t('canvas.leftToolbar.saveToMyAssets'), icon: 'tabler:bookmark', disabled: !props.canSaveToAssets },
     { action: 'asset-create' as MenuAction, label: t('canvas.leftToolbar.createFromAsset'), icon: 'tabler:folder-plus' },
     { action: 'note' as MenuAction, label: t('canvas.leftToolbar.newNote'), icon: 'tabler:note' },
-    { action: 'comment' as MenuAction, label: t('canvas.leftToolbar.addComment'), icon: 'tabler:message-circle' },
+    ...(canvasFeatures.commentEntries ? [
+      { action: 'comment' as MenuAction, label: t('canvas.leftToolbar.addComment'), icon: 'tabler:message-circle' },
+    ] : []),
   ],
   [
     { action: 'undo' as MenuAction, label: t('canvas.leftToolbar.undo'), icon: 'tabler:arrow-back-up', shortcut: '⌘Z', disabled: !props.canUndo },
@@ -120,7 +146,7 @@ function runPrimary(action: MenuAction, disabled?: boolean) {
     return
 
   if (action === 'add-node') {
-    menuMode.value = 'nodes'
+    showNodes()
     return
   }
 
@@ -171,43 +197,46 @@ function runNodeAction(item: NodeMenuItem) {
   emit('close-menu')
 }
 
-watch(() => props.menuVisible, () => {
-  menuMode.value = 'main'
-})
+watch([() => props.menuVisible, () => props.menuPos], hideNodes)
+onBeforeUnmount(hideNodes)
 </script>
 
 <template>
   <template v-if="props.menuVisible">
     <div
       class="context-menu canvas-menu fixed z-[500]"
-      :style="menuStyle"
+      :style="menuLayout.style"
+      @keydown.esc="hideNodes"
     >
-      <template v-if="menuMode === 'main'">
-        <template v-for="(group, groupIndex) in primaryGroups" :key="groupIndex">
-          <div v-if="groupIndex > 0" :key="`divider-${groupIndex}`" class="canvas-menu-divider" />
-          <button
-            v-for="item in group"
-            :key="item.action"
-            type="button"
-            class="canvas-menu-item"
-            :class="{ 'is-disabled': item.disabled }"
-            :disabled="!!item.disabled"
-            @click.stop="runPrimary(item.action, item.disabled)"
-          >
-            <span class="canvas-menu-icon"><SvgIcon :icon="item.icon" /></span>
-            <span class="canvas-menu-label">{{ item.label }}</span>
-            <span v-if="item.shortcut" class="canvas-menu-shortcut">{{ item.shortcut }}</span>
-            <SvgIcon v-if="item.hasFlyout" icon="tabler:chevron-right" class="canvas-menu-chevron" />
-          </button>
-        </template>
+      <template v-for="(group, groupIndex) in primaryGroups" :key="groupIndex">
+        <div v-if="groupIndex > 0" class="canvas-menu-divider" />
+        <button
+          v-for="item in group"
+          :key="item.action"
+          type="button"
+          class="canvas-menu-item"
+          :class="{ 'is-disabled': item.disabled, 'is-active': item.hasFlyout && nodeMenuOpen }"
+          :disabled="!!item.disabled"
+          :aria-expanded="item.hasFlyout ? nodeMenuOpen : undefined"
+          @mouseenter="item.hasFlyout && showNodes()"
+          @mouseleave="item.hasFlyout && scheduleHideNodes()"
+          @click.stop="runPrimary(item.action, item.disabled)"
+        >
+          <span class="canvas-menu-icon"><SvgIcon :icon="item.icon" /></span>
+          <span class="canvas-menu-label">{{ item.label }}</span>
+          <span v-if="item.shortcut" class="canvas-menu-shortcut">{{ item.shortcut }}</span>
+          <SvgIcon v-if="item.hasFlyout" :icon="menuLayout.opensLeft ? 'tabler:chevron-left' : 'tabler:chevron-right'" class="canvas-menu-chevron" />
+        </button>
       </template>
 
-      <template v-else>
-        <button type="button" class="canvas-menu-item canvas-menu-back" @click.stop="menuMode = 'main'">
-          <span class="canvas-menu-icon"><SvgIcon icon="tabler:chevron-left" /></span>
-          <span class="canvas-menu-label">{{ t('canvas.leftToolbar.addNode') }}</span>
-        </button>
-        <div class="canvas-menu-divider" />
+      <div
+        v-if="nodeMenuOpen"
+        class="canvas-menu canvas-menu-flyout"
+        :class="{ 'opens-left': menuLayout.opensLeft }"
+        :style="menuLayout.flyoutStyle"
+        @mouseenter="showNodes"
+        @mouseleave="scheduleHideNodes"
+      >
         <button
           v-for="item in nodeItems"
           :key="item.action"
@@ -218,7 +247,7 @@ watch(() => props.menuVisible, () => {
           <span class="canvas-menu-icon"><SvgIcon :icon="item.icon" /></span>
           <span class="canvas-menu-label">{{ item.label }}</span>
         </button>
-      </template>
+      </div>
     </div>
   </template>
 
@@ -266,7 +295,7 @@ watch(() => props.menuVisible, () => {
 
 <style scoped>
 .canvas-menu {
-  width: 240px;
+  box-sizing: border-box;
   padding: 6px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 12px;
@@ -305,8 +334,21 @@ watch(() => props.menuVisible, () => {
   background: rgba(255, 255, 255, 0.08);
 }
 
-.canvas-menu-back {
-  color: rgba(255, 255, 255, 0.66);
+.canvas-menu-flyout {
+  position: absolute;
+  top: -1px;
+  z-index: 1;
+}
+
+.canvas-menu-flyout::before {
+  content: '';
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: 14px;
+}
+
+.canvas-menu-flyout.opens-left::before {
+  inset: 0 auto 0 100%;
 }
 
 .canvas-menu-item.is-disabled {

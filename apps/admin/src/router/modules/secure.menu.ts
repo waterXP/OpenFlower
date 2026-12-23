@@ -37,7 +37,7 @@ const routes: RouteRecordRaw = {
       name: 'SensitiveBuiltIn',
       component: () => import('@/views/sensitive/builtIn.vue'),
       meta: {
-        title: 'OpenFlower 敏感词',
+        title: 'KM Flower 敏感词',
         icon: 'menu-minganci',
       },
     },

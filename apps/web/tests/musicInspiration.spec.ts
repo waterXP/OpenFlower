@@ -1,8 +1,10 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import SongCreation from '@/views/music/song/index.vue'
+import WishSliderGirdCardLayout from '@/components/common/WishSliderGirdCardLayout.vue'
+import DrawMusic from '@/views/music/song/components/drawMusic.vue'
 
-const api = vi.hoisted(() => ({ getMusicList: vi.fn(), sonoByCategory: vi.fn() }))
+const api = vi.hoisted(() => ({ getMusicList: vi.fn(), sonoByCategory: vi.fn(), createMusic: vi.fn() }))
 const messages = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), destroy: vi.fn() }))
 vi.mock('@/api/aiMusic', () => ({ default: api }))
 vi.mock('@/api', () => ({ translateChina: vi.fn() }))
@@ -14,7 +16,8 @@ vi.mock('vue-router', () => ({ useRoute: () => ({ path: '/music' }), useRouter: 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('@/components/common/WishScrollBar.vue', () => ({ default: { name: 'WishScrollBar', template: '<div><slot /></div>' } }))
 vi.mock('@/views/music/song/components/drawMusic.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('@/views/music/song/components/musicVersion.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/locales', () => ({ t: (key: string) => key }))
+vi.mock('@/components/creation/ModelsellSupplierSelect.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/views/music/song/components/MusicDetails.vue', () => ({ default: { props: ['currentMusic'], template: '<aside>{{ currentMusic.title }}</aside>' } }))
 vi.mock('@/views/music/song/components/MusicPlayer.vue', () => ({ default: { props: ['musicList'], template: '<div class="playlist">{{ musicList.map(song => song.title).join() }}</div>' } }))
 vi.mock('naive-ui', async importOriginal => ({
@@ -40,6 +43,23 @@ async function openPage() {
   const [mine, examples] = page.findAll('.creation-workspace__tabs button')
   return { page, mine, examples }
 }
+
+it('keeps Suno v6 visible but blocks generation even after filling in a song', async () => {
+  api.getMusicList.mockResolvedValueOnce({ data: { rows: [track], count: 1 } })
+  const { page } = await openPage()
+  page.getComponent(DrawMusic).vm.$emit('parse-data', { title: '歌名', prompt: '歌词' })
+  await flushPromises()
+  expect(page.get('.model-section').text()).toContain('Suno v6')
+  expect(page.find('.model-section .n-base-selection--disabled').exists()).toBe(true)
+  expect(page.get('.music-continue-button').attributes('disabled')).toBeDefined()
+  const generate = page.get('.music-generate-action')
+  expect(generate.attributes('disabled')).toBeDefined()
+  await generate.trigger('click')
+  page.getComponent(WishSliderGirdCardLayout).vm.$emit('createTask')
+  await flushPromises()
+  expect(api.createMusic).not.toHaveBeenCalled()
+  expect(messages.error).not.toHaveBeenCalled()
+})
 
 it('closes loading without a success toast when opening or expanding my music', async () => {
   api.getMusicList.mockResolvedValueOnce({ data: { rows: [own], count: 11 } })

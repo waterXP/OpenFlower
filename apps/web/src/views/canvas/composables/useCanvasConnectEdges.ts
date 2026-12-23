@@ -1,3 +1,4 @@
+import { orderConnectedRefs } from './utils/canvasImageReferences'
 import type { Ref } from 'vue'
 import type { Connection, Edge } from '@vue-flow/core'
 import { isSeedance25CanvasMode } from './utils/seedance25Canvas'
@@ -16,14 +17,6 @@ export function useCanvasConnectEdges(deps: {
   clearConnectHover: () => void
   recordEdgeAdd?: (edge: Edge) => void
 }) {
-  function orderConnectedRefs(connected: string[], savedOrder: string[]) {
-    const current = Array.from(new Set((connected || []).map((u) => String(u || '').trim()).filter(Boolean)))
-    const saved = Array.from(new Set((savedOrder || []).map((u) => String(u || '').trim()).filter(Boolean)))
-    const kept = saved.filter((u) => current.includes(u))
-    const added = current.filter((u) => !kept.includes(u))
-    return [...kept, ...added]
-  }
-
   function getConnectedMediaRefs(targetId: string, type: 'image' | 'video', pendingUrl?: string) {
     const refs: string[] = []
     for (const e of deps.edges.value as any[]) {
@@ -48,6 +41,7 @@ export function useCanvasConnectEdges(deps: {
     try {
       const src = deps.findNode(connection.source as string)
       const tar = deps.findNode(connection.target as string)
+      const uploads: string[] = tar?.data?.uploadedReferenceImages || []
       if ((src as any)?.type === 'text' && (tar as any)?.type === 'image') {
         deps.applyMergedPromptToTarget(String(connection.target))
       }
@@ -64,7 +58,7 @@ export function useCanvasConnectEdges(deps: {
         if (url) {
           const prev: any = (tar as any)?.data?.imgGenInfo || {}
           const connected = getConnectedMediaRefs(String(connection.target), 'image', url)
-          const ordered = orderConnectedRefs(connected, Array.isArray(prev?.referenceImages) ? prev.referenceImages : [])
+          const ordered = orderConnectedRefs(connected, prev.referenceImages, uploads)
           const list = deps.mergeBaseImageRefs(ordered, {
             mode: prev?.mode,
             styleRefs: Array.isArray(prev?.styleReferenceImages) ? prev.styleReferenceImages : [],
@@ -83,15 +77,17 @@ export function useCanvasConnectEdges(deps: {
           // 支持首尾帧的模型列表（与 VideoPanel.vue MODEL_UI 中 supportHead: true 的模型保持一致）
           const HEAD_TAIL_MODES = ['wan2.6', 'wan2.5', 'seedance-lite', 'seedance-pro', 'viduq3-pro', 'viduq3-turbo', 'viduq2-pro', 'viduq2-turbo', 'kling-video-v2-6', 'kling-video-o1', 'kling-2.5', 'kling-2.1', 'kling-v1-6', 'minimax-hailuo-2.3', 'minimax-hailuo-2.3-fast']
           const isSeedance25 = isSeedance25CanvasMode(mode)
-          const supportsHeadTail = HEAD_TAIL_MODES.includes(mode) || (isSeedance25 && prev.videoInputType === 'head-tail')
+          const supportsHeadTail = uploads.length
+            ? prev.videoInputType === 'head-tail'
+            : HEAD_TAIL_MODES.includes(mode) || (isSeedance25 && prev.videoInputType === 'head-tail')
           if (supportsHeadTail) {
             const h = prev?.headImage || url
             const t = prev?.headImage ? (prev?.tailImage || url) : (prev?.tailImage || null)
             const patch: any = { ...prev, headImage: h, tailImage: t, time: Date.now() }
             const connected = getConnectedMediaRefs(String(connection.target), 'image', url)
             const refCandidates = connected.filter((u: string) => u !== h && u !== (t || ''))
-            const newRefs = orderConnectedRefs(refCandidates, Array.isArray(prev?.referenceImages) ? prev.referenceImages : [])
-            patch.referenceImages = isSeedance25 ? [] : newRefs.slice(0, 5)
+            const newRefs = orderConnectedRefs(refCandidates, prev.referenceImages, uploads).filter(u => u !== h && u !== t)
+            patch.referenceImages = isSeedance25 ? [] : uploads.length ? newRefs : newRefs.slice(0, 5)
             patch.linkedImages = connected.slice(0, isSeedance25 ? 30 : 5)
             deps.updateNodeData(connection.target as string, { videoGenInfo: patch } as any)
             try { deps.safeSendCanvasCollabEvent('node_update', { id: connection.target as string, patch: { data: { videoGenInfo: patch } } }) } catch {}
@@ -103,9 +99,10 @@ export function useCanvasConnectEdges(deps: {
           }
           const connected = getConnectedMediaRefs(String(connection.target), 'image', url)
           const refCandidates = connected.filter((u: string) => u !== (prev?.headImage || '') && u !== (prev?.tailImage || ''))
-          const newRefs = orderConnectedRefs(refCandidates, Array.isArray(prev?.referenceImages) ? prev.referenceImages : [])
-          deps.updateNodeData(connection.target as string, { videoGenInfo: { ...prev, referenceImages: newRefs.slice(0, isSeedance25 ? 30 : 5), linkedImages: connected.slice(0, isSeedance25 ? 30 : 5), time: Date.now() } } as any)
-          try { deps.safeSendCanvasCollabEvent('node_update', { id: connection.target as string, patch: { data: { videoGenInfo: { ...prev, referenceImages: newRefs.slice(0, isSeedance25 ? 30 : 5), linkedImages: connected.slice(0, isSeedance25 ? 30 : 5), time: Date.now() } } } }) } catch {}
+          const newRefs = orderConnectedRefs(refCandidates, prev.referenceImages, uploads)
+          const refs = uploads.length ? newRefs : newRefs.slice(0, isSeedance25 ? 30 : 5)
+          deps.updateNodeData(connection.target as string, { videoGenInfo: { ...prev, referenceImages: refs, linkedImages: connected.slice(0, isSeedance25 ? 30 : 5), time: Date.now() } } as any)
+          try { deps.safeSendCanvasCollabEvent('node_update', { id: connection.target as string, patch: { data: { videoGenInfo: { ...prev, referenceImages: refs, linkedImages: connected.slice(0, isSeedance25 ? 30 : 5), time: Date.now() } } } }) } catch {}
         }
       }
       if ((src as any)?.type === 'music' && (tar as any)?.type === 'video') {

@@ -1,3 +1,4 @@
+import { kmImageOptions } from '../image/kmImageOptions'
 import { isGptImage26Model } from '@/views/image/gptImage26Options'
 import type { ModelDisplayConfig } from '@/api/modelDisplayConfig'
 import { buildCanvasAgentVideoRequest } from '@/views/canvas/agent/canvasAgentVideo'
@@ -123,7 +124,9 @@ export function buildCreativeRequest(
     chinese_prompt: prompt,
     image: images,
     type: 'fast',
-    outputFormat: 'png',
+    ...(config.capabilities?.channel === 'km'
+      ? kmImageOptions(config.capabilities)
+      : { outputFormat: 'png' }),
     ...(!isGptImage26Model(config.model) && settings.ratio ? { aspectRatio: settings.ratio } : {}),
     ...(settings.resolution ? (isGptImage26Model(config.model) ? { size: settings.resolution } : { resolution: settings.resolution }) : {}),
   }

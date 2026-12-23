@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-label="Sunrise">
+  <defs>
+    <linearGradient id="day-sky" x1=".25" y1="0" x2=".6" y2="1">
+      <stop stop-color="#49D6E3"/><stop offset=".65" stop-color="#ADF5DE"/><stop offset="1" stop-color="#FFF5B7"/>
+    </linearGradient>
+    <linearGradient id="day-sun" x2="0" y2="1"><stop stop-color="#FFF890"/><stop offset="1" stop-color="#FFA444"/></linearGradient>
+    <linearGradient id="day-cat" x2=".1" y2="1"><stop stop-color="#3C57BF"/><stop offset="1" stop-color="#202266"/></linearGradient>
+    <clipPath id="day-disc"><circle cx="64" cy="64" r="64"/></clipPath>
+  </defs>
+  <g clip-path="url(#day-disc)">
+    <circle cx="64" cy="64" r="64" fill="url(#day-sky)"/>
+    <circle cx="84" cy="40" r="25" fill="#FFF" opacity=".34"/>
+    <circle cx="84" cy="40" r="20" fill="url(#day-sun)"/>
+    <path fill="#FFF" d="M76 53Q76 46 84 46C86 32 106 34 107 46Q119 43 120 53ZM-5 47Q-2 37 8 38C14 22 29 26 31 37Q41 36 42 47Z"/>
+    <path fill="#63D4CD" d="M-2 90C27 78 40 96 72 86S117 62 134 73V130H-2Z"/>
+    <path fill="#28ACBA" d="M-2 78C22 68 69 114 103 93L138 80V135H-2Z"/>
+    <path fill="url(#day-cat)" d="M-3 108Q16 105 36 106C8 102 7 69 22 73C31 76 19 91 39 96Q31 82 45 70Q36 61 39 48L38 32Q38 28 42 31L54 40Q61 38 65 39L73 33Q77 31 76 36L75 48L82 55Q82 66 65 71Q68 84 64 97L75 98Q80 99 78 104Q106 104 132 113L132 134H-4Z"/>
+    <path fill="#FFF" d="M65 50Q71 47 74 53Q68 58 65 50Z"/>
+    <path d="M45 72Q54 75 65 70" fill="none" stroke="#FFB443" stroke-width="4" stroke-linecap="round"/>
+    <path fill="#FFF" d="M98 62Q99 71 108 72Q99 73 98 82Q97 73 88 72Q97 71 98 62Z"/>
+  </g>
+</svg>

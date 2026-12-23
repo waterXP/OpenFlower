@@ -186,7 +186,9 @@ const supportsReasoning = computed(() => Boolean(activeModelInfo.value?.supports
 const reasoningType = computed(() => activeModelInfo.value?.reasoningType || 'none')
 watch(() => [activeModelInfo.value?.model, supportsReasoning.value], () => {
 	if (!supportsReasoning.value) thinkingEnabled.value = false
-})
+	const efforts = activeModelInfo.value?.reasoningEfforts
+	if (efforts?.length && !efforts.includes(reasoningEffort.value)) reasoningEffort.value = efforts[0]
+}, { immediate: true })
 
 // 是否多模态
 const isMultimodal = computed(() => {
@@ -370,7 +372,7 @@ async function onConversation(msg?: string) {
 	let options: any = {
 		groupId: +activeGroupId.value,
 		usingNetwork: usingNetwork.value,
-		enableTools: activeModelKeyType.value === 1,
+		enableTools: activeModelKeyType.value === 1 && (!authStore.userInfo?.km || activeModelInfo.value?.supportsTools !== false),
 		thinkingEnabled: supportsReasoning.value && thinkingEnabled.value,
 		reasoningEffort: reasoningType.value === 'reasoning_effort' ? reasoningEffort.value : undefined,
 		thinkingBudget: ['thinking', 'thinking_config'].includes(reasoningType.value) ? thinkingBudget.value : undefined,

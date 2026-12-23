@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import { effectScope, ref } from 'vue'
-import { NSelect } from 'naive-ui'
+import { NInput, NSelect } from 'naive-ui'
 import ImagePanel from '../src/views/canvas/components/panels/ImagePanel.vue'
 import ImageForm from '../src/views/image/aiDrawInputItem.vue'
+import KmImageOptionsPanel from '../src/views/image/KmImageOptions.vue'
 import SeedreamAdvancedOptions from '../src/views/image/SeedreamAdvancedOptions.vue'
 import { useImageGen } from '../src/views/canvas/composables/useImageGen'
 import { getDefaultSizeForMode, useCanvasImageRefs } from '../src/views/canvas/composables/useCanvasImageRefs'
@@ -24,7 +25,7 @@ vi.mock('@/locales', () => ({ t: (key: string) => key }))
 vi.mock('@/composables/useModelsellSuppliers', () => ({ isModelsellSupplierSwitching: () => false }))
 vi.mock('@/components/creation/ModelsellSupplierSelect.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/prompt/PromptPresetSelect.vue', () => ({ default: { template: '<div />' } }))
-vi.mock('@/components/common/WishUpload.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/common/WishUpload.vue', () => ({ default: { name: 'WishUpload', props: ['max', 'fileSize', 'astrictTypes'], template: '<div />' } }))
 vi.mock('@/views/canvas/components/prompt/FocusPromptInput.vue', () => ({ default: { template: '<div />' } }))
 
 const models = [
@@ -39,6 +40,77 @@ beforeEach(() => {
   api.draw.mockResolvedValue({ data: {} })
   api.config.mockResolvedValue([])
   api.inpaint.mockResolvedValue({ imageURL: 'https://cdn.example.com/result.png' })
+})
+
+describe('image form after submission', () => {
+  const model = 'dola-seedream-5-0-pro-260628'
+  const source = 'https://cdn.example.com/reference.png'
+
+  async function mountForm(modelId = model) {
+    api.config.mockResolvedValue([{ model: modelId, displayName: modelId, capabilities: {
+      channel: 'km', maxRefImages: 10, ratios: ['1:1', '16:9'], sizes: ['2K', '1K'],
+      outputFormats: ['jpeg', 'png'], supportsWatermark: true,
+    } }])
+    const wrapper = shallowMount(ImageForm, { global: { stubs: { SvgIcon: true } } })
+    wrappers.push(wrapper)
+    await Promise.resolve()
+    await wrapper.vm.$nextTick()
+    wrapper.vm.imgUrlQuery(source)
+    wrapper.getComponent(NInput).vm.$emit('update:value', '合成海报')
+    await wrapper.vm.$nextTick()
+    return wrapper
+  }
+
+  it('resets the accepted draft to the selected model defaults without changing the submitted data', async () => {
+    const wrapper = await mountForm()
+    const [ratio, size] = wrapper.findAllComponents(NSelect)
+    ratio.vm.$emit('update:value', '16:9')
+    size.vm.$emit('update:value', '1K')
+    const options = wrapper.getComponent(KmImageOptionsPanel)
+    options.vm.$emit('update:modelValue', { outputFormat: 'png', watermark: true })
+    await wrapper.vm.createImg('fast')
+    expect(api.draw.mock.calls[0][0]).toMatchObject({
+      prompt: '合成海报', image: [source], aspectRatio: '16:9', resolution: '1K', outputFormat: 'png', watermark: true,
+    })
+    expect(wrapper.emitted('drawCreate')).toHaveLength(1)
+    expect(wrapper.getComponent(NInput).props('value')).toBe('')
+    expect(wrapper.get('.section-heading b').text()).toBe('0')
+    expect(ratio.props('value')).toBe('1:1')
+    expect(size.props('value')).toBe('2K')
+    expect(options.props('modelValue')).toEqual({})
+    expect(wrapper.getComponent({ name: 'CreationModelSelect' }).props('modelValue')).toBe(model)
+  })
+
+  it('resets Midjourney version and ratio after a successful submission', async () => {
+    const wrapper = await mountForm('midjourney')
+    const [version, ratio] = wrapper.findAllComponents(NSelect)
+    version.vm.$emit('update:value', '6')
+    ratio.vm.$emit('update:value', '16:9')
+    await wrapper.vm.createImg('relax')
+    expect(api.draw.mock.calls[0][0].prompt).toContain('--v 6 --ar 16:9')
+    expect(version.props('value')).toBe('7')
+    expect(ratio.props('value')).toBe('1:1')
+    expect(wrapper.getComponent(NInput).props('value')).toBe('')
+  })
+
+  it('keeps the prompt and references when the request fails', async () => {
+    const wrapper = await mountForm()
+    api.draw.mockRejectedValueOnce(new Error('offline'))
+    await expect(wrapper.vm.createImg('fast')).rejects.toThrow('offline')
+    expect(wrapper.emitted('drawCreate')).toBeUndefined()
+    expect(wrapper.getComponent(NInput).props('value')).toBe('合成海报')
+    expect(wrapper.get('.section-heading b').text()).toBe('1')
+  })
+
+  it('preserves new edits made while waiting for the queue', async () => {
+    const wrapper = await mountForm()
+    const input = wrapper.getComponent(NInput)
+    const pending = wrapper.vm.createImg('fast')
+    input.vm.$emit('update:value', '下一张')
+    await pending
+    expect(input.props('value')).toBe('下一张')
+    expect(wrapper.emitted('drawCreate')).toHaveLength(1)
+  })
 })
 
 describe('Seedream advanced modes', () => {
@@ -96,6 +168,70 @@ describe('Seedream advanced modes', () => {
     wrappers.push(wrapper)
     expect(wrapper.findAll('[data-ref-sort-list="image-ref"] img')).toHaveLength(14)
     expect(wrapper.text()).toContain('最多支持 10 张')
+  })
+
+  it.each([pro, 'gpt-image-2', 'gpt-image-2.5-sunburst', 'qwen-image-2.0'])('uses the KM profile in the generator for %s', async model => {
+    const qwen = model === 'qwen-image-2.0'
+    const capabilities = {
+      channel: 'km', maxRefImages: qwen ? 3 : 10, sizes: ['2K', '1K'], ratios: ['1:1'], hideRatio: qwen,
+      ...(qwen ? { maxRefImageMB: 10, referenceImageTypes: ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'] } : {}),
+      supportsWatermark: !model.startsWith('gpt-'), qualities: model.startsWith('gpt-') ? ['medium', 'high'] : [],
+      outputFormats: model === pro ? ['jpeg', 'png'] : model === 'gpt-image-2' || qwen ? [] : ['png', 'webp'],
+      supportsNegativePrompt: qwen, supportsPromptExpansion: qwen,
+    }
+    api.config.mockResolvedValue([{ model, displayName: model, capabilities }])
+    const wrapper = shallowMount(ImageForm, { props: { puvaluet: '设计海报' }, global: { stubs: { SvgIcon: true } } })
+    wrappers.push(wrapper)
+    await Promise.resolve()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('creation.form.referenceImages')
+    const refs = qwen ? [source, 'https://cdn.example.com/2.png', 'https://cdn.example.com/3.png'] : [source]
+    for (const url of refs) expect(wrapper.vm.imgUrlQuery(url)).toBe(true)
+    if (qwen) {
+      expect(wrapper.vm.imgUrlQuery('https://cdn.example.com/4.png')).toBe(false)
+      expect(wrapper.getComponent({ name: 'WishUploadImgs' }).props()).toMatchObject({
+        max: 3, fileSize: 10, astrictTypes: capabilities.referenceImageTypes,
+      })
+    }
+    expect(wrapper.findComponent(SeedreamAdvancedOptions).exists()).toBe(false)
+    await wrapper.vm.createFluxImg()
+    const payload = api.draw.mock.calls[0][0]
+    expect(payload).toMatchObject({ catalogModel: model, resolution: '2K', image: refs })
+    if (qwen) {
+      expect(payload).not.toHaveProperty('aspectRatio')
+      expect(payload).toMatchObject({ promptExpansion: true, negativePrompt: '', watermark: false })
+    }
+    if (model.startsWith('gpt-')) expect(payload.quality).toBe('medium')
+    if (!capabilities.outputFormats.length) expect(payload).not.toHaveProperty('outputFormat')
+    if (model === pro) expect(payload).toMatchObject({ watermark: false, outputFormat: 'jpeg' })
+  })
+
+  it('keeps the Qwen reference order on the canvas and in creative chat', async () => {
+    const model = 'qwen-image-2.0'
+    const refs = Array.from({ length: 3 }, (_, i) => `https://cdn.example.com/${i}.png`)
+    const f = generator()
+    await f.image.send('node', '合成海报', model, '1:1', '1K', refs, undefined, { kmOptions: { promptExpansion: false, watermark: false } })
+    expect(api.draw.mock.calls[0][0]).toMatchObject({ catalogModel: model, image: refs, resolution: '1K', promptExpansion: false })
+    const config: ModelDisplayConfig = {
+      id: 1, scene: 'image', model, displayName: model, sort: 1, visible: 1, enabled: 1,
+      capabilities: { channel: 'km', hideRatio: true, sizes: ['1K'], maxRefImages: 3 },
+    }
+    const assets = refs.map((url, i) => ({ id: String(i), name: String(i), kind: 'image' as const, url }))
+    const settings = { ratio: '', resolution: '1K', duration: '' }
+    expect(buildCreativeRequest(config, '合成海报', assets, settings).data).toMatchObject({ catalogModel: model, image: refs })
+    expect(() => buildCreativeRequest(config, '合成海报', [...assets, { ...assets[0], id: '4', url: source }], settings)).toThrow('3 张参考图')
+  })
+
+  it('does not drop an unfinished reference and submit a different Qwen request', async () => {
+    const f = generator()
+    await f.image.send('node', '合成海报', 'qwen-image-2.0', '1:1', '1K', [source, 'blob:uploading'], undefined, { kmOptions: {} })
+    expect(api.draw).not.toHaveBeenCalled()
+  })
+
+  it('keeps GPT dimensions and structured references on KM canvas submissions', async () => {
+    const f = generator()
+    await f.image.send('node', '海报', 'gpt-image-2', '16:9', '2K', [source], undefined, { kmOptions: { quality: 'high' } })
+    expect(api.draw.mock.calls[0][0]).toMatchObject({ image: [source], prompt: '海报', aspectRatio: '16:9', resolution: '2K', quality: 'high' })
   })
 
   it('submits layer options from the image workbench and uses auto size without aspectRatio', async () => {

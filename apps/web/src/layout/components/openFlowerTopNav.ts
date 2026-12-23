@@ -1,4 +1,4 @@
-import { normalizeMenuPath } from '@/router/paths'
+import { isHiddenMenuPath, normalizeMenuPath } from '@/router/paths'
 
 export interface OpenFlowerTopNavItem {
   id: number
@@ -30,6 +30,7 @@ export function resolveOpenFlowerTopNavItems(data: unknown): OpenFlowerTopNavIte
     if (path) {
       if (!/^\/(?!\/)/.test(path) || /[\\\u0000-\u0020]/.test(path)) return []
       href = normalizeMenuPath(path)
+      if (isHiddenMenuPath(href)) return []
     } else {
       try {
         if (!['https:', 'http:'].includes(new URL(iframeUrl).protocol)) return []

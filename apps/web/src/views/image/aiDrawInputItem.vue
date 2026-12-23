@@ -5,6 +5,8 @@ import { useMessage } from 'naive-ui'
 
 import WishUploadImgs from '@/components/common/WishUpload.vue'
 import CreationModelSelect from '@/components/creation/CreationModelSelect.vue'
+import KmImageOptionsPanel from './KmImageOptions.vue'
+import { kmImageOptions, type KmImageOptions } from './kmImageOptions'
 import SeedreamAdvancedOptions from './SeedreamAdvancedOptions.vue'
 import GptImage26OptionsPanel from './GptImage26Options.vue'
 import { createGptImage26Options, buildGptImage26Payload, isGptImage26Model, validateGptImage26Options, type GptImage26Options } from './gptImage26Options'
@@ -43,21 +45,24 @@ const emit = defineEmits<{
 const message = useMessage()
 const currentAiMode = defineModel<string>({ default: '' })
 const form = reactive<ImageGenerationForm>(createImageGenerationForm(''))
+const kmOptions = ref<KmImageOptions>({})
 const seedreamOptions = reactive(createSeedreamImageOptions(''))
 const gptImage26Options = ref(createGptImage26Options())
 const isGptImage26 = computed(() => isGptImage26Model(form.modelId))
-const mj = reactive({
+const mjDefaults = {
   version: '7',
   aspectRatio: '1:1',
   seed: undefined as number | undefined,
   stylize: 100,
   chaos: 0,
   negativePrompt: '',
-})
+}
+const mj = reactive({ ...mjDefaults })
 const remoteModelConfigs = ref<ModelDisplayConfig[]>([])
 const modelOptions = computed(() => resolveImageModelOptions(remoteModelConfigs.value))
 const selectedConfig = computed(() => remoteModelConfigs.value.find(config => config.model === form.modelId))
 const capabilities = computed(() => selectedConfig.value?.capabilities || {})
+const usesKmOptions = computed(() => capabilities.value.channel === 'km' && !isGptImage26.value)
 const isMidjourney = computed(() => form.modelId === 'midjourney' || form.modelId === 'niji')
 const isDolaSeedream = computed(() => isDolaSeedreamModel(form.modelId))
 const effectiveCapabilities = computed(() => isMidjourney.value ? { ...capabilities.value, maxRefImages: 7 } : capabilities.value)
@@ -85,7 +90,8 @@ watch(() => form.background, value => {
 
 watch(() => form.modelId, (modelId, previousModelId) => {
   if (modelId === previousModelId) return
-  Object.assign(seedreamOptions, createSeedreamImageOptions(modelId, isDolaSeedreamModel(previousModelId) ? seedreamOptions : undefined))
+  kmOptions.value = {}
+  Object.assign(seedreamOptions, createSeedreamImageOptions(modelId, !usesKmOptions.value && isDolaSeedreamModel(previousModelId) ? seedreamOptions : undefined))
   Object.assign(form, createImageGenerationForm(modelId, effectiveCapabilities.value, form))
   if (isLatestImageModel(modelId) && !outputFormats.value.includes(form.outputFormat)) form.outputFormat = 'png'
   if (isDolaSeedreamModel(modelId)) {
@@ -118,13 +124,29 @@ onMounted(() => {
 })
 
 function clearForm() {
+  kmOptions.value = {}
   Object.assign(form, createImageGenerationForm(form.modelId, effectiveCapabilities.value))
   Object.assign(seedreamOptions, createSeedreamImageOptions(form.modelId))
   gptImage26Options.value = createGptImage26Options()
-  mj.seed = undefined
-  mj.stylize = 100
-  mj.chaos = 0
-  mj.negativePrompt = ''
+  Object.assign(mj, mjDefaults)
+}
+
+type DrawPayload = Parameters<typeof fetchDrawTaskAPI>[0]
+
+async function submitDraw(payload: DrawPayload) {
+  // 任务入队期间，用户可能已经开始编辑下一张图。
+  let edited = false
+  const stop = watch([form, kmOptions, seedreamOptions, gptImage26Options, mj], () => {
+    edited = true
+  }, { deep: true, flush: 'sync', once: true })
+  try {
+    await fetchDrawTaskAPI(payload)
+  } finally {
+    stop()
+  }
+  if (!edited) clearForm()
+  emit('drawCreate')
+  message.success(t('creation.form.taskAdded'))
 }
 
 function updateSeedreamOptions(options: SeedreamImageOptions) {
@@ -152,10 +174,11 @@ async function createImg(type: 'fast' | 'relax', text?: string) {
   if (isModelsellSupplierSwitching()) return message.warning('请等待供应商切换完成')
 
   if (text) form.prompt = text
+  const prompt = (form.prompt || props.puvaluet).trim()
+  if (!prompt) return message.error(t('creation.form.promptRequired'))
+  if (!form.modelId) return message.error(t('creation.form.noModels'))
   if (isMidjourney.value) {
-    const prompt = (form.prompt || props.puvaluet).trim()
-    if (!prompt) return message.error(t('creation.form.promptRequired'))
-    await fetchDrawTaskAPI({
+    return submitDraw({
       catalogModel: form.modelId,
       prompt: buildMidjourneyPrompt(),
       chinese_prompt: prompt,
@@ -163,15 +186,10 @@ async function createImg(type: 'fast' | 'relax', text?: string) {
       mode: form.modelId === 'niji' ? 'niji' : 'v',
       model: form.modelId === 'niji' ? 'NIJI' : 'MJ',
     })
-    emit('drawCreate')
-    message.success(t('creation.form.taskAdded'))
-    return
   }
 
-  const prompt = (form.prompt || props.puvaluet).trim()
-  if (!prompt) return message.error(t('creation.form.promptRequired'))
-  if (!form.modelId) return message.error(t('creation.form.noModels'))
-  const referenceError = validateLatestImageReferences(form.modelId, form.referenceImages, seedreamOptions)
+  const kmFields = usesKmOptions.value ? kmImageOptions(capabilities.value, kmOptions.value) : undefined
+  const referenceError = validateLatestImageReferences(form.modelId, form.referenceImages, kmFields ?? seedreamOptions)
   if (referenceError) return message.error(referenceError)
 
   if (isGptImage26.value) {
@@ -179,17 +197,16 @@ async function createImg(type: 'fast' | 'relax', text?: string) {
     if (error) return message.error(error)
   }
 
-  const payload: Parameters<typeof fetchDrawTaskAPI>[0] = {
+  const payload: DrawPayload = {
     catalogModel: form.modelId,
     mode: form.modelId,
     version: form.modelId,
     model: form.modelId,
     prompt,
     chinese_prompt: prompt,
-    image: form.referenceImages,
+    image: [...form.referenceImages],
     type,
-    outputFormat: form.outputFormat,
-    ...(isDolaSeedream.value ? seedreamOptions : {}),
+    ...(kmFields ?? { outputFormat: form.outputFormat, ...(isDolaSeedream.value ? seedreamOptions : {}) }),
     ...(isSeedream55Model.value ? { background: getSeedream55Background(form.background) } : {}),
   }
   if (payload.background === 'transparent') payload.outputFormat = 'png'
@@ -197,9 +214,7 @@ async function createImg(type: 'fast' | 'relax', text?: string) {
   if (!isGptImage26.value && showAspectRatio.value && form.aspectRatio) payload.aspectRatio = form.aspectRatio
   if (!isGptImage26.value && showResolution.value && form.resolution) payload.resolution = form.resolution
 
-  await fetchDrawTaskAPI(payload)
-  emit('drawCreate')
-  message.success(t('creation.form.taskAdded'))
+  return submitDraw(payload)
 }
 
 function createFluxImg(type: 'fast' | 'relax' = 'fast') {
@@ -284,8 +299,8 @@ defineExpose({
       <WishUploadImgs
         v-model:url-list="form.referenceImages"
         :max="maxReferenceImages"
-        :file-size="isGptImage26 ? 50 : isSeedream55Model ? 30 : 10"
-        :astrict-types="isGptImage26 ? ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'] : undefined"
+        :file-size="capabilities.maxRefImageMB ?? (isGptImage26 ? 50 : isSeedream55Model ? 30 : 10)"
+        :astrict-types="isGptImage26 ? ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'] : capabilities.referenceImageTypes"
       />
     </section>
 
@@ -301,18 +316,19 @@ defineExpose({
 
     <section v-else-if="isGptImage26" class="form-section">
       <div class="section-heading"><label>GPT Image 2.6 设置</label></div>
-      <GptImage26OptionsPanel :options="gptImage26Options" :reference-count="form.referenceImages.length" @update:options="(value: GptImage26Options) => gptImage26Options = value" />
+      <GptImage26OptionsPanel :capabilities="capabilities" :options="gptImage26Options" :reference-count="form.referenceImages.length" @update:options="(value: GptImage26Options) => gptImage26Options = value" />
     </section>
 
     <section v-else class="form-section settings-grid">
       <div class="section-heading settings-grid__heading"><label>{{ t('creation.form.settings') }}</label></div>
       <label v-if="showAspectRatio" class="control"><span>{{ t('creation.form.aspectRatio') }}</span><n-select v-model:value="form.aspectRatio" :options="ratioOptions.map(value => ({ label: value, value }))" /></label>
       <label v-if="showResolution" class="control"><span>{{ t('creation.form.resolution') }}</span><n-select v-model:value="form.resolution" :options="resolutionOptions.map(value => ({ label: value, value }))" /></label>
-      <label class="control"><span>{{ t('creation.form.outputFormat') }}</span><n-select v-model:value="form.outputFormat" :disabled="isDolaSeedream && seedreamOptions.background === 'transparent'" :options="outputFormats.map(value => ({ label: value.toUpperCase(), value }))" /></label>
+      <KmImageOptionsPanel v-if="usesKmOptions" v-model="kmOptions" :capabilities="capabilities" />
+      <label v-else class="control"><span>{{ t('creation.form.outputFormat') }}</span><n-select v-model:value="form.outputFormat" :disabled="isDolaSeedream && seedreamOptions.background === 'transparent'" :options="outputFormats.map(value => ({ label: value.toUpperCase(), value }))" /></label>
       <label v-if="isSeedream55Model" class="control"><span>{{ t('creation.form.background') }}</span><n-select v-model:value="form.background" :options="backgroundOptions" /></label>
     </section>
 
-    <section v-if="isDolaSeedream" class="form-section">
+    <section v-if="isDolaSeedream && !usesKmOptions" class="form-section">
       <div class="section-heading"><label>Seedream 高级设置</label></div>
       <SeedreamAdvancedOptions :model="form.modelId" :options="seedreamOptions" :reference-count="form.referenceImages.length" @update:options="updateSeedreamOptions" />
     </section>

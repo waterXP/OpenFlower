@@ -1,4 +1,5 @@
 <script lang="ts" setup name="Logo">
+import { DEFAULT_SITE_NAME } from '@openflower/ui/home'
 import imgLogo from '@/assets/images/logo.svg'
 import useSettingsStore from '@/store/modules/settings'
 
@@ -15,7 +16,7 @@ defineProps({
 
 const settingsStore = useSettingsStore()
 
-const title = 'OpenFlower'
+const title = DEFAULT_SITE_NAME
 const logo = ref(imgLogo)
 
 const to = computed(() => {
@@ -30,8 +31,8 @@ const to = computed(() => {
 </script>
 
 <template>
-  <router-link :to="to" class="title" :class="{ 'is-link': settingsStore.settings.home.enable }" :title="title" aria-label="OpenFlower 管理后台">
-    <img v-if="showLogo" :src="logo" class="logo" alt="OpenFlower">
+  <router-link :to="to" class="title" :class="{ 'is-link': settingsStore.settings.home.enable }" :title="title" :aria-label="`${title} 管理后台`">
+    <img v-if="showLogo" :src="logo" class="logo" :alt="title">
     <span v-if="showTitle">{{ title }}</span>
   </router-link>
 </template>

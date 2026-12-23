@@ -1,3 +1,4 @@
+import { kmPresets } from './km';
 import { OptionalCatalogGuard } from '@/common/auth/jwtAuth.guard';
 import { Header, Body, Controller, Delete, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -15,6 +16,13 @@ export class ModelDisplayConfigController {
   @ApiBearerAuth()
   async adminList(@Query('scene') scene?: string) {
     return this.modelDisplayConfigService.adminList(scene);
+  }
+
+  @Get('admin/km-presets')
+  @UseGuards(AdminAuthGuard)
+  @ApiBearerAuth()
+  async presets(@Query('scene') scene: 'chat' | 'image' | 'video') {
+    return kmPresets(scene);
   }
 
   @Post('create')

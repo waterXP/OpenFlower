@@ -3,7 +3,7 @@ import { PlayBack } from "@vicons/ionicons5";
 import { NIcon } from "naive-ui";
 import { useRouter } from "vue-router";
 import { computed } from "vue";
-import { useAppStore } from "@/store";
+import { useAppStore, useAuthStore } from "@/store";
 
 interface Props {
 	title?: string;
@@ -16,6 +16,7 @@ const props = withDefaults(defineProps<Props>(), {
 	padding: 4,
 });
 const appStore = useAppStore();
+const authStore = useAuthStore();
 const darkMode = computed(() => appStore.theme === "dark");
 
 const router = useRouter();
@@ -26,7 +27,7 @@ const router = useRouter();
 		class="flex border-b border-[#ebebeb] dark:border-[#ffffff17] py-4 w-full"
 		:class="[`px-${props.padding}`]"
 	>
-		<div class="pt-1 mr-2 cursor-pointer">
+		<div v-if="!authStore.isLogin" class="pt-1 mr-2 cursor-pointer">
 			<NIcon size="16" class="text-primary" @click="router.push('/')">
 				<PlayBack />
 			</NIcon>

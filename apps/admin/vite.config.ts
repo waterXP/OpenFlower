@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { DEFAULT_SITE_NAME } from "../../packages/ui/home/content.mjs";
 import path from "node:path";
 import { defineConfig, loadEnv } from "vite";
 import dayjs from "dayjs";
@@ -9,6 +10,7 @@ import { licenseAssets } from "../../scripts/lib/license-assets.mjs";
 // https://vitejs.dev/config/
 export default ({ mode, command }) => {
   const env = loadEnv(mode, process.cwd());
+  const title = env.VITE_APP_TITLE?.trim();
   // 全局 scss 资源
   const scssResources = [];
   fs.readdirSync("src/assets/styles/resources").forEach((dirname) => {
@@ -43,6 +45,9 @@ export default ({ mode, command }) => {
       },
     },
     define: {
+      "import.meta.env.VITE_APP_TITLE": JSON.stringify(
+        !title || title === "OpenFlower Admin" ? `${DEFAULT_SITE_NAME} Admin` : title,
+      ),
       ...(command === "serve" && env.VITE_OPEN_PROXY === "true"
         ? { "import.meta.env.VITE_APP_API_BASEURL": JSON.stringify("/proxy") }
         : {}),

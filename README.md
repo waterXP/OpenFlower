@@ -88,6 +88,7 @@ Docker 集成测试不读取应用 `.env`，也不连接现有业务数据库。
 
 ## 部署与数据库
 
+- [162 内网测试环境](docs/deployment/test-162.md)提供访问地址、新设备 SSH 配置、Docker Compose 发版和回滚步骤。
 - [PM2 部署](docs/deployment/pm2-upload.md)：适用于已初始化的服务器，包含版本检查、发布切换和回滚。
 - [数据库维护](docs/maintenance/database.md)：开发建库、历史迁移约束和手动旧表清理。
 - [Modelsell 集成](docs/integrations/modelsell.md)：可选的 SSO、站点授权与用户凭证。

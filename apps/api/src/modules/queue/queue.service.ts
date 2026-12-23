@@ -1,3 +1,4 @@
+import { seedanceContent } from '../lumaVideo/common/seedanceRequest';
 import { kmSeedanceInput } from '../lumaVideo/common/km-seedance';
 import { withKmGeneratedImages } from './kmSeedanceImages';
 import { kmContext, kmMediaContext } from '../auth/km-models';
@@ -115,7 +116,12 @@ export class QueueService implements OnApplicationBootstrap {
     if (kmContext.getStore()) {
       const model = String(body.catalogModel || body.mode || body.version || body.model || '').trim();
       if (['action', 'swap', 'blend', 'describe'].includes(body.operation)) throw new HttpException('该操作没有对应的 AI-PaaS 模型', HttpStatus.BAD_REQUEST);
-      await this.modelDisplayConfigService.assertModelEnabled('image', model);
+      const row = await this.modelDisplayConfigService.assertModelEnabled('image', model);
+      const caps = row?.capabilities;
+      const references = Math.max(body.image?.length || 0, body.images?.length || 0);
+      if (caps && references > caps.maxRefImages) {
+        throw new HttpException(caps.maxRefImages ? `当前模型最多支持 ${caps.maxRefImages} 张参考图` : '当前模型不支持参考图', HttpStatus.BAD_REQUEST);
+      }
       return this.modelsellJobRunner.withKmModel(credentialOwnerUserId, 'image', model, () =>
         this.enqueueImage({ ...body, catalogModel: model }, req, credentialOwnerUserId));
     }
@@ -1478,6 +1484,17 @@ export class QueueService implements OnApplicationBootstrap {
             sourceDraftInfo = assertSeedanceDraftSource(sourceDraft, { userId: Number(userId), ownerUserId: seedanceOwnerUserId, model: finalModel, baseUrl: seedanceBaseUrl });
             seedanceRequest.draft_task_id = sourceDraft.luma_video_id;
             seedanceRequest.content = [{ type: 'draft_task', draft_task: { id: sourceDraft.luma_video_id } }];
+          }
+          if (seedanceRequest && kmMediaContext.getStore()) {
+            const content = seedanceContent(seedanceRequest);
+            const count = (role: string) => content.filter(item => item.role === role).length;
+            if (count('reference_image') > runtimeCapabilities.maxRefImages ||
+                count('reference_video') > runtimeCapabilities.maxRefVideos ||
+                count('reference_audio') > runtimeCapabilities.maxRefAudios ||
+                (count('first_frame') && runtimeCapabilities.supportsHeadImage === false) ||
+                (count('last_frame') && runtimeCapabilities.supportsTailImage === false)) {
+              throw new HttpException('参考素材超出当前模型配置，请检查图片、视频和音频数量', HttpStatus.BAD_REQUEST);
+            }
           }
           if (seedanceRequest) {
             body.seconds = Number(sourceDraft ? sourceDraftInfo.duration ?? -1 : seedanceRequest.duration);

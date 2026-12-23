@@ -61,7 +61,7 @@ onMounted(() => {
 <template>
   <div>
     <page-main>
-      <el-alert :closable="false" show-icon title="OpenFlower 敏感词说明" description="平台提供的敏感词检测服务；如需使用，请先配置服务地址和授权信息。" type="success" />
+      <el-alert :closable="false" show-icon title="KM Flower 敏感词说明" description="平台提供的敏感词检测服务；如需使用，请先配置服务地址和授权信息。" type="success" />
     </page-main>
     <el-card style="margin: 20px;">
       <template #header>

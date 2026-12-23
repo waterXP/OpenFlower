@@ -5,8 +5,6 @@ import { useRouter, useRoute } from 'vue-router'
 import { NButton, NModal, useMessage, useDialog, NPopover } from 'naive-ui'
 import { SvgIcon } from '@/components/common'
 import { fetchCanvasListByTeam, fetchCanvasCreate, fetchCanvasDelete, fetchCanvasUpdate, fetchProjectList, fetchProjectCreate, fetchProjectUpdate, fetchProjectDelete, fetchMoveCanvas, fetchTrashList, fetchTrashRestore, fetchTrashPermanentDelete } from '@/api/canvasProject'
-import { fetchCanvasTemplateList, type CanvasTemplateItem } from '@/api/canvasTemplate'
-import CanvasTemplateGalleryModal from './components/modals/CanvasTemplateGalleryModal.vue'
 import CanvasCover from './components/CanvasCover.vue'
 import { getMyJoinedTeamsAPI, initTeamAPI } from '@/api/team'
 import { fetchGetPackageAPI } from "@/api/crami"
@@ -359,47 +357,6 @@ async function loadTeams() {
   activeTeamId.value = targetTeamId
 }
 
-// 新用户引导:模板 Gallery
-const templateOnboardingVisible = ref(false)
-const templateOnboardingList = ref<CanvasTemplateItem[]>([])
-const templateOnboardingLoading = ref(false)
-const templateOnboardingFetched = ref(false)
-// 标记 key 按用户隔离,避免不同账号在同一浏览器互相污染
-function getOnboardingKey() {
-  const u: any = (authStore as any)?.userInfo || {}
-  const uid = u.id ?? u.userId ?? u.username ?? u.email
-  return uid ? `templateOnboardingSeen:${uid}` : ''
-}
-function markOnboardingSeen() {
-  const key = getOnboardingKey()
-  if (!key) return
-  try { localStorage.setItem(key, '1') } catch {}
-}
-async function openTemplateOnboarding() {
-  templateOnboardingVisible.value = true
-  if (templateOnboardingFetched.value) return
-  try {
-    templateOnboardingLoading.value = true
-    const rsp: any = await fetchCanvasTemplateList()
-    templateOnboardingList.value = Array.isArray(rsp?.list) ? rsp.list : Array.isArray(rsp?.data?.list) ? rsp.data.list : []
-    templateOnboardingFetched.value = true
-  } catch {
-    templateOnboardingList.value = []
-  } finally {
-    templateOnboardingLoading.value = false
-  }
-}
-function onTemplateOnboardingClose(v: boolean) {
-  templateOnboardingVisible.value = v
-  if (!v) markOnboardingSeen()
-}
-function onSelectOnboardingTemplate(tpl: CanvasTemplateItem) {
-  if (!tpl?.id) return
-  markOnboardingSeen()
-  templateOnboardingVisible.value = false
-  router.push({ path: '/canvas/preview', query: { templateId: String(tpl.id) } })
-}
-
 async function loadCanvases() {
   canvasLoading.value = true
   try {
@@ -433,20 +390,6 @@ async function loadCanvases() {
           // Update cover if needed
        }
     })
-
-    // 新用户首次引导:无任何画布 + 当前用户未标记看过模板 → 自动弹出模板 Gallery
-    // 新注册自动登录场景下 authStore.userInfo 可能还在 in-flight,先确保拉到 userId
-    try {
-      if (rows.length === 0) {
-        if (!getOnboardingKey()) {
-          try { await authStore.getUserInfo() } catch {}
-        }
-        const key = getOnboardingKey()
-        if (key && !localStorage.getItem(key)) {
-          openTemplateOnboarding()
-        }
-      }
-    } catch {}
   } finally {
     canvasLoading.value = false
   }
@@ -1539,15 +1482,6 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </Transition>
-
-    <CanvasTemplateGalleryModal
-      :show="templateOnboardingVisible"
-      :templates="templateOnboardingList"
-      :loading="templateOnboardingLoading"
-      @update:show="onTemplateOnboardingClose"
-      @select-template="onSelectOnboardingTemplate"
-    />
-
           </div>
         </div>
       </template>

@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { BadRequestException, HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { MenuEntity } from './menu.entity';
@@ -110,7 +110,7 @@ export class MenuService {
   async queryMenu(query: QueryMenuDto) {
     const { menuPlatform } = query;
     const where: any = {};
-    menuPlatform && (where.menuPlatform = menuPlatform);
+    if (menuPlatform != null) where.menuPlatform = menuPlatform;
     return await this.menuEntity.find({ where, order: { order: 'ASC' } });
   }
 
@@ -119,7 +119,7 @@ export class MenuService {
     const where: any = {
       isShow: true,
     };
-    menuPlatform && (where.menuPlatform = menuPlatform);
+    if (menuPlatform != null) where.menuPlatform = menuPlatform;
     return await this.menuEntity.find({ where, order: { order: 'ASC' } });
   }
 
@@ -154,24 +154,21 @@ export class MenuService {
   }
 
   async setMenu(params: SetMenuDto) {
-    const { id } = params;
-    if (params.isSystem) {
-      params.menuPath = '';
-    } else {
-      params.menuIframeUrl = '';
+    const { id, isSystem, ...fields } = params;
+    // 仅在设置跳转类型时清理另一种地址，工具箱开关不会提交地址。
+    if (isSystem === true) {
+      fields.menuPath = '';
+    } else if (isSystem === false || !id) {
+      if (!fields.menuPath?.trim()) throw new BadRequestException('请填写系统内菜单路径');
+      fields.menuIframeUrl = '';
     }
-    delete params.isSystem;
-    try {
-      if (id) {
-        const res = await this.menuEntity.update({ id }, params);
-        return res.affected > 0;
-      } else {
-        const res = await this.menuEntity.save(params);
-        return res;
-      }
-    } catch (error) {
-      throw new HttpException('操作菜单失败!', HttpStatus.BAD_REQUEST);
+
+    if (id) {
+      if (!Object.keys(fields).length) throw new BadRequestException('缺少要修改的菜单字段');
+      const res = await this.menuEntity.update({ id }, fields);
+      return res.affected > 0;
     }
+    return this.menuEntity.save(fields);
   }
 
   async delMenu(params) {

@@ -64,15 +64,24 @@ test('account entry points respect hidden security, phone, subscription and enti
   assert.match(userCenter, /:menuList="rendermenuList"/)
 })
 
-test('API mode hides team and sign-in controls while top navigation follows admin configuration', () => {
+test('team settings stay hidden in every account mode, including platform subscriptions', () => {
+  const features = read('apps/web/src/constants/accountFeatures.ts')
   const userInfo = read('apps/web/src/layout/components/UserInfo.vue')
+
+  assert.match(features, /teamSettings: false/)
+  assert.match(userInfo, /accountFeatures\.teamSettings && isPlatformMode\.value/)
+  assert.match(userInfo, /key: 'team', show: showTeamSettings\.value/)
+  assert.match(userInfo, /v-if="showTeamSettings"/)
+  assert.match(userInfo, /if \(!showTeamSettings\.value\) return/)
+  assert.match(userInfo, /v-else-if="showTeamSettings && accountTab==='team'"/)
+  assert.match(userInfo, /v-if="showTeamSettings && !item\.isEnterprise"/)
+})
+
+test('API mode hides sign-in controls while top navigation follows admin configuration', () => {
   const userCenter = read('apps/web/src/views/userCenter/index.vue')
   const topNav = read('apps/web/src/layout/components/OpenFlowerTopNav.vue')
   const nav = read('apps/web/src/layout/components/Nav.vue')
 
-  assert.match(userInfo, /key: 'team', show: isPlatformMode.value/)
-  assert.match(userInfo, /v-if="isPlatformMode"/)
-  assert.match(userInfo, /if \(isApiMode\.value\) return/)
   assert.match(userCenter, /show: !isApiMode\.value && globalConfig\.value\.signInStatus/)
   assert.match(nav, /fetchQueryMenuAPI\(\{ menuPlatform: 2 \}\)/)
   assert.doesNotMatch(topNav, /platformOnly|showPlatformFeatures/)

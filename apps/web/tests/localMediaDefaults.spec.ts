@@ -6,8 +6,8 @@ import { defaultSetting as userDefaults } from '../src/store/modules/users/helpe
 import { defaultSetting as globalDefaults } from '../src/store/modules/global/helper'
 
 it('uses the same local avatar before account data loads in both stores', () => {
-  expect(userDefaults().userInfo.avatar).toBe('/logo.svg')
-  expect(globalDefaults().userInfo.avatar).toBe('/logo.svg')
+  expect(userDefaults().userInfo.avatar).toBe('/user-avatar.svg')
+  expect(globalDefaults().userInfo.avatar).toBe('/user-avatar.svg')
 })
 
 it('uses bundled art for missing or failed covers and accepts a replacement snapshot', async () => {

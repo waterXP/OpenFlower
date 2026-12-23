@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { userAvatar } from '@openflower/ui/home'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { NAvatar, NButton } from 'naive-ui'
 import { useAuthStore } from '@/store'
@@ -27,7 +29,7 @@ function openDialog() {
                     class="cursor-pointer"
                     size="large"
                     round
-                    :src="userInfo.avatar"
+                    :src="previewMediaUrl(userAvatar(userInfo.avatar))"
                     :fallback-src="defaultAvatar"
                     @click="openDialog" />
 			</template>

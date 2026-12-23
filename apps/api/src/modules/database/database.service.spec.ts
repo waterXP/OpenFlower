@@ -37,9 +37,13 @@ describe('DatabaseService', () => {
     expect(config.get('baiduCode')).toBe('');
     expect(config.get('baiduSiteId')).toBe('');
     expect(config.get('userDefautlAvatar')).toBe('/logo.svg');
-    expect(config.get('siteName')).toBe('OpenFlower');
+    expect(config.get('siteName')).toBe('KM Flower');
+    expect(config.get('registerVerifyEmailTitle')).toBe('KM Flower 账号验证');
+    expect(config.get('registerVerifyEmailFrom')).toBe('KM Flower');
+    expect(config.get('registerSuccessEmailTeamName')).toBe('KM Flower');
+    expect(config.get('registerFailEmailTeamName')).toBe('KM Flower');
     expect(sql.match(/\?/g)).toHaveLength(parameters.length);
-    expect(sql).not.toContain('OpenFlower');
+    expect(sql).not.toContain('KM Flower');
   });
 
   it('preserves configuration already stored by an existing installation', async () => {

@@ -24,6 +24,7 @@ const props = withDefaults(
     items: Array<T>
     hostMsg?: string
     targetMenu: string
+    createDisabled?: boolean
 
     panelWidth?: number
   }>(),
@@ -56,7 +57,7 @@ const $emits = defineEmits<{
       </div>
     </template>
     <template #action>
-      <button type="button" class="music-generate-action" @click="$emits('createTask')">
+      <button type="button" class="music-generate-action" :disabled="props.createDisabled" @click="$emits('createTask')">
         <SvgIcon icon="tabler:sparkles" />
         <span>生成音乐</span>
       </button>
@@ -88,6 +89,7 @@ const $emits = defineEmits<{
 .music-creation-form :deep(.n-tab-pane) { padding-top: 0; }
 .music-creation-form :deep(.n-tabs-nav) { margin-bottom: 0; }
 .music-generate-action { display: flex; width: 100%; min-height: 46px; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; border: 0; border-radius: 6px; color: #080808; background: #edcf83; font-size: 12px; font-weight: 750; cursor: pointer; transition: filter 160ms ease, transform 160ms ease; }
-.music-generate-action:hover { filter: brightness(1.06); }
-.music-generate-action:active { transform: scale(.985); }
+.music-generate-action:disabled { color: #999; background: #333; cursor: not-allowed; }
+.music-generate-action:enabled:hover { filter: brightness(1.06); }
+.music-generate-action:enabled:active { transform: scale(.985); }
 </style>

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import WishScrollBar from '@/components/common/WishScrollBar.vue'
+import { escapeHtml } from '@openflower/ui/home'
 import { computed, ref } from 'vue'
 import { useAuthStore, useAppStore } from '@/store'
 import useModelWidth from '@/useHooks/useModelWidth'
 const authStore = useAuthStore()
 const appStore = useAppStore()
+const siteName = computed(() => escapeHtml(authStore.siteName))
 const globalConfig = computed(() => authStore.globalConfig)
 const modelWidth = useModelWidth(900)
 const isCheck = defineModel('isCheck', {
@@ -26,7 +28,7 @@ const isInternational = computed(() => {
 const agreementInfoZh = {
 	user: {
 		title: '用户协议',
-		desc: `本用户协议（以下简称"协议"）是用户（以下简称"您"或"用户"）与OpenFlower（以下简称"我们"或"公司"）之间就您使用OpenFlower的AI助手软件（以下简称"软件"）所达成的协议。在使用软件之前，请您仔细阅读本协议的所有条款。
+		desc: () => `本用户协议（以下简称"协议"）是用户（以下简称"您"或"用户"）与 ${siteName.value}（以下简称"我们"或"公司"）之间就您使用 ${siteName.value} 的AI助手软件（以下简称"软件"）所达成的协议。在使用软件之前，请您仔细阅读本协议的所有条款。
 
 1. 授权许可
 1.1 使用软件：我们授予您有限的、非排他的、非转让的、个人使用软件的权利。您可以将软件安装在您的设备上，并通过软件获得其提供的功能和服务。
@@ -56,7 +58,7 @@ const agreementInfoZh = {
 	},
 	privacy: {
 		title: '隐私政策',
-		desc: `欢迎您使用OpenFlower的AI助手软件（以下简称"软件"）。在使用软件之前，请仔细阅读本隐私政策以了解我们如何收集、使用和保护您的个人信息。
+		desc: () => `欢迎您使用 ${siteName.value} 的AI助手软件（以下简称"软件"）。在使用软件之前，请仔细阅读本隐私政策以了解我们如何收集、使用和保护您的个人信息。
 
 信息收集与使用
 1.1 我们可能会收集和处理以下类型的个人信息：
@@ -101,7 +103,7 @@ Cookie和类似技术
 const agreementInfoEn = {
 	user: {
 		title: 'Terms of Service',
-		desc: `This User Agreement (hereinafter referred to as the "Agreement") is an agreement between the user (hereinafter referred to as "you" or "user") and OpenFlower (hereinafter referred to as "we" or "Company") regarding your use of OpenFlower's AI assistant software (hereinafter referred to as the "Software"). Please read all terms of this Agreement carefully before using the Software.
+		desc: () => `This User Agreement (hereinafter referred to as the "Agreement") is an agreement between the user (hereinafter referred to as "you" or "user") and ${siteName.value} (hereinafter referred to as "we" or "Company") regarding your use of ${siteName.value}'s AI assistant software (hereinafter referred to as the "Software"). Please read all terms of this Agreement carefully before using the Software.
 
 1. License Grant
 1.1 Use of Software: We grant you a limited, non-exclusive, non-transferable, personal right to use the Software. You may install the Software on your device and access its features and services.
@@ -131,7 +133,7 @@ The validity, interpretation, and performance of this Agreement shall be governe
 	},
 	privacy: {
 		title: 'Privacy Policy',
-		desc: `Welcome to OpenFlower's AI assistant software (hereinafter referred to as the "Software"). Before using the Software, please read this Privacy Policy carefully to understand how we collect, use, and protect your personal information.
+		desc: () => `Welcome to ${siteName.value}'s AI assistant software (hereinafter referred to as the "Software"). Before using the Software, please read this Privacy Policy carefully to understand how we collect, use, and protect your personal information.
 
 Information Collection and Use
 1.1 We may collect and process the following types of personal information:
@@ -183,20 +185,20 @@ const showModel = (type: 'user' | 'privacy') => {
 const userAgreementContent = computed(() => {
 	if (isInternational.value) {
 		// 英文：优先使用数据库配置，否则使用默认英文内容
-		return globalConfig.value?.userAgreement_en?.trim() || agreementInfoEn.user.desc
+		return globalConfig.value?.userAgreement_en?.trim() || agreementInfoEn.user.desc()
 	}
 	// 中文：优先使用数据库配置，否则使用默认中文内容
-	return globalConfig.value?.userAgreement?.trim() || agreementInfoZh.user.desc
+	return globalConfig.value?.userAgreement?.trim() || agreementInfoZh.user.desc()
 })
 
 // 根据语言获取隐私政策内容
 const privacyAgreementContent = computed(() => {
 	if (isInternational.value) {
 		// 英文：优先使用数据库配置，否则使用默认英文内容
-		return globalConfig.value?.privacyAgreement_en?.trim() || agreementInfoEn.privacy.desc
+		return globalConfig.value?.privacyAgreement_en?.trim() || agreementInfoEn.privacy.desc()
 	}
 	// 中文：优先使用数据库配置，否则使用默认中文内容
-	return globalConfig.value?.privacyAgreement?.trim() || agreementInfoZh.privacy.desc
+	return globalConfig.value?.privacyAgreement?.trim() || agreementInfoZh.privacy.desc()
 })
 
 // 根据语言获取弹窗标题

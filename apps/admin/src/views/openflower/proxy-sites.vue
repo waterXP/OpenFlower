@@ -79,7 +79,7 @@ async function saveProxySites() {
       settings: [{ configKey: "newApiProxySites", configVal: JSON.stringify(normalized) }],
     })
     proxySites.value = normalized
-    ElMessage.success("OpenFlower 代理站点配置已保存")
+    ElMessage.success("KM Flower 代理站点配置已保存")
   } finally {
     saving.value = false
   }
@@ -95,7 +95,7 @@ onMounted(loadProxySites)
         :closable="false"
         show-icon
         type="warning"
-        title="授权码以明文保存在 OpenFlower 配置表中，请复制到对应 new-api 主站的 OPENMOSAIC_SSO_CLIENT_SECRET；该主站的代理站默认继承授权。"
+        title="授权码以明文保存在 KM Flower 配置表中，请复制到对应 new-api 主站的 OPENMOSAIC_SSO_CLIENT_SECRET；该主站的代理站默认继承授权。"
       />
     </page-main>
     <el-card v-loading="loading" style="margin: 20px">

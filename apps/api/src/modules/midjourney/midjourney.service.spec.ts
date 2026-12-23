@@ -22,6 +22,8 @@ function makeService(uploadService: any = { requireImageStorage: jest.fn().mockR
       const values = {
         imgNanoBananaUrl: 'https://api.aiznt.com',
         imgNanoBananaToken: 'sk-test',
+        imgQwenImageUrl: 'https://model-info.forwe.store',
+        imgQwenImageToken: 'fixture',
         imgGptImage2Url: 'https://gpt.example.com',
         imgGptImage2Token: 'gpt-test',
         imgFluxUrl: 'https://api.aiznt.com',
@@ -224,6 +226,30 @@ describe('MidjourneyService sendDrawCommand reference images', () => {
     await service.sendDrawCommand(saved, { type: 'fast' });
     const body = (axios.post as jest.Mock).mock.calls[0][1];
     expect(body).toMatchObject({ model: modelName, [sizeField]: expectedSize, image: ['https://example.com/ref.png'], output_format: 'png' });
+  });
+
+  test('keeps all three references when a KM Qwen edit goes through the queue', async () => {
+    const { service } = makeService();
+    const model = 'qwen-image-2.0';
+    const image = ['https://example.com/1.png', 'https://example.com/2.png', 'https://example.com/3.png'];
+    const gateway = {
+      read: async () => ({ models: [{ type: 'image', id: model, systemCode: 'model-info' }] }),
+      modelKey: async () => 'fixture',
+    };
+    const connection = await kmConnection({ gateway: gateway as any, owner: 3, jti: 'test' }, 3, 'image', model);
+    const saved = await service.addDrawQueue({
+      userId: 3, model, mode: model, version: model, catalogModel: model, prompt: '合成海报', image,
+      resolution: '1K', negativePrompt: '噪点', promptExpansion: false, watermark: true,
+    });
+    const result = 'https://example.com/result.png';
+    (axios.post as jest.Mock).mockResolvedValueOnce({ data: { output: { choices: [{ message: { content: [{ image: result }] } }] } } });
+    const response = await kmMediaContext.run({ ...connection, binding: 'test' }, () => service.sendDrawCommand(saved, { type: 'fast' }));
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(axios.post).toHaveBeenCalledWith('https://model-info.forwe.store/api/v1/services/aigc/multimodal-generation/generation', {
+      model, input: { messages: [{ role: 'user', content: [...image.map(image => ({ image })), { text: '合成海报' }] }] },
+      parameters: { size: '1024*1024', negative_prompt: '噪点', prompt_extend: false, watermark: true, n: 1 },
+    }, expect.any(Object));
+    expect(response).toMatchObject({ data: [{ url: result }] });
   });
 
   test('submits a queued Seedream Pro image with the selected KM gateway model and parameters', async () => {

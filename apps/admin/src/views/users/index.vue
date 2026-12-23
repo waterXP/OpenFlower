@@ -4,6 +4,8 @@ meta:
 </route>
 
 <script lang="ts" setup>
+import { userAvatar } from '@openflower/ui/home'
+import { previewUpload } from '@/api/upload-preview'
 import { onMounted, reactive, ref } from "vue";
 import type { FormInstance, FormRules, UploadFile } from "element-plus";
 import { ElMessage, ElMessageBox } from "element-plus";
@@ -431,7 +433,7 @@ onMounted(() => {
       >
         <el-table-column prop="avatar" label="用户头像" fixed width="120">
           <template #default="scope">
-            <el-avatar :src="scope.row.avatar" />
+            <el-avatar :src="previewUpload(userAvatar(scope.row.avatar))" />
           </template>
         </el-table-column>
         <el-table-column fixed prop="username" label="用户名称" width="150" />

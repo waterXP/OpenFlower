@@ -382,20 +382,22 @@ function navigate(path: string) {
   .creation-studio {
     grid-template-areas: "rail" "workspace";
     grid-template-rows: 64px minmax(0, 1fr);
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
-  .creation-studio--no-panel { grid-template-areas: "rail" "workspace"; grid-template-columns: 1fr; }
   .creation-rail {
     position: relative;
     height: 64px;
     flex-direction: row;
-    justify-content: center;
-    padding: 6px 72px 6px 8px;
+    justify-content: safe center;
+    gap: 2px;
+    padding: 6px 8px;
+    margin-right: 64px;
     overflow-x: auto;
     border-right: 0;
     border-bottom: 1px solid var(--studio-border);
   }
-  .creation-rail__item { width: 54px; min-width: 54px; min-height: 50px; }
+  .creation-studio--no-panel .creation-rail { margin-right: var(--studio-account-space, 0px); }
+  .creation-rail__item { width: 54px; min-width: 36px; min-height: 50px; }
   .creation-rail__item span { display: none; }
   .creation-rail__item.is-active::before { right: 14px; bottom: -6px; left: 14px; width: auto; height: 2px; }
   .creation-panel {

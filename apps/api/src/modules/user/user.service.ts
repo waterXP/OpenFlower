@@ -1,3 +1,4 @@
+import { DEFAULT_SITE_NAME } from '@/common/constants/site.constant';
 import { GlobalConfigService } from './../globalConfig/globalConfig.service';
 import { UserStatusEnum, UserStatusErrMsg, DEFAULT_AVATAR } from './../../common/constants/user.constant';
 import { MailerService } from '../mailer/mailer.service';
@@ -88,7 +89,7 @@ export class UserService {
     const proof = await this.verificationService.createVerification(account, VerificationEnum.Registration, ttl);
     await this.verificationService.bindEmailBrowser(req, proof.id, ttl, passwordHash, account.sessionVersion || 0, account.status === UserStatusEnum.PENDING);
     await this.mailerService.sendRegistrationProof({
-      to: account.email, subject: `来自${cfg.registerVerifyEmailFrom || 'OpenFlower'}的邮箱验证`,
+      to: account.email, subject: `来自${cfg.registerVerifyEmailFrom || DEFAULT_SITE_NAME}的邮箱验证`,
       context: { ...cfg, baseUrl: cfg.registerBaseUrl, code: proof.code, id: proof.id },
     });
   }
@@ -186,6 +187,15 @@ export class UserService {
     }
   }
 
+  // /logo.svg is the placeholder stored on accounts without an uploaded avatar.
+  private async applyDefaultAvatar(profiles: { avatar?: string }[]) {
+    const defaults = profiles.filter(profile => !profile.avatar?.trim() || profile.avatar === DEFAULT_AVATAR);
+    if (!defaults.length) return;
+    const configured = await this.globalConfigService.getConfigs(['userDefautlAvatar']);
+    const avatar = configured?.trim() || DEFAULT_AVATAR;
+    for (const profile of defaults) profile.avatar = avatar;
+  }
+
   /* 获取用户基础信息 */
   async getUserInfo(userId: number) {
     const userInfo: any = await this.userEntity.findOne({
@@ -196,6 +206,7 @@ export class UserService {
       throw new HttpException('当前用户信息失效、请重新登录！', HttpStatus.UNAUTHORIZED);
     }
     const { openId, password, ...profile } = userInfo;
+    await this.applyDefaultAvatar([profile]);
     const userBalance = await this.userBalanceService.queryUserBalance(userId);
     return {
       userInfo: {
@@ -349,6 +360,7 @@ export class UserService {
       cache: true,
       select: { username: true, avatar: true, inviteCode: true, role: true, sign: true, status: true, id: true, email: true, createdAt: true, lastLoginIp: true, phone: true },
     });
+    await this.applyDefaultAvatar(rows);
     const ids = rows.map((t) => t.id);
     const data = await this.userBalanceService.queryUserBalanceByIds(ids);
     rows.forEach((user: any) => (user.balanceInfo = data.find((t) => t.userId === user.id)));

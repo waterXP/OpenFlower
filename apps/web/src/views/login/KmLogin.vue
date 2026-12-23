@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/store'
+import { resolvePostLoginPath } from '@/router/paths'
 import { ss } from '@/utils/storage'
 import { kmRequest } from '@/api'
 import backdrop from '@openflower/ui/home/assets/flower-bloom.jpg'
@@ -63,7 +64,7 @@ async function login(data: object) {
     const target = ss.get('loginRedirect')
     ss.remove('loginRedirect')
     auth.setLoginDialog(false)
-    await router.replace(typeof target === 'string' && /^\/(?![\/\\])/.test(target) ? target : '/projects')
+    await router.replace(resolvePostLoginPath(target))
   } catch (e) {
     choice.value = undefined
     error.value = e instanceof Error ? e.message : '登录失败，请重试'

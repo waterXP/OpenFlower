@@ -17,10 +17,14 @@ import { TURNSTILE_CHALLENGE_HEADER } from '@/modules/auth/turnstile.guard';
 
 export function configureHttpApplication(app: NestExpressApplication) {
   const publicRoot = join(__dirname, '../../public');
+  const apiPrefix = APIPREFIX.replace(/^\/+|\/+$/g, '');
   const staticOptions = { index: false as const, dotfiles: 'deny' as const, setHeaders: setAttachmentHeaders };
   app.use(helmet());
   app.useStaticAssets(publicRoot, { ...staticOptions, prefix: '/images' });
-  app.useStaticAssets(join(publicRoot, 'service_file'), { ...staticOptions, prefix: '/service_file' });
+  // Admin and Web can embed local uploads through their same-origin API proxies.
+  for (const prefix of ['/service_file', `/${apiPrefix}/service_file`]) {
+    app.useStaticAssets(join(publicRoot, 'service_file'), { ...staticOptions, prefix });
+  }
   app.use(
     compression({
       filter: (req, res) => {
@@ -57,7 +61,6 @@ export function configureHttpApplication(app: NestExpressApplication) {
     }
     next();
   });
-  const apiPrefix = APIPREFIX.replace(/^\/+|\/+$/g, '');
   app.use(`/${apiPrefix}/auth`,
     express.json({ limit: '64kb' }),
     express.urlencoded({ extended: true, limit: '64kb' }),

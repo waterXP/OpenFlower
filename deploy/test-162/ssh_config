@@ -1,0 +1,15 @@
+# Run from the repository root with ssh -F deploy/test-162/ssh_config openflower-test
+Host openflower-test
+    HostName 172.16.9.162
+    Port 22
+    User root
+    IdentityFile ~/.ssh/openflower-test-162
+    IdentityFile ~/.ssh/id_rsa
+    IdentitiesOnly yes
+    PreferredAuthentications publickey
+    ForwardAgent no
+    UserKnownHostsFile deploy/test-162/known_hosts
+    StrictHostKeyChecking yes
+    UpdateHostKeys no
+    ConnectTimeout 15
+    ServerAliveInterval 30

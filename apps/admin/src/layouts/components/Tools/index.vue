@@ -1,4 +1,6 @@
 <script lang="ts" setup name="Tools">
+import { DEFAULT_SITE_NAME, brandDefaults, userAvatar } from '@openflower/ui/home'
+import { previewUpload } from '@/api/upload-preview'
 import { useFullscreen } from '@vueuse/core'
 import eventBus from '@/utils/eventBus'
 import useSettingsStore from '@/store/modules/settings'
@@ -67,12 +69,10 @@ function userCommand(command: 'home' | 'setting' | 'hotkeys' | 'logout') {
     </div>
     <el-dropdown class="user-container" size="default" @command="userCommand">
       <div class="user-wrapper">
-        <el-avatar size="small">
-          <el-icon>
-            <svg-icon name="ep:user-filled" />
-          </el-icon>
+        <el-avatar size="small" :src="previewUpload(userAvatar(userStore.avatar))">
+          <img :src="brandDefaults.userDefautlAvatar" alt="" />
         </el-avatar>
-        {{ `${userStore.username || 'OpenFlower'} ` }}
+        {{ `${userStore.username || DEFAULT_SITE_NAME} ` }}
         <el-icon>
           <svg-icon name="ep:caret-bottom" />
         </el-icon>

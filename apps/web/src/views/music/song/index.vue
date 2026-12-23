@@ -6,6 +6,7 @@ import { musicStateProvideKey, musicStateType } from "./provideKeys/provideKeys"
 import { styleMode, songMoodList } from "@/utils/all"
 import { downloadFileSimple } from '@/utils/wishCommon'
 import { isModelsellSupplierSwitching } from '@/composables/useModelsellSuppliers'
+import { musicFeatures } from '@/constants/musicFeatures'
 
 import { useAuthStore } from "@/store"
 import { useMessage } from "naive-ui"
@@ -147,6 +148,7 @@ const touchEnd = async () => {
   await getList()
 }
 const createTask = async () => {
+  if (!musicFeatures.sunoV6) return
   if (isModelsellSupplierSwitching()) return message.warning('请等待供应商切换完成')
 
   const {
@@ -345,6 +347,7 @@ const statusIcon = (status: number) => {
         @touchEnd="touchEnd"
         :items="visibleTracks"
         target-menu="aiMusic"
+        :create-disabled="!musicFeatures.sunoV6"
         @createTask="createTask"
         :panel-width="336"
       >
@@ -421,7 +424,7 @@ const statusIcon = (status: number) => {
               <button v-if="isPlayable(item)" class="music-action-button" aria-label="下载" @click.stop="downloadMusic(item.musicUrl)">
                 <SvgIcon icon="mingcute:download-line" />
               </button>
-              <button v-if="!isGallery && isPlayable(item) && item.modelName == 'chirp-v3' && !item.isContinue" class="music-continue-button" @click.stop="musicState.continueClipId = item.sunoId">
+              <button v-if="!isGallery && isPlayable(item) && item.modelName == 'chirp-v3' && !item.isContinue" class="music-continue-button" :disabled="!musicFeatures.sunoV6" @click.stop="musicState.continueClipId = item.sunoId">
                 <SvgIcon icon="mingcute:microphone-line" />
                 <span>续唱</span>
               </button>
@@ -443,7 +446,8 @@ const statusIcon = (status: number) => {
             </div>
             <template v-if="!isGallery">
               <h2>还没有生成音乐</h2>
-              <p>在左侧填写描述并点击生成，作品会显示在这里。</p>
+              <p v-if="musicFeatures.sunoV6">在左侧填写描述并点击生成，作品会显示在这里。</p>
+              <p v-else>Suno v6 暂未开放，可前往「灵感作品」试听音乐。</p>
             </template>
             <h2 v-else-if="gallery.loading">正在加载灵感作品…</h2>
             <template v-else-if="gallery.failed">
@@ -556,7 +560,8 @@ const statusIcon = (status: number) => {
 .music-lyrics-button:hover { color: #edcf83; border-color: rgba(237,207,131,.32); }
 .music-lyrics-button :deep(svg) { font-size: 13px; }
 .music-continue-button { display: inline-flex; height: 26px; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid rgba(237,207,131,.25); border-radius: 7px; color: #edcf83; background: #292929; font-size: 10px; cursor: pointer; }
-.music-continue-button:hover { background: rgba(237,207,131,.16); }
+.music-continue-button:disabled { border-color: #444; color: #888; background: #292929; cursor: not-allowed; }
+.music-continue-button:enabled:hover { background: rgba(237,207,131,.16); }
 .music-continue-button :deep(svg) { font-size: 14px; }
 
 @container (max-width: 145px) {

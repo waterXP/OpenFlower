@@ -49,7 +49,7 @@ const videoModelOptions = computed<CreationModelOption[]>(() => resolveVideoMode
 const selectedVideoConfig = computed(() => remoteModelConfigs.value.find(config => config.model === selectedVideoModelId.value))
 const genericVideoCapabilities = computed(() => normalizeGenericVideoCapabilities({
   ...selectedVideoConfig.value?.capabilities,
-  supportsDraft: isSeedance25Model(resolveVideoModelSubmission(selectedVideoModelId.value, false, selectedVideoConfig.value?.capabilities).model),
+  supportsDraft: selectedVideoConfig.value?.capabilities?.supportsDraft ?? isSeedance25Model(resolveVideoModelSubmission(selectedVideoModelId.value, false, selectedVideoConfig.value?.capabilities).model),
 }))
 const usesGenericVideoPanel = computed(() => genericVideoCapabilities.value.inputSchema === 'generic-video')
 const genericVideoForm = ref(createGenericVideoForm(genericVideoCapabilities.value))

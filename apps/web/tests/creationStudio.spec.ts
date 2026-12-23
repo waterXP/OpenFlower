@@ -13,22 +13,32 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 describe('creation studio contract', () => {
-  it('keeps the primary creation destinations in the WaveSpeed rail order', () => {
+  it('places canvas between video and music in the creation menu', () => {
     expect(CREATION_NAV_ITEMS.map(item => item.label)).toEqual([
       '对话',
+      '对话创作',
       '图片',
       '视频',
+      '画布',
       '音乐',
       '音频',
       '3D',
-      '画布',
     ])
     expect(CREATION_NAV_ITEMS[0]).toMatchObject({ label: '对话', path: '/chat' })
+    expect(CREATION_NAV_ITEMS[1]).toMatchObject({ label: '对话创作', path: '/creative-chat' })
     expect(CREATION_NAV_ITEMS.find(item => item.label === '图片')?.path).toBe('/image')
     expect(CREATION_NAV_ITEMS.find(item => item.label === '视频')?.path).toBe('/video')
     expect(CREATION_NAV_ITEMS.find(item => item.label === '画布')?.path).toBe('/projects')
     expect(CREATION_NAV_ITEMS.some(item => item.label === '工具')).toBe(false)
     expect(CREATION_NAV_ITEMS.some(item => item.label === '应用')).toBe(false)
+  })
+
+  it('leaves the template gallery to the canvas toolbar when opening projects', () => {
+    const projects = readFileSync(resolve(process.cwd(), 'src/views/canvas/projects.vue'), 'utf8')
+    const editor = readFileSync(resolve(process.cwd(), 'src/views/canvas/index.vue'), 'utf8')
+    expect(projects).not.toContain('CanvasTemplateGalleryModal')
+    expect(projects).not.toContain('fetchCanvasTemplateList')
+    expect(editor).toContain('@open-template-gallery="openTemplateGallery"')
   })
 
   it('collapses the result grid to a single column below the compact breakpoint', () => {
@@ -57,7 +67,7 @@ describe('creation studio contract', () => {
   })
 
   it('keeps every creation destination inside the shared studio', () => {
-    expect(CREATION_STUDIO_ROUTES).toEqual(['/chat', '/image', '/video', '/music', '/audio', '/modeling'])
+    expect(CREATION_STUDIO_ROUTES).toEqual(['/chat', '/creative-chat', '/image', '/video', '/music', '/audio', '/modeling'])
   })
 
   it('keeps the shared creation rail fixed on the projects page', () => {

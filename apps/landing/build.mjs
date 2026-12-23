@@ -8,7 +8,7 @@ rmSync(dist, { force: true, recursive: true });
 mkdirSync(dist);
 const template = readFileSync(file('./index.html'), 'utf8');
 writeFileSync(file('./dist/index.html'), template.replace('<!-- OPENFLOWER_HOME -->', renderHeader() + renderHome()));
-cpSync(file('./logo.svg'), file('./dist/logo.svg'));
+for (const asset of ['logo.svg', 'favicon.svg', 'robot-avatar.svg']) cpSync(file(asset), file(`./dist/${asset}`));
 cpSync(file('./landing.mjs'), file('./dist/landing.mjs'));
 cpSync(file('./OpenFlower-LICENSE.txt'), file('./dist/LICENSE.txt'));
 cpSync(file('./OpenFlower-LICENSE.en.txt'), file('./dist/LICENSE.en.txt'));

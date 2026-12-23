@@ -40,7 +40,7 @@ function inspectValue(value: any, path: string): TemporaryCanvasUrlHit | null {
 function inspectKnownUrlFields(data: any, prefix: string): TemporaryCanvasUrlHit | null {
   if (!data || typeof data !== 'object') return null
 
-  const directFields = ['contentImages', 'coverUrl', 'resultUrl']
+  const directFields = ['contentImages', 'coverUrl', 'resultUrl', 'uploadedReferenceImages']
   for (const field of directFields) {
     if (field in data) {
       const hit = inspectValue(data[field], `${prefix}.${field}`)

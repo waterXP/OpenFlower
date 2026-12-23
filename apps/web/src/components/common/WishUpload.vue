@@ -3,6 +3,7 @@ import { NUpload, UploadFileInfo, UploadInst, useMessage } from 'naive-ui'
 import type { ListType } from 'naive-ui/es/upload/src/interface'
 import type { UploadCustomRequestOptions } from 'naive-ui'
 import { uploadFileDirect } from '@/api/directUpload'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 
 const uploadRef = ref<UploadInst>()
 const props = withDefaults(
@@ -62,23 +63,18 @@ const url = defineModel('url', {
 const defaultFileList = ref<UploadFileInfo[]>([])
 let updatingUrlListFromUpload = false
 
+// NUpload uses url for the full preview and thumbnailUrl for the card.
+// Keep the original URL in fullPath for reference matching and submission.
+function fileUrls(source: string) {
+	const preview = previewMediaUrl(source) || source
+	return { fullPath: source, url: preview, thumbnailUrl: preview }
+}
+
 function createFinishedFile(url: string, index: number): UploadFileInfo {
-	const existing = defaultFileList.value.find(item => item.url === url || item.fullPath === url)
-	if (existing) {
-		return {
-			...existing,
-			url,
-			fullPath: url,
-			thumbnailUrl: url,
-			status: 'finished',
-		}
-	}
+	const existing = defaultFileList.value.find(item => (item.fullPath || item.url) === url)
 	return {
-		id: `remote-image-${index}-${url}`,
-		name: url,
-		url,
-		fullPath: url,
-		thumbnailUrl: url,
+		...(existing || { id: `remote-image-${index}-${url}`, name: url }),
+		...fileUrls(url),
 		status: 'finished',
 	}
 }
@@ -87,7 +83,7 @@ watch(() => [...urlList.value], (urls) => {
 	if (updatingUrlListFromUpload) return
 	const normalizedUrls = urls.filter(Boolean)
 	const displayedUrls = defaultFileList.value
-		.map(item => item.url || item.fullPath || '')
+		.map(item => item.fullPath || item.url || '')
 		.filter(Boolean)
 	if (
 		normalizedUrls.length === displayedUrls.length
@@ -131,10 +127,8 @@ async function handleUpdateFileList(val: UploadFileInfo[]) {
 			arr.push(base64)
 		}
 	} else {
-		if (nextList.length) {
-			nextList.map((item) => {
-				item.url && arr.push(item.url)
-			})
+		for (const item of nextList) {
+			if (item.url) arr.push(item.fullPath || item.url)
 		}
 	}
 	updatingUrlListFromUpload = true
@@ -180,9 +174,7 @@ const handleFinish = ({
 		if (url.includes(http) && url.replace(http, '').includes(http)) {
 			url = url.replace(http, '')
 		}
-		file.fullPath = url
-		file.thumbnailUrl = url
-		file.url = url
+		Object.assign(file, fileUrls(url))
 	}
 	ms.success('上传成功')
 	return file
@@ -194,10 +186,7 @@ async function handleCustomRequest(options: UploadCustomRequestOptions) {
     const response = await uploadFileDirect(rawFile, {
       onProgress: percent => options.onProgress({ percent }),
     })
-    const uploadedUrl = response.data
-    options.file.url = uploadedUrl
-    options.file.fullPath = uploadedUrl
-    options.file.thumbnailUrl = uploadedUrl
+    Object.assign(options.file, fileUrls(response.data))
     options.onFinish()
   } catch {
     options.onError()

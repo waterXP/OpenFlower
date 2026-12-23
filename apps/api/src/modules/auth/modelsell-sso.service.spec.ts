@@ -299,7 +299,7 @@ describe('ModelsellSsoService', () => {
     it('cannot resume a disabled account', async () => {
       const session = await signIn();
       users.find(user => user.id === session.id).status = UserStatusEnum.LOCKED;
-      await expect(exchange(session.token)).rejects.toThrow('OpenFlower 账号当前不可用');
+      await expect(exchange(session.token)).rejects.toThrow('KM Flower 账号当前不可用');
       expect(jwtService.sign).toHaveBeenCalledTimes(1);
     });
   });

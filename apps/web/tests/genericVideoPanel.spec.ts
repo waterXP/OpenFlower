@@ -120,3 +120,18 @@ describe('Seedance 2.5 creation form', () => {
     expect(normalizeGenericVideoCapabilities({ durations: [5, 10], supportsAutomaticDuration: true }).durations).toEqual([5, 10, -1])
   })
 })
+
+it('keeps KM Seedance 2.5 frame ratios adaptive without enabling edit, extend or draft', () => {
+  const caps = normalizeGenericVideoCapabilities({
+    inputSchema: 'generic-video', runtimeModel: 'doubao-seedance-2-5-260628', taskTypes: [],
+    supportsHeadImage: true, supportsRefVideo: true, maxRefVideos: 1, supportsDraft: false,
+    ratios: ['adaptive', '16:9'], resolutions: ['720p', '1080p'], durations: [4, 5],
+  })
+  const form = createGenericVideoForm(caps)
+  expect(form.inputType).toBe('reference')
+  Object.assign(form, { inputType: 'head-tail', headImage: 'head.png', ratio: '16:9', draft: true })
+  const body = buildGenericVideoPayload(caps, form)
+  expect(body).toMatchObject({ ratio: 'adaptive', resolution: '720p', head_image: 'head.png' })
+  expect(body).not.toHaveProperty('draft')
+  expect(body).not.toHaveProperty('omni_reference_task_type')
+})

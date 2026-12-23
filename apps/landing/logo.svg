@@ -1,29 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="-256 -256 512 512" role="img" aria-labelledby="openflower-title">
-  <title id="openflower-title">OpenFlower</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-label="Moonlight">
   <defs>
-    <linearGradient id="openflower-gold" x1="-240" y1="-240" x2="240" y2="240" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#E6B342"/>
-      <stop offset="0.23" stop-color="#EEC966"/>
-      <stop offset="0.5" stop-color="#FFF5A8"/>
-      <stop offset="0.77" stop-color="#F0CD6A"/>
-      <stop offset="1" stop-color="#E6B342"/>
+    <linearGradient id="night-sky" x1=".35" y1="0" x2=".65" y2="1">
+      <stop stop-color="#12154D"/><stop offset=".62" stop-color="#4636A3"/><stop offset="1" stop-color="#9851EC"/>
     </linearGradient>
+    <linearGradient id="night-moon" x1=".4" y1="0" x2=".75" y2="1">
+      <stop stop-color="#FEF9B2"/><stop offset=".7" stop-color="#FFA95E"/><stop offset="1" stop-color="#FF7884"/>
+    </linearGradient>
+    <linearGradient id="night-cat" x2=".35" y2="1"><stop stop-color="#FFF"/><stop offset="1" stop-color="#AFDDFF"/></linearGradient>
   </defs>
-  <path fill="url(#openflower-gold)" fill-rule="evenodd" d="
-    M 240 0
-    A 240 240 0 1 0 -240 0
-    A 240 240 0 1 0 240 0 Z
-    M 0 -180
-    C 38.1356 -143.3898 64.0678 -88.4746 36.6102 -36.6102
-    C 88.4746 -64.0678 143.3898 -38.1356 180 0
-    C 143.3898 38.1356 88.4746 64.0678 36.6102 36.6102
-    C 64.0678 88.4746 38.1356 143.3898 0 180
-    C -38.1356 143.3898 -64.0678 88.4746 -36.6102 36.6102
-    C -88.4746 64.0678 -143.3898 38.1356 -180 0
-    C -143.3898 -38.1356 -88.4746 -64.0678 -36.6102 -36.6102
-    C -64.0678 -88.4746 -38.1356 -143.3898 0 -180 Z
-    M 24.4068 0
-    A 24.4068 24.4068 0 1 0 -24.4068 0
-    A 24.4068 24.4068 0 1 0 24.4068 0 Z
-  "/>
+  <circle cx="64" cy="64" r="62.5" fill="url(#night-sky)" stroke="#8276FF" stroke-width="3"/>
+  <path fill="url(#night-moon)" d="M53 15C23 38 28 78 57 93Q84 106 112 80C103 111 67 123 39 105C2 81 9 29 53 15Z"/>
+  <path fill="none" stroke="#BBE7FF" stroke-width="8" stroke-linecap="round" d="M82 87C106 91 114 68 103 66Q96 65 97 73"/>
+  <path fill="url(#night-cat)" d="M70 56Q62 55 54 49L52 43L59 38L61 27Q62 23 66 27L72 33Q78 32 83 34L92 27Q97 22 96 31L94 46Q93 54 86 58C99 76 93 93 76 94L53 94Q49 87 61 86L65 71Q57 76 48 67C44 62 49 57 54 61L59 63Z"/>
+  <path d="M66 57Q77 60 86 56L90 63L105 54L103 64L110 69L88 68L80 63L67 63Z" fill="#FF729D"/>
+  <circle cx="66" cy="41" r="3.5" fill="#282366"/>
+  <path fill="#63FBFF" d="M48 38Q50 48 60 50Q50 52 48 62Q46 52 36 50Q46 48 48 38Z"/>
+  <path fill="#FFF" d="M77 9Q78 16 85 17Q78 18 77 25Q76 18 69 17Q76 16 77 9ZM108 34Q109 40 115 41Q109 42 108 48Q107 42 101 41Q107 40 108 34Z"/>
+  <circle cx="55" cy="30" r="2" fill="#ADA6FF"/><circle cx="116" cy="60" r="2" fill="#FFE99E"/>
 </svg>

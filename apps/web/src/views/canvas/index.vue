@@ -16,6 +16,8 @@ import { fetchCanvasTemplateList, type CanvasTemplateItem } from '@/api/canvasTe
 import { updateCanvasTeamShareAPI, getTeamInfoAPI, getMyJoinedTeamsAPI } from '@/api/team'
 
 import { useIsDark } from '@/hooks/useIsDark'
+import { canvasFeatures } from '@/constants/canvasFeatures'
+import { musicFeatures } from '@/constants/musicFeatures'
 import { t } from '@/locales'
 import { modelsellSupplierEditableKey, isModelsellSupplierSwitching } from '@/composables/useModelsellSuppliers'
 
@@ -115,6 +117,7 @@ import { createGptImage26Options, isGptImage26Model, validateGptImage26Options }
 import { useCanvasVideoRefs } from './composables/useCanvasVideoRefs'
 import { buildImageMentionOptions, buildVideoMentionOptions, buildAudioMentionOptions, compileReferencePrompt, parseReferenceTokens, rewriteReferenceTokensForQueueChange, type MediaMentionOption } from './composables/useReferenceMentions'
 import { useCanvasConnectMenu } from './composables/useCanvasConnectMenu'
+import { orderConnectedRefs, referenceUploadPatch, removeUploadedImage, restoreVideoImages, uploadReferenceFiles, type ReferenceUpload } from './composables/utils/canvasImageReferences'
 import { useCanvasConnectEdges } from './composables/useCanvasConnectEdges'
 import { useCanvasInteractions } from './composables/useCanvasInteractions'
 import { useYjsCollab } from './composables/useYjsCollab'
@@ -1122,16 +1125,15 @@ graph = useCanvasGraph({
           const prevLinked = Array.isArray(info?.linkedImages) ? info.linkedImages : null
           const newLinked = connected
 
-          const newHead = connected.includes(info?.headImage) ? info?.headImage : null
-          const newTail = connected.includes(info?.tailImage) ? info?.tailImage : null
-          let newRefs = orderConnectedRefs(
-            connected.filter(u => u !== (newHead || '') && u !== (newTail || '')),
-            prevRefs,
-          )
+          const uploads = uploadedImages(vid)
+          const available = [...connected, ...uploads]
+          const newHead = available.includes(info.headImage) ? info.headImage : null
+          const newTail = available.includes(info.tailImage) ? info.tailImage : null
+          let newRefs = orderConnectedRefs(connected, prevRefs, uploads).filter(u => u !== newHead && u !== newTail)
 
           const mode = String(info?.mode || '')
           if (isSeedance25CanvasMode(mode) && info.videoInputType === 'head-tail') newRefs = []
-          if ((mode === 'viduq2-pro' || mode === 'viduq3-pro' || mode === 'wan2.5' || mode === 'wan2.6') && connected.length) {
+          if (!uploads.length && (mode === 'viduq2-pro' || mode === 'viduq3-pro' || mode === 'wan2.5' || mode === 'wan2.6') && connected.length) {
             const h = newHead || connected[0] || null
             const t = newTail || connected[1] || null
             const newVideoGenInfo = { ...info, headImage: h, tailImage: t }
@@ -1171,7 +1173,9 @@ graph = useCanvasGraph({
           const prevRefs = Array.isArray(info?.referenceImages) ? info.referenceImages : []
           const prevLinked = Array.isArray(info?.linkedImages) ? info.linkedImages : null
           const newLinked = connected
-          const newRefs = orderConnectedRefs(connected, prevRefs)
+          const newRefs = mergeBaseImageRefs(orderConnectedRefs(connected, prevRefs, uploadedImages(imgId)), {
+            styleRefs: info.styleReferenceImages, charRefs: info.characterReferenceImages, omniRefs: info.omniReferenceImages,
+          })
 
           const linkedChanged = JSON.stringify(prevLinked) !== JSON.stringify(newLinked)
           if (linkedChanged) {
@@ -1253,6 +1257,7 @@ const hideImagePanel = computed(() => {
   const data: any = node?.data || {}
   return !!(data.cropInfo || data.expandInfo)
 })
+const imgKmOptions = ref<import('@/views/image/kmImageOptions').KmImageOptions>()
 const imgPanelPos = ref<{ x: number; y: number } | null>(null)
 const {
   imgPrompt,
@@ -1288,14 +1293,6 @@ function onLLMPromptBlur() {
 
 const authStore2 = useAuthStore()
 const globalConfig = computed<Readonly<Record<string, unknown>>>(() => authStore2.globalConfig || {})
-function orderConnectedRefs(connected: string[], savedOrder: string[]) {
-  const current = Array.from(new Set((connected || []).map((u) => String(u || '').trim()).filter(Boolean)))
-  const saved = Array.from(new Set((savedOrder || []).map((u) => String(u || '').trim()).filter(Boolean)))
-  const kept = saved.filter((u) => current.includes(u))
-  const added = current.filter((u) => !kept.includes(u))
-  return [...kept, ...added]
-}
-
 function toAccel(url: string) {
   const accel = globalConfig.value.aliOssAcceleratedDomain
   if (!accel || typeof accel !== 'string') return url
@@ -1395,18 +1392,17 @@ function syncVideoPromptForRefQueueChange(kind: 'image' | 'video', beforeUrls: s
 
 function removeImageReference(group: 'ref' | 'style' | 'char' | 'omni', url: string) {
   const target = String(url || '').trim()
-  if (!target) return
-  const beforeRefs = [...(imgRefImages.value || [])]
-  const removedIndex = group === 'ref' ? beforeRefs.findIndex((u: string) => String(u || '') === target) + 1 : 0
-  if (group === 'ref' && removeIncomingReferenceEdge(String(imgActiveNodeId.value || ''), target, 'image')) {
-    imgRefImages.value = (imgRefImages.value || []).filter((u: string) => String(u || '') !== target)
-    if (removedIndex > 0) syncImagePromptForRefQueueChange(beforeRefs, imgRefImages.value || [])
-    persistImageReferenceQueues()
-    return
-  }
+  const id = imgActiveNodeId.value
+  if (!id || !target || editingDisabled.value || isShareView.value) return
+  const beforeRefs = [...imgRefImages.value]
+  if (group === 'ref' && getConnectedImageRefs(id).includes(target) && !removeIncomingReferenceEdge(id, target, 'image')) return
   const list = getImgListByGroup(group).filter((u: string) => String(u || '') !== target)
   setImgListByGroup(group, list)
-  if (group === 'ref' && removedIndex > 0) syncImagePromptForRefQueueChange(beforeRefs, imgRefImages.value || [])
+  if (group === 'ref') syncImagePromptForRefQueueChange(beforeRefs, imgRefImages.value)
+  if (uploadedImages(id).includes(target)) {
+    commitReferenceRemoval('image', id, target)
+    return
+  }
   persistImageReferenceQueues()
 }
 
@@ -1427,14 +1423,24 @@ function persistImageReferenceQueues() {
   try { safeSendCanvasCollabEvent('node_update', { id, patch: { data: { imgGenInfo: nextInfo } } }) } catch {}
 }
 
-function removeVideoReference(payload: { type: 'image' | 'video'; url: string }) {
+function commitReferenceRemoval(kind: 'image' | 'video', id: string, url: string) {
+  const patch = buildParamPatch(kind, id)
+  const data = findNode(id)?.data
+  if (!patch || !data) return
+  commitCanvasNodeUpdate(id, { ...patch, uploadedReferenceImages: removeUploadedImage(data, url) }, { reason: 'reference-remove' })
+}
+
+function removeVideoReference(payload: { type: 'image' | 'video'; url: string; slot?: 'head' | 'tail' }) {
   const id = String(videoActiveNodeId.value || '')
   const target = String(payload?.url || '').trim()
-  if (!id || !target) return
+  if (!id || !target || editingDisabled.value || isShareView.value) return
   const sourceType = payload.type === 'video' ? 'video' : 'image'
   const beforeRefs = payload.type === 'video' ? [...(videoRefVideos.value || [])] : [...(videoRefImages.value || [])]
   const removedIndex = beforeRefs.findIndex((u: string) => String(u || '') === target) + 1
-  removeIncomingReferenceEdge(id, target, sourceType)
+  const connected = sourceType === 'image' ? getConnectedImageRefs(id) : getConnectedVideoRefs(id)
+  if (connected.includes(target) && !removeIncomingReferenceEdge(id, target, sourceType)) return
+  if (payload.slot === 'head') videoHeadImage.value = null
+  if (payload.slot === 'tail') videoTailImage.value = null
   if (payload.type === 'video') {
     videoRefVideos.value = (videoRefVideos.value || []).filter((u: string) => String(u || '') !== target)
   } else {
@@ -1442,6 +1448,10 @@ function removeVideoReference(payload: { type: 'image' | 'video'; url: string })
   }
   if (removedIndex > 0) {
     syncVideoPromptForRefQueueChange(payload.type, beforeRefs, payload.type === 'video' ? (videoRefVideos.value || []) : (videoRefImages.value || []))
+  }
+  if (payload.type === 'image' && uploadedImages(id).includes(target) && videoHeadImage.value !== target && videoTailImage.value !== target) {
+    commitReferenceRemoval('video', id, target)
+    return
   }
   updateVideoGenInfo()
 }
@@ -1651,6 +1661,7 @@ function buildImageParamPatch(id: string) {
       size: imgSize.value,
       ...(isSeedream55(imgMode.value) ? { background: imgBackground.value } : {}),
       quantity: imgQuantity.value,
+      kmOptions: imgKmOptions.value,
       ...(isDolaSeedreamModel(imgMode.value) ? imgSeedreamOptions.value : {}),
       ...(isGptImage26Model(imgMode.value) ? { gptImage26Options: imgGptImage26Options.value } : {}),
       referenceImages: imgRefImages.value || [],
@@ -1960,25 +1971,13 @@ focusEdit.registerCallbacks({
         }
         const connected = getConnectedImageRefs(targetId)
         if (isVideo) {
-          const prevVideoInfo: any = (findNode(targetId)?.data as any)?.videoGenInfo || {}
-          const savedVideoRefs = Array.isArray(prevVideoInfo?.referenceImages) ? prevVideoInfo.referenceImages : []
-          if (videoInputType.value === 'reference') {
-            videoRefImages.value = orderConnectedRefs(connected, savedVideoRefs)
-            videoHeadImage.value = null
-            videoTailImage.value = null
-          } else {
-            videoHeadImage.value = connected[0] || null
-            videoTailImage.value = connected[1] || null
-            videoRefImages.value = isSeedance25CanvasMode(videoMode.value) ? [] : orderConnectedRefs(
-              connected.filter((u: string) => u !== (connected[0] || '') && u !== (connected[1] || '')),
-              savedVideoRefs,
-            )
-          }
+          const data = findNode(targetId)?.data || {}
+          setVideoImages(restoreVideoImages(connected, data, videoInputType.value))
           updateVideoGenInfo()
         } else {
           const prevImageInfo: any = (findNode(targetId)?.data as any)?.imgGenInfo || {}
           const savedImageRefs = Array.isArray(prevImageInfo?.referenceImages) ? prevImageInfo.referenceImages : []
-          imgRefImages.value = orderConnectedRefs(connected, savedImageRefs).filter((u: string) =>
+          imgRefImages.value = orderConnectedRefs(connected, savedImageRefs, uploadedImages(targetId)).filter((u: string) =>
             !imgStyleRefImages.value.includes(u) &&
             !imgCharRefImages.value.includes(u) &&
             !imgOmniRefImages.value.includes(u),
@@ -2392,6 +2391,17 @@ function updateVideoPanelPosition() {
   videoPanelPos.value = { x: rect.left, y: rect.bottom + 8 }
 }
 
+function uploadedImages(id: string): string[] {
+  const uploads = findNode(id)?.data?.uploadedReferenceImages
+  return Array.isArray(uploads) ? uploads : []
+}
+
+function setVideoImages(state: ReturnType<typeof restoreVideoImages>) {
+  videoHeadImage.value = state.headImage
+  videoTailImage.value = state.tailImage
+  videoRefImages.value = state.referenceImages
+}
+
 function getConnectedImageRefs(targetId: string): string[] {
   const api = useNodePropagation({ findNode, updateNodeData, safeSendCanvasCollabEvent })
   return api.getConnectedImageRefs(edges.value as any[], targetId)
@@ -2475,8 +2485,6 @@ function mergeBaseImageRefs(next: string[], opts?: { mode?: string; styleRefs?: 
   const charRefs = opts?.charRefs || []
   const omniRefs = opts?.omniRefs || []
   const filtered = next.filter((u) => !!u && !styleRefs.includes(u) && !charRefs.includes(u) && !omniRefs.includes(u))
-  const m = String(opts?.mode || '')
-  if (m === 'midjourney' || m === 'Midjourney' || m === 'v' || m === 'mj' || m === 'niji') return filtered.slice(0, 5)
   return filtered
 }
 
@@ -2645,7 +2653,7 @@ async function sendImageGen() {
   }
   const sendPrompt = compiledImageRefs.prompt
   const sendRefImages = compiledImageRefs.imageUrls
-  const referenceError = validateLatestImageReferences(imgMode.value, sendRefImages, imgSeedreamOptions.value)
+  const referenceError = validateLatestImageReferences(imgMode.value, sendRefImages, imgKmOptions.value ?? imgSeedreamOptions.value)
   if (referenceError) { ms.error(referenceError); return }
   if (isGptImage26Model(imgMode.value)) {
     const error = validateGptImage26Options(imgGptImage26Options.value, sendRefImages, sendPrompt)
@@ -2656,6 +2664,7 @@ async function sendImageGen() {
   const rawPrompt = imgPrompt.value  // 原始含占位符的 prompt，用于持久化
   imageApi.send(id, sendPrompt, imgMode.value, imgScale.value, imgSize.value, sendRefImages, String(currentCanvasId.value || ''), {
     ...(isSeedream55(imgMode.value) ? { background: imgBackground.value } : {}),
+    kmOptions: imgKmOptions.value,
     ...(isDolaSeedreamModel(imgMode.value) ? imgSeedreamOptions.value : {}),
     ...(isGptImage26Model(imgMode.value) ? { gptImage26Options: imgGptImage26Options.value } : {}),
     styleRefs: imgStyleRefImages.value,
@@ -2723,6 +2732,7 @@ async function sendImageGen() {
       for (const n of newNodes) {
         imageApi.send(n.id, sendPrompt, imgMode.value, imgScale.value, imgSize.value, sendRefImages, String(currentCanvasId.value || ''), {
           ...(isSeedream55(imgMode.value) ? { background: imgBackground.value } : {}),
+          kmOptions: imgKmOptions.value,
           ...(isDolaSeedreamModel(imgMode.value) ? imgSeedreamOptions.value : {}),
           ...(isGptImage26Model(imgMode.value) ? { gptImage26Options: imgGptImage26Options.value } : {}),
           styleRefs: imgStyleRefImages.value,
@@ -2748,6 +2758,7 @@ async function sendImageGen() {
 function stopImageGen() { const id = imgActiveNodeId.value; if (!id) return; imageApi.stop(id) }
 
 async function sendMusicGen() {
+  if (!musicFeatures.sunoV6) return
   if (isModelsellSupplierSwitching()) return ms.warning('请等待供应商切换完成')
 
   const id = musicActiveNodeId.value
@@ -3823,7 +3834,7 @@ function scheduleBalanceRefresh(delay = 250) {
   balanceRefreshTimer = setTimeout(async () => {
     balanceRefreshTimer = null
     try { await authStore.getUserBalance() } catch {}
-    if (!teamBalanceInfo.value || !currentCanvasId.value) return
+    if (!canvasFeatures.teamBalance || !teamBalanceInfo.value || !currentCanvasId.value) return
     try {
       const rsp: any = await fetchCanvasDetail({ canvasId: String(currentCanvasId.value) })
       teamBalanceInfo.value = (rsp?.teamBalance || rsp?.data?.teamBalance) || null
@@ -5071,7 +5082,7 @@ function createNodeAt(type: 'text' | 'image' | 'video' | 'comment' | 'note' | 'm
       ...(type === 'note' ? { color: payload.color || '#FFF8B3' } : {}),
       ...(type === 'comment' ? { threadId: payload.threadId, resolved: !!payload.resolved, count: Number(payload.count || 0), avatar: payload.avatar || '', openTrigger: payload.openTrigger } : {}),
       ...(type === 'video' ? { videoGenInfo: { prompt: payload.prompt || '', headImage: null, tailImage: null, referenceImages: [], referenceVideos: [], shotType: 'single', promptExtend: false, audioUrl: '', mode: (lastVideoDefaults.value?.mode || 'veo3.1'), aspect: (lastVideoDefaults.value?.aspect || '16:9'), seconds: Number((lastVideoDefaults.value?.seconds ?? 15)), resolution: (lastVideoDefaults.value?.resolution || '720p'), soraVersion: (lastVideoDefaults.value?.soraVersion || 'sora-2'), soraHd: !!(lastVideoDefaults.value?.soraHd || false), videoInputType: 'reference', time: Date.now() } } : {}),
-      ...(type === 'image' ? { imgGenInfo: { prompt: payload.prompt || '', mode: (lastImageDefaults.value?.mode || 'flux'), scale: (lastImageDefaults.value?.scale || '1:1'), size: (lastImageDefaults.value?.size || getDefaultSizeForMode(lastImageDefaults.value?.mode || 'flux')), referenceImages: [], styleReferenceImages: [], characterReferenceImages: [], omniReferenceImages: [], refWeightIw: 1, styleWeightSw: 0, characterWeightCw: 0, omniWeightOw: 0, time: Date.now() }, multiAngle: defaultImageAngleValue() } : {}),
+      ...(type === 'image' ? { imgGenInfo: { prompt: payload.prompt || '', ...lastImageDefaults.value, referenceImages: [], styleReferenceImages: [], characterReferenceImages: [], omniReferenceImages: [], refWeightIw: 1, styleWeightSw: 0, characterWeightCw: 0, omniWeightOw: 0, time: Date.now() }, multiAngle: defaultImageAngleValue() } : {}),
       ...(type === 'text' ? { llmInfo: { prompt: payload.prompt || '', model: llmModel.value || 'gemini-3-flash-preview', time: Date.now() } } : {}),
       ...(type === 'music' ? { musicGenInfo: { title: '', prompt: payload.prompt || '', musicUrl: payload.content || '', category: t('canvas.nodes.musicCategory.modern'), modelVersion: 'v6', mv: 'chirp-hawk', time: Date.now() } } : {}),
     },
@@ -5250,6 +5261,47 @@ const { onDrop, onUploadImage, onImageSegment, onImageUpscale, onImageCrop, onIm
   toAccel,
   ms,
 })
+
+const uploadingSlots = ref<Record<string, ReferenceUpload['slot']>>({})
+
+async function uploadPanelImages(kind: 'image' | 'video', { files, slot, limit }: ReferenceUpload) {
+  const active = kind === 'image' ? imgActiveNodeId : videoActiveNodeId
+  const id = active.value
+  const canvasId = String(currentCanvasId.value || '')
+  const loadSeq = canvasLoadSeq
+  if (!id || !canvasId || uploadingSlots.value[id] || editingDisabled.value || isShareView.value || isNodeLoading(id)) return
+  const key = kind === 'image' ? 'imgGenInfo' : 'videoGenInfo'
+  flushNodeParams(kind, id, true)
+  const initial = findNode(id)?.data?.[key]
+  if (!initial) return
+  const { mode, videoInputType: inputType } = initial
+  const remaining = slot === 'ref' ? limit - (initial.referenceImages?.length || 0) : 1
+  uploadingSlots.value[id] = slot
+  try {
+    const urls = await uploadReferenceFiles(files, remaining, file => uploadBlobToConfiguredStorage(file, file.name, canvasId))
+    if (loadSeq !== canvasLoadSeq || canvasId !== String(currentCanvasId.value)) return
+    const node = findNode(id)
+    if (!node || node.type !== kind || editingDisabled.value || isShareView.value) return
+    if (isLockedByOther(id)) return ms.warning(t('canvas.leftToolbar.nodeBeingEdited'))
+    const info = node.data[key]
+    if (info?.mode !== mode || info?.videoInputType !== inputType || isNodeLoading(id)) {
+      ms.warning('节点设置已更改，请重新选择图片')
+      return
+    }
+    const patch = referenceUploadPatch(kind, node.data, slot, urls, limit)
+    commitCanvasNodeUpdate(id, patch, { reason: 'reference-upload' })
+    if (active.value !== id) return
+    if (patch.imgGenInfo) imgRefImages.value = patch.imgGenInfo.referenceImages || []
+    else {
+      if (slot !== 'ref') videoInputType.value = 'head-tail'
+      setVideoImages(restoreVideoImages(getConnectedImageRefs(id), patch))
+    }
+  } catch (error) {
+    if (loadSeq === canvasLoadSeq) ms.error(error instanceof Error ? error.message : t('canvas.assetManager.uploadFailed'))
+  } finally {
+    delete uploadingSlots.value[id]
+  }
+}
 
 type ImageAngleValue = { horizontal_angle: number; vertical_angle: number; zoom: number }
 const defaultImageAngleValue = (): ImageAngleValue => ({ horizontal_angle: 20, vertical_angle: 20, zoom: 5 })
@@ -6041,9 +6093,9 @@ onMounted(async () => {
       try {
         const info: any = (findNode(node.id)?.data as any)?.imgGenInfo || {}
         imgPrompt.value = info?.prompt || ''
-        imgMode.value = (info?.mode as any) || (lastImageDefaults.value?.mode as any) || 'flux'
+        imgMode.value = info?.mode || lastImageDefaults.value.mode
         imgBackground.value = isSeedream55(imgMode.value) ? getSeedream55Background(info?.background) : 'auto'
-        if (isSeedream55(imgMode.value)) {
+        if (isSeedream55(imgMode.value) || isDolaSeedreamModel(imgMode.value)) {
           imgSize.value = info?.size || getDefaultSizeForMode(imgMode.value)
           imgScale.value = info?.scale || '1:1'
         } else if (isSeedreamImageModel(imgMode.value)) {
@@ -6063,6 +6115,7 @@ onMounted(async () => {
           imgScale.value = (info?.scale as any) || (lastImageDefaults.value?.scale as any) || '1:1'
         }
         imgSeedreamOptions.value = createSeedreamImageOptions(imgMode.value, isDolaSeedreamModel(imgMode.value) ? info : undefined)
+        imgKmOptions.value = info.kmOptions
         imgGptImage26Options.value = createGptImage26Options(isGptImage26Model(imgMode.value) ? info.gptImage26Options : undefined)
         const prevStyleRefs = Array.isArray(info?.styleReferenceImages) ? info.styleReferenceImages : []
         const prevCharRefs = Array.isArray(info?.characterReferenceImages) ? info.characterReferenceImages : []
@@ -6077,16 +6130,17 @@ onMounted(async () => {
         const charRefs = prevCharRefs.slice(0, 5)
         const omniRefs = prevOmniRefs.slice(0, 1)
         const savedBaseRefs = Array.isArray(info?.referenceImages) ? info.referenceImages : []
-        const baseMerged = orderConnectedRefs(conns, savedBaseRefs).filter((u: string) => !styleRefs.includes(u) && !charRefs.includes(u) && !omniRefs.includes(u))
-        imgRefImages.value = (imgMode.value === 'midjourney' || imgMode.value === 'Midjourney' || imgMode.value === 'niji') ? baseMerged.slice(0, 5) : baseMerged
+        const baseMerged = orderConnectedRefs(conns, savedBaseRefs, uploadedImages(node.id)).filter((u: string) => !styleRefs.includes(u) && !charRefs.includes(u) && !omniRefs.includes(u))
+        imgRefImages.value = baseMerged
         imgStyleRefImages.value = styleRefs
         imgCharRefImages.value = charRefs
         imgOmniRefImages.value = omniRefs
       } catch {
         imgPrompt.value = ''
-        imgMode.value = (lastImageDefaults.value?.mode as any) || 'flux'
+        imgMode.value = lastImageDefaults.value.mode
         imgBackground.value = 'auto'
         imgSeedreamOptions.value = createSeedreamImageOptions(imgMode.value)
+        imgKmOptions.value = undefined
         imgGptImage26Options.value = createGptImage26Options()
         imgScale.value = (lastImageDefaults.value?.scale as any) || '1:1'
         imgSize.value = (lastImageDefaults.value?.size as any) || getDefaultSizeForMode(imgMode.value)
@@ -6344,6 +6398,7 @@ watch(initialLoading, (v) => {
   }
 })
 onBeforeUnmount(() => {
+  canvasLoadSeq++
   canvasComponentUnmounted = true
   try {
     if (resizeInternalsRaf !== null) cancelAnimationFrame(resizeInternalsRaf)
@@ -6483,9 +6538,9 @@ function activateImageNodePanel(id: string, event?: MouseEvent) {
   try {
     const info: any = (findNode(id)?.data as any)?.imgGenInfo || {}
     imgPrompt.value = info?.prompt || ''
-    imgMode.value = (info?.mode as any) || (lastImageDefaults.value?.mode as any) || 'flux'
+    imgMode.value = info?.mode || lastImageDefaults.value.mode
     imgBackground.value = isSeedream55(imgMode.value) ? getSeedream55Background(info?.background) : 'auto'
-    if (isSeedream55(imgMode.value)) {
+    if (isSeedream55(imgMode.value) || isDolaSeedreamModel(imgMode.value)) {
       imgSize.value = info?.size || getDefaultSizeForMode(imgMode.value)
       imgScale.value = info?.scale || '1:1'
     } else if (isSeedreamImageModel(imgMode.value)) {
@@ -6505,6 +6560,7 @@ function activateImageNodePanel(id: string, event?: MouseEvent) {
       imgScale.value = (info?.scale as any) || (lastImageDefaults.value?.scale as any) || '1:1'
     }
     imgSeedreamOptions.value = createSeedreamImageOptions(imgMode.value, isDolaSeedreamModel(imgMode.value) ? info : undefined)
+    imgKmOptions.value = info.kmOptions
     imgGptImage26Options.value = createGptImage26Options(isGptImage26Model(imgMode.value) ? info.gptImage26Options : undefined)
     const prevStyleRefs = Array.isArray(info?.styleReferenceImages) ? info.styleReferenceImages : []
     const prevCharRefs = Array.isArray(info?.characterReferenceImages) ? info.characterReferenceImages : []
@@ -6519,16 +6575,17 @@ function activateImageNodePanel(id: string, event?: MouseEvent) {
     const charRefs = prevCharRefs.slice(0, 5)
     const omniRefs = prevOmniRefs.slice(0, 1)
     const savedBaseRefs = Array.isArray(info?.referenceImages) ? info.referenceImages : []
-    const baseMerged = orderConnectedRefs(conns, savedBaseRefs).filter((u: string) => !styleRefs.includes(u) && !charRefs.includes(u) && !omniRefs.includes(u))
-    imgRefImages.value = (imgMode.value === 'midjourney' || imgMode.value === 'Midjourney' || imgMode.value === 'niji') ? baseMerged.slice(0, 5) : baseMerged
+    const baseMerged = orderConnectedRefs(conns, savedBaseRefs, uploadedImages(id)).filter((u: string) => !styleRefs.includes(u) && !charRefs.includes(u) && !omniRefs.includes(u))
+    imgRefImages.value = baseMerged
     imgStyleRefImages.value = styleRefs
     imgCharRefImages.value = charRefs
     imgOmniRefImages.value = omniRefs
   } catch {
     imgPrompt.value = ''
-    imgMode.value = (lastImageDefaults.value?.mode as any) || 'flux'
+    imgMode.value = lastImageDefaults.value.mode
     imgBackground.value = 'auto'
     imgSeedreamOptions.value = createSeedreamImageOptions(imgMode.value)
+    imgKmOptions.value = undefined
     imgGptImage26Options.value = createGptImage26Options()
     imgScale.value = (lastImageDefaults.value?.scale as any) || '1:1'
     imgSize.value = (lastImageDefaults.value?.size as any) || getDefaultSizeForMode(imgMode.value)
@@ -6622,24 +6679,8 @@ function activateVideoNodePanel(id: string, event?: MouseEvent) {
     if (videoSeedanceAdvancedEnabled.value || isSeedance25CanvasMode(videoMode.value)) backfillReferenceAudioDurations(id)
     videoSeedanceGenerateAudio.value = typeof info?.seedanceGenerateAudio === 'boolean' ? info.seedanceGenerateAudio : true
 
-	    videoHeadImage.value = info?.headImage || null
-	    videoTailImage.value = info?.tailImage || null
-	    const conns = getConnectedImageRefs(id)
-	    const savedRefImages = Array.isArray(info?.referenceImages) ? info.referenceImages : []
-	    if (!isSeedance25CanvasMode(videoMode.value) && videoHeadImage.value && conns.length > 0 && conns[0] === videoHeadImage.value && !info?.tailImage) {
-	      videoHeadImage.value = null
-	    }
-	    const restoredInputType = (info?.videoInputType === 'head-tail' || info?.videoInputType === 'reference') ? info.videoInputType : 'reference'
-	    if (restoredInputType === 'reference') {
-	      videoRefImages.value = orderConnectedRefs(conns, savedRefImages)
-	      videoHeadImage.value = null
-	      videoTailImage.value = null
-	    } else {
-	      videoRefImages.value = isSeedance25CanvasMode(videoMode.value) ? [] : orderConnectedRefs(
-	        conns.filter((u: string) => u !== (videoHeadImage.value || '') && u !== (videoTailImage.value || '')),
-	        savedRefImages,
-	      )
-	    }
+    videoInputType.value = info.videoInputType === 'head-tail' ? 'head-tail' : 'reference'
+    setVideoImages(restoreVideoImages(getConnectedImageRefs(id), node.data || {}, videoInputType.value))
   } catch (err: any) {
     console.log(`[DEBUG-SWITCH] Failed to parse videoGenInfo for ${id}, falling back to defaults`, err)
     videoPrompt.value = ''
@@ -7051,28 +7092,10 @@ function applyVideoModelDefaults(m: string) {
   if (m === 'minimax-hailuo-2.3-fast') { videoSeconds.value = 6; videoResolution.value = '768P' as any }
   if (m && m.startsWith('kling-')) { videoSeconds.value = 5 }
   if (!isSeedance25CanvasMode(m) && m !== 'wan2.6' && m !== 'wan2.7' && m !== 'happyhorse' && m !== 'seedance-2.0' && m !== 'seedance-2.0-fast') { videoRefVideos.value = []; videoWanShotType.value = 'single'; videoWanPromptExtend.value = false; videoWanAudioUrl.value = '' }
-  // 收集当前所有可用的图片（优先已有首尾帧 > 参考图列表 > 连线节点图片）
+  // VideoPanel corrects unsupported input modes. Keep the current queue until then.
   const id = videoActiveNodeId.value
-  const conns = id ? getConnectedImageRefs(id) : []
-  const prev: any = id ? ((findNode(id as string)?.data as any)?.videoGenInfo || {}) : {}
-  const savedRefImages = Array.isArray(prev?.referenceImages) ? prev.referenceImages : []
-  const allImages = orderConnectedRefs(conns, savedRefImages)
-
-  // 支持首尾帧的模型：将图片分配到 head/tail
-  const HEAD_TAIL_MODELS = ['viduq2-pro', 'viduq2-turbo', 'wan2.5', 'wan2.6', 'seedance-lite', 'seedance-pro',
-    'kling-video-v2-6', 'kling-video-o1', 'kling-2.5', 'kling-2.1', 'kling-v1-6',
-    'minimax-hailuo-2.3', 'minimax-hailuo-2.3-fast']
-  if (HEAD_TAIL_MODELS.includes(m)) {
-    videoHeadImage.value = allImages[0] || null
-    videoTailImage.value = allImages[1] || null
-    videoRefImages.value = []
-    updateVideoGenInfo()
-  } else {
-    // 仅支持参考图的模型：将图片填入参考图列表
-    const limit = isSeedance25CanvasMode(m) ? 30 : (m === 'sora2') ? 1 : (m === 'viduq2' ? 3 : 5)
-    videoHeadImage.value = null
-    videoTailImage.value = null
-    videoRefImages.value = allImages.slice(0, limit)
+  if (id) {
+    setVideoImages(restoreVideoImages(getConnectedImageRefs(id), findNode(id)?.data || {}, videoInputType.value))
     updateVideoGenInfo()
   }
 }
@@ -7081,23 +7104,15 @@ function onVideoInputTypeChange(v: 'head-tail' | 'reference') {
   videoInputType.value = v
   const id = videoActiveNodeId.value
   if (!id) return
-  const prev: any = (findNode(id as string)?.data as any)?.videoGenInfo || {}
-  if (v === 'reference') {
-    // 首尾帧 -> 参考图：参考资产只来自当前入边图片
-    videoRefImages.value = orderConnectedRefs(getConnectedImageRefs(id), Array.isArray(prev?.referenceImages) ? prev.referenceImages : []).slice(0, isSeedance25CanvasMode(videoMode.value) ? 30 : 7)
-    videoHeadImage.value = null
-    videoTailImage.value = null
-  } else {
-    // 参考图 -> 首尾帧：当前入边图片的前两张填入 headImage/tailImage
-    const conns = getConnectedImageRefs(id)
-    const refs = orderConnectedRefs(conns, Array.isArray(prev?.referenceImages) ? prev.referenceImages : [])
-    videoHeadImage.value = refs[0] || null
-    videoTailImage.value = refs[1] || null
-    videoRefImages.value = isSeedance25CanvasMode(videoMode.value) ? [] : refs.filter((u: string) => u !== (refs[0] || '') && u !== (refs[1] || ''))
-    if (isSeedance25CanvasMode(videoMode.value)) { videoAspect.value = 'adaptive'; videoRefVideos.value = []; videoReferenceAudioUrls.value = []; videoReferenceAudioMetas.value = []; videoWanAudioUrl.value = '' }
+  setVideoImages(restoreVideoImages(getConnectedImageRefs(id), findNode(id)?.data || {}, v))
+  if (v === 'head-tail' && isSeedance25CanvasMode(videoMode.value)) {
+    videoAspect.value = 'adaptive'
+    videoRefVideos.value = []
+    videoReferenceAudioUrls.value = []
+    videoReferenceAudioMetas.value = []
+    videoWanAudioUrl.value = ''
   }
-  updateNodeData(id, { videoGenInfo: { ...prev, videoInputType: v, headImage: videoHeadImage.value, tailImage: videoTailImage.value, referenceImages: videoRefImages.value, time: Date.now() } } as any)
-  updateVideoGenInfo()
+  flushNodeParams('video', id, true)
 }
 
 
@@ -7318,17 +7333,16 @@ watch(() => videoMode.value, (m) => {
     videoSeconds.value = 15
     videoSoraVersion.value = 'sora-2'
     videoSoraHd.value = false
-    videoRefImages.value = (videoRefImages.value || []).slice(0,1)
     updateVideoGenInfo()
   }
 })
 
 watch(() => imgMode.value, (m, previous) => {
+  if (!_imgSwitching) imgKmOptions.value = undefined
   if (!_imgSwitching && isSeedream55(m)) imgBackground.value = 'auto'
   if (!_imgSwitching) imgGptImage26Options.value = createGptImage26Options(isGptImage26Model(m) && isGptImage26Model(previous) ? imgGptImage26Options.value : undefined)
   if (!_imgSwitching) imgSeedreamOptions.value = createSeedreamImageOptions(m, isDolaSeedreamModel(m) ? imgSeedreamOptions.value : undefined)
   if (m === 'midjourney' || m === 'Midjourney' || m === 'niji') {
-    imgRefImages.value = (imgRefImages.value || []).slice(0, 5)
     imgStyleRefImages.value = (imgStyleRefImages.value || []).slice(0, 5)
     imgCharRefImages.value = (imgCharRefImages.value || []).slice(0, 5)
     imgOmniRefImages.value = (imgOmniRefImages.value || []).slice(0, 1)
@@ -7345,7 +7359,7 @@ watch(() => llmModel.value, () => {
   scheduleNodeParamFlush('text', id)
 })
 
-watch([imgMode, imgScale, imgSize, imgBackground, imgSeedreamOptions, imgGptImage26Options], () => {
+watch([imgMode, imgScale, imgSize, imgBackground, imgSeedreamOptions, imgGptImage26Options, imgKmOptions], () => {
   const id = imgActiveNodeId.value
   if (!id) return
   const prev: any = (findNode(id as string)?.data as any)?.imgGenInfo || {}
@@ -7356,6 +7370,7 @@ watch([imgMode, imgScale, imgSize, imgBackground, imgSeedreamOptions, imgGptImag
     scale: imgScale.value,
     size: imgSize.value,
     ...(isSeedream55(imgMode.value) ? { background: imgBackground.value } : {}),
+    kmOptions: imgKmOptions.value,
     ...(isDolaSeedreamModel(imgMode.value) ? imgSeedreamOptions.value : {}),
     ...(isGptImage26Model(imgMode.value) ? { gptImage26Options: imgGptImage26Options.value } : {}),
     referenceImages: imgRefImages.value || [],
@@ -7458,14 +7473,15 @@ function syncConnectedDataToNode(targetId: string) {
   }
   if ((node as any)?.type === 'image') {
     const prev: any = (node as any)?.data?.imgGenInfo || {}
-    const normalizedRefs = mergeBaseImageRefs(images, {
+    const normalizedRefs = mergeBaseImageRefs(orderConnectedRefs(images, prev.referenceImages, uploadedImages(targetId)), {
       mode: prev?.mode,
       styleRefs: Array.isArray(prev?.styleReferenceImages) ? prev.styleReferenceImages : [],
       charRefs: Array.isArray(prev?.characterReferenceImages) ? prev.characterReferenceImages : [],
       omniRefs: Array.isArray(prev?.omniReferenceImages) ? prev.omniReferenceImages : [],
     })
     const patch: any = { imgGenInfo: { ...prev, time: Date.now() } }
-    if (normalizedRefs.length) patch.imgGenInfo.referenceImages = normalizedRefs
+    if (normalizedRefs.length || prev.linkedImages?.length) patch.imgGenInfo.referenceImages = normalizedRefs
+    if (imgActiveNodeId.value === targetId && uploadedImages(targetId).length) imgRefImages.value = normalizedRefs
     const t = texts[0]
     if (t && !hasMultiText) patch.imgGenInfo.prompt = t
     updateNodeData(targetId, patch as any)
@@ -7474,6 +7490,9 @@ function syncConnectedDataToNode(targetId: string) {
   }
   if ((node as any)?.type === 'video') {
     const prev: any = (node as any)?.data?.videoGenInfo || {}
+    if (videoActiveNodeId.value === targetId && uploadedImages(targetId).length) {
+      setVideoImages(restoreVideoImages(images, node.data, videoInputType.value))
+    }
     if (String(prev?.mode || '') === 'wan2.6') return
     const t = texts[0]
     if (t && !hasMultiText) {
@@ -8366,6 +8385,7 @@ async function runAgentGeneration(id: string, input: { prompt: string; model?: s
     const category = String(info.category || '现代流行')
     const mv = String(info.mv || 'chirp-hawk')
     const modelVersion = String(info.modelVersion || 'v6')
+    if (!musicFeatures.sunoV6 && (modelVersion === 'v6' || mv === 'chirp-hawk')) throw new Error('Suno v6 暂未开放')
     const instrumental = !!info.instrumental
     agentWriteData(id, { isLoading: true, error: null, musicGenInfo: { ...info, title, prompt: input.prompt, status: 'submitting', runId: startingId } })
     setActiveMusicRun(id, startingId)
@@ -8869,6 +8889,9 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
         v-if="imgActiveNodeId && !hideImagePanel"
         embedded
         :activeId="imgActiveNodeId"
+        :readonly="editingDisabled || isShareView"
+        :uploading-slot="uploadingSlots[imgActiveNodeId]"
+        @upload-images="uploadPanelImages('image', $event)"
         :pos="null"
         :prompt="imgPrompt"
         :mode="imgMode"
@@ -8878,6 +8901,7 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
         :size="imgSize"
         :background="imgBackground"
         :quantity="imgQuantity"
+        v-model:km-options="imgKmOptions"
         :seedreamOptions="imgSeedreamOptions"
         :gptImage26Options="imgGptImage26Options"
         :textRefs="imgTextRefs"
@@ -8925,6 +8949,9 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
         ref="videoPanelRef"
         embedded
         :activeId="videoActiveNodeId"
+        :readonly="editingDisabled || isShareView"
+        :uploading-slot="uploadingSlots[videoActiveNodeId]"
+        @upload-images="uploadPanelImages('video', $event)"
         :pos="null"
         :headImage="videoHeadImage"
         :tailImage="videoTailImage"

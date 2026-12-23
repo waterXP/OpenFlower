@@ -1,3 +1,4 @@
+import { DEFAULT_SITE_NAME } from '@/common/constants/site.constant';
 import { DEFAULT_AVATAR } from '@/common/constants/user.constant';
 import { Injectable, OnModuleInit, Logger, HttpException, HttpStatus } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -79,7 +80,7 @@ export class DatabaseService implements OnModuleInit {
   async createBaseSiteConfig() {
     try {
       const defaultConfig = [
-        { configKey: 'siteName', configVal: 'OpenFlower', public: 1, encry: 0 },
+        { configKey: 'siteName', configVal: DEFAULT_SITE_NAME, public: 1, encry: 0 },
         { configKey: 'qqNumber', configVal: '', public: 1, encry: 0 },
         { configKey: 'vxNumber', configVal: '', public: 1, encry: 0 },
         { configKey: 'robotAvatar', configVal: '', public: 1, encry: 0 },
@@ -101,25 +102,25 @@ export class DatabaseService implements OnModuleInit {
         { configKey: 'openaiBaseUrl', configVal: 'https://api.openai.com', public: 0, encry: 0 },
         { configKey: 'noticeInfo', configVal: '', public: 1, encry: 0 },
 
-        { configKey: 'registerVerifyEmailTitle', configVal: 'OpenFlower 账号验证', public: 0, encry: 0 },
+        { configKey: 'registerVerifyEmailTitle', configVal: `${DEFAULT_SITE_NAME} 账号验证`, public: 0, encry: 0 },
         {
           configKey: 'registerVerifyEmailDesc',
-          configVal: '欢迎使用 OpenFlower，请在五分钟内完成账号激活。',
+          configVal: `欢迎使用 ${DEFAULT_SITE_NAME}，请在五分钟内完成账号激活。`,
           public: 0,
           encry: 0,
         },
-        { configKey: 'registerVerifyEmailFrom', configVal: 'OpenFlower', public: 0, encry: 0 },
+        { configKey: 'registerVerifyEmailFrom', configVal: DEFAULT_SITE_NAME, public: 0, encry: 0 },
         { configKey: 'registerVerifyExpir', configVal: '1800', public: 0, encry: 0 },
-        { configKey: 'registerSuccessEmailTitle', configVal: 'OpenFlower 账号激活成功', public: 0, encry: 0 },
-        { configKey: 'registerSuccessEmailTeamName', configVal: 'OpenFlower', public: 0, encry: 0 },
+        { configKey: 'registerSuccessEmailTitle', configVal: `${DEFAULT_SITE_NAME} 账号激活成功`, public: 0, encry: 0 },
+        { configKey: 'registerSuccessEmailTeamName', configVal: DEFAULT_SITE_NAME, public: 0, encry: 0 },
         {
           configKey: 'registerSuccessEmaileAppend',
           configVal: ',请妥善保管您的账号，我们将为您赠送50次对话额度和5次绘画额度、祝您使用愉快',
           public: 0,
           encry: 0,
         },
-        { configKey: 'registerFailEmailTitle', configVal: 'OpenFlower 账号激活失败', public: 0, encry: 0 },
-        { configKey: 'registerFailEmailTeamName', configVal: 'OpenFlower', public: 0, encry: 0 },
+        { configKey: 'registerFailEmailTitle', configVal: `${DEFAULT_SITE_NAME} 账号激活失败`, public: 0, encry: 0 },
+        { configKey: 'registerFailEmailTeamName', configVal: DEFAULT_SITE_NAME, public: 0, encry: 0 },
         /* 注册默认设置 */
         { configKey: 'registerSendStatus', configVal: '1', public: 1, encry: 0 },
         { configKey: 'registerSendModel3Count', configVal: '30', public: 1, encry: 0 },

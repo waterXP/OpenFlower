@@ -3,7 +3,7 @@ vi.mock('../src/api/modelDisplayConfig', () => ({ fetchModelDisplayConfig: vi.fn
 vi.mock('../src/utils/request', () => ({ post: vi.fn() }))
 import { parseAgentPlan, buildAgentContext } from '../src/views/creativeChat/agent/protocol'
 import { readChatStream } from '../src/views/creativeChat/agent/api'
-import { choosePlanner, loadAgentCatalog } from '../src/views/creativeChat/agent/catalog'
+import { choosePlanner, findAgentModel, loadAgentCatalog } from '../src/views/creativeChat/agent/catalog'
 import { fetchAudioModels, fetchModelDisplayConfig } from '../src/api/modelDisplayConfig'
 import { prepareTool, readEvents } from '../src/views/creativeChat/agent/tools'
 import { buildCreativeRequest } from '../src/views/creativeChat/generation'
@@ -31,7 +31,8 @@ describe('Creative chat model selection', () => {
     const context = JSON.parse(buildAgentContext({ runs: [] } as any, run(), personal.models, []))
     expect(context.catalog.map((m: any) => m.preferred)).toEqual([true, undefined])
     const normal = await loadAgentCatalog(config)
-    expect(normal.models.some(m => m.tool === 'create_music')).toBe(true)
+    expect(normal.models.find(m => m.model === 'suno-v6')?.disabledReason).toBeTruthy()
+    expect(() => findAgentModel(normal.models, 'create_music', 'suno-v6')).toThrow('所选模型当前不可用')
     expect(normal.models.some(m => m.tool === 'create_3d')).toBe(true)
   })
 })

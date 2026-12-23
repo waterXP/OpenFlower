@@ -31,7 +31,7 @@ describe('creation selector controls', () => {
     }
   })
 
-  it('defaults music creation to the selectable Suno model', () => {
+  it('shows the default Suno model in the shared selector', () => {
     const router = source('src/router/index.ts')
     const music = source('src/views/music/song/components/musicVersion.vue')
     const musicPage = source('src/views/music/song/index.vue')
@@ -40,7 +40,7 @@ describe('creation selector controls', () => {
     expect(music).toContain('const musicModelOptions: CreationModelOption[]')
     expect(music).toContain("label: 'Suno v6'")
     expect(musicPage).toContain('modelVersion: "v6"')
-    expect(music).toContain('<CreationModelSelect v-model="musicState.modelVersion" :options="musicModelOptions" />')
+    expect(music).toContain('v-model="musicState.modelVersion"')
   })
 
   it('places the music model selector above the mode-specific form content', () => {

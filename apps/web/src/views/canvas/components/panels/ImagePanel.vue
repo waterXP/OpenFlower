@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import KmImageOptionsPanel from '@/views/image/KmImageOptions.vue'
+import { kmImageOptions, type KmImageOptions } from '@/views/image/kmImageOptions'
+import ReferenceImageUpload from './ReferenceImageUpload.vue'
+import { getReferenceDropIndex, type ReferenceUpload } from '../../composables/utils/canvasImageReferences'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import ModelsellSupplierSelect from '@/components/creation/ModelsellSupplierSelect.vue'
 import { ref, computed, watch, h, onMounted, onBeforeUnmount } from 'vue'
@@ -7,6 +11,7 @@ import PromptPresetSelect from '@/components/prompt/PromptPresetSelect.vue'
 import FocusPromptInput from './../prompt/FocusPromptInput.vue'
 import { useAuthStore } from '@/store'
 import { t } from '@/locales'
+import { DEFAULT_CANVAS_IMAGE_MODEL, getDefaultSizeForMode } from '../../composables/useCanvasImageRefs'
 import { useFocusEdit, type FocusChip } from '../../composables/useFocusEdit'
 import { fetchModelDisplayConfig, type ModelDisplayConfig } from '@/api/modelDisplayConfig'
 import { pastePlainText } from '../../utils/pastePlainText'
@@ -21,8 +26,8 @@ import SeedreamAdvancedOptions from '@/views/image/SeedreamAdvancedOptions.vue'
 type ModelOption = { label: string; value: string; icon?: string; desc?: string; eta?: string; capabilities?: Record<string, any> }
 type MediaMentionOption = { token: string; label: string; mediaType: 'image' | 'video' | 'audio'; url: string; index: number; sourceNodeId?: string; title?: string }
 
-const props = defineProps<{ activeId: string | null; pos: { x: number; y: number } | null; prompt: string; mode: string; scale: string; size: string; background?: string; quantity?: number; seedreamOptions?: Partial<SeedreamImageOptions>; gptImage26Options?: Partial<GptImage26Options>; modelOptions?: ModelOption[]; refImages: string[]; styleRefImages?: string[]; charRefImages?: string[]; omniRefImages?: string[]; refWeightIw?: number; styleWeightSw?: number; charWeightCw?: number; omniWeightOw?: number; textRefs?: Array<{ id: string; label: string; content: string }>; isLoading: boolean; readonly?: boolean; embedded?: boolean; focusRefs?: FocusChip[]; mediaMentionOptions?: MediaMentionOption[]; referencedImageIndices?: number[]; canvasId?: string; refreshBalance?: () => void | Promise<void> }>()
-const emit = defineEmits<{ (e: 'update:gptImage26Options', v: GptImage26Options): void; (e: 'update:seedreamOptions', v: SeedreamImageOptions): void; (e: 'update:prompt', v: string): void; (e: 'update:mode', v: string): void; (e: 'update:scale', v: string): void; (e: 'update:size', v: string): void; (e: 'update:background', v: string): void; (e: 'update:quantity', v: number): void; (e: 'update:refWeightIw', v: number): void; (e: 'update:styleWeightSw', v: number): void; (e: 'update:charWeightCw', v: number): void; (e: 'update:omniWeightOw', v: number): void; (e: 'send'): void; (e: 'stop'): void; (e: 'drag-start', payload: { group: 'ref'|'style'|'char'|'omni'; index: number; url: string }): void; (e: 'drop', payload: { group: 'ref'|'style'|'char'|'omni'; index?: number }): void; (e: 'reorder-ref', payload: { group: 'ref'; urls: string[] }): void; (e: 'remove-ref', payload: { group: 'ref'|'style'|'char'|'omni'; url: string }): void; (e: 'preview', url: string): void; (e: 'prompt-blur'): void; (e: 'text-drag-start', i: number): void; (e: 'text-drop', i: number): void; (e: 'enter-focus-pick'): void; (e: 'enter-inpaint-pick'): void; (e: 'update:focusRefs', val: FocusChip[]): void; (e: 'media-mention', option: MediaMentionOption): void }>()
+const props = defineProps<{ uploadingSlot?: ReferenceUpload['slot']; activeId: string | null; pos: { x: number; y: number } | null; prompt: string; mode: string; scale: string; size: string; background?: string; quantity?: number; seedreamOptions?: Partial<SeedreamImageOptions>; gptImage26Options?: Partial<GptImage26Options>; modelOptions?: ModelOption[]; refImages: string[]; styleRefImages?: string[]; charRefImages?: string[]; omniRefImages?: string[]; refWeightIw?: number; styleWeightSw?: number; charWeightCw?: number; omniWeightOw?: number; textRefs?: Array<{ id: string; label: string; content: string }>; isLoading: boolean; readonly?: boolean; embedded?: boolean; focusRefs?: FocusChip[]; mediaMentionOptions?: MediaMentionOption[]; referencedImageIndices?: number[]; canvasId?: string; refreshBalance?: () => void | Promise<void> }>()
+const emit = defineEmits<{ (e: 'upload-images', selection: ReferenceUpload): void; (e: 'update:gptImage26Options', v: GptImage26Options): void; (e: 'update:seedreamOptions', v: SeedreamImageOptions): void; (e: 'update:prompt', v: string): void; (e: 'update:mode', v: string): void; (e: 'update:scale', v: string): void; (e: 'update:size', v: string): void; (e: 'update:background', v: string): void; (e: 'update:quantity', v: number): void; (e: 'update:refWeightIw', v: number): void; (e: 'update:styleWeightSw', v: number): void; (e: 'update:charWeightCw', v: number): void; (e: 'update:omniWeightOw', v: number): void; (e: 'send'): void; (e: 'stop'): void; (e: 'drag-start', payload: { group: 'ref'|'style'|'char'|'omni'; index: number; url: string }): void; (e: 'drop', payload: { group: 'ref'|'style'|'char'|'omni'; index?: number }): void; (e: 'reorder-ref', payload: { group: 'ref'; urls: string[] }): void; (e: 'remove-ref', payload: { group: 'ref'|'style'|'char'|'omni'; url: string }): void; (e: 'preview', url: string): void; (e: 'prompt-blur'): void; (e: 'text-drag-start', i: number): void; (e: 'text-drop', i: number): void; (e: 'enter-focus-pick'): void; (e: 'enter-inpaint-pick'): void; (e: 'update:focusRefs', val: FocusChip[]): void; (e: 'media-mention', option: MediaMentionOption): void }>()
 
 // ── 焦点编辑 ──
 const { isPickingMode, removeChip, exitPickingMode } = useFocusEdit()
@@ -40,6 +45,7 @@ const INPAINT_CAPABLE_MODELS = [
   'gpt-image-2', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst',
 ] as const
 const isInpaintCapableModel = computed(() => {
+  if (selectedCapabilities.value.supportsInpaint === false) return false
   const m = String(props.mode || '').toLowerCase()
   if (isGptImage26Model(m)) return true
   if ((INPAINT_CAPABLE_MODELS as readonly string[]).includes(m)) return true
@@ -126,7 +132,7 @@ const defaultModelOptions = computed<ModelOption[]>(() => [
   { label: 'Nano Banana 2.1', value: 'gemini-nano-banana-2.1', desc: 'Google 图像生成与编辑模型，支持多图参考。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/google-color.png', eta: '1min', capabilities: nanoBanana21Capabilities },
   { label: 'Seedream 5.5', value: SEEDREAM_55_MODEL, desc: '文生图、10 张参考图编辑与透明 PNG，最高 2K', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '2min', capabilities: seedream50Capabilities },
   { label: 'Seedream 5.0 Flash', value: 'dola-seedream-5-0-flash-260915', desc: '即梦 5.0 Flash，支持图像生成与编辑。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '1min', capabilities: seedream50Capabilities },
-  { label: 'Seedream 5.0 Pro', value: 'dola-seedream-5-0-pro-260628', desc: '即梦 5.0 Pro，支持多图参考与图像编辑。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '2min', capabilities: seedream50Capabilities },
+  { label: 'Seedream 5.0 Pro', value: DEFAULT_CANVAS_IMAGE_MODEL, desc: '即梦 5.0 Pro，支持多图参考与图像编辑。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '2min', capabilities: seedream50Capabilities },
   { label: '即梦5.0-Seedream', value: 'doubao-seedream-5-0', desc: '即梦最新旗舰图像模型，画质与语义理解全面升级。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '2min' },
   { label: '即梦4.5-Seedream', value: 'doubao-seedream-4-5-251128', desc: '编辑更加可控，并使概念艺术和设计更具创造力。', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '2min' },
   { label: '即梦4.0-Seedream', value: 'seedream', desc: '字节旗下最强图片编辑模型，支持中文', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/jimeng-color.png', eta: '2min' },
@@ -166,9 +172,36 @@ const modelOptionsResolved = computed<ModelOption[]>(() => authStore.userInfo.km
 const selectedModel = computed<ModelOption | null>(() => modelOptionsResolved.value.find((option) => option.value === props.mode) || null)
 const kmMissing = computed(() => !!authStore.userInfo.km && !selectedModel.value)
 const kmModelHint = computed(() => authStore.userInfo.km?.unavailable ? '模型目录暂不可查' : modelOptionsResolved.value.length ? '请选择可用模型' : '暂无可用模型')
+
+// Resolve defaults only after the user's catalog arrives. Keep explicit choices on saved nodes.
+watch([modelOptionsResolved, () => props.activeId, () => props.mode, () => props.readonly, () => props.isLoading],
+  ([options, id, mode, readonly, loading]) => {
+    if (!id || readonly || loading || !remoteModelConfigs.value.length || selectedModel.value) return
+    if (mode && mode !== 'flux' && mode !== DEFAULT_CANVAS_IMAGE_MODEL) return
+    const preferred = options.find(option => option.value === DEFAULT_CANVAS_IMAGE_MODEL)
+      || options.find(option => isSeedreamImageModel(option.value))
+      || options[0]
+    if (!preferred) return
+    emit('update:mode', preferred.value)
+    emit('update:size', getDefaultSizeForMode(preferred.value))
+  },
+)
+
 const selectedCapabilities = computed<Record<string, any>>(() => selectedModel.value?.capabilities || {})
+const kmOptions = defineModel<KmImageOptions | undefined>('kmOptions')
+const usesKmOptions = computed(() => selectedCapabilities.value.channel === 'km' && !isGptImage26.value)
+watch([selectedCapabilities, () => props.activeId, kmOptions], ([caps]) => {
+  if (!usesKmOptions.value || props.readonly || !props.activeId) return
+  const options = kmImageOptions(caps, kmOptions.value)
+  if (JSON.stringify(options) !== JSON.stringify(kmOptions.value)) kmOptions.value = options
+  if (!isSeedreamFamily.value) {
+    if (caps.sizes?.length && !caps.sizes.includes(props.size)) emit('update:size', caps.sizes[0])
+    if (caps.ratios?.length && !caps.ratios.includes(props.scale)) emit('update:scale', caps.ratios[0])
+  }
+}, { immediate: true })
+
 const seedreamOptionsResolved = computed(() => createSeedreamImageOptions(props.mode, props.seedreamOptions))
-const isLayerDecomposition = computed(() => isDolaSeedreamModel(props.mode) && seedreamOptionsResolved.value.layerDecomposition)
+const isLayerDecomposition = computed(() => !usesKmOptions.value && isDolaSeedreamModel(props.mode) && seedreamOptionsResolved.value.layerDecomposition)
 const hideRatio = computed(() => isGptImage26.value || selectedCapabilities.value.hideRatio === true || isLayerDecomposition.value)
 const hideSize = computed(() => isGptImage26.value || selectedCapabilities.value.hideSize === true)
 
@@ -179,7 +212,7 @@ const styleRefs = computed(() => props.styleRefImages || [])
 const charRefs = computed(() => props.charRefImages || [])
 const omniRefs = computed(() => props.omniRefImages || [])
 const showMjRefSections = computed(() => !!(props.refImages.length || styleRefs.value.length || charRefs.value.length || omniRefs.value.length))
-const maxRefImages = computed(() => Math.max(0, Number(selectedCapabilities.value.maxRefImages ?? 5)))
+const maxRefImages = computed(() => selectedCapabilities.value.supportsRefImages === false ? 0 : Math.max(0, Number(selectedCapabilities.value.maxRefImages ?? 5)))
 const supportsStyleRef = computed(() => selectedCapabilities.value.supportsStyleRef !== false)
 const supportsCharacterRef = computed(() => selectedCapabilities.value.supportsCharacterRef !== false)
 const supportsOmniRef = computed(() => selectedCapabilities.value.supportsOmniRef !== false)
@@ -215,6 +248,7 @@ type RefPointerSortState = {
   pointerId: number
   url: string
   startX: number
+  startY: number
   moved: boolean
   urls: string[]
   container: HTMLElement | null
@@ -232,17 +266,6 @@ function moveItem(list: string[], from: number, to: number) {
   const [item] = next.splice(from, 1)
   next.splice(to, 0, item)
   return next
-}
-
-function getPointerTargetIndex(container: HTMLElement | null, clientX: number, count: number) {
-  if (!container || count <= 1) return 0
-  const items = Array.from(container.querySelectorAll<HTMLElement>('[data-ref-sort-item="true"]'))
-  if (!items.length) return 0
-  for (let i = 0; i < items.length; i++) {
-    const rect = items[i].getBoundingClientRect()
-    if (clientX < rect.left + rect.width / 2) return i
-  }
-  return Math.min(count - 1, items.length - 1)
 }
 
 function cleanupRefPointerSort(commit = false) {
@@ -264,13 +287,12 @@ function cleanupRefPointerSort(commit = false) {
 function onRefPointerMove(e: PointerEvent) {
   const state = refPointerSort.value
   if (!state || e.pointerId !== state.pointerId) return
-  const dx = Math.abs(e.clientX - state.startX)
-  if (dx > 3) state.moved = true
+  if (Math.hypot(e.clientX - state.startX, e.clientY - state.startY) > 3) state.moved = true
   if (!state.moved) return
   e.preventDefault()
   const current = refSortOrder.value || state.urls
   const from = current.indexOf(state.url)
-  const to = getPointerTargetIndex(state.container, e.clientX, current.length)
+  const to = getReferenceDropIndex(state.container, e.clientX, e.clientY)
   if (from >= 0 && to >= 0 && from !== to) {
     const next = moveItem(current, from, to)
     refSortOrder.value = next
@@ -297,7 +319,7 @@ function onRefItemPointerDown(e: PointerEvent, index: number, url: string) {
   if (urls.length <= 1 || urls[index] !== url) return
   e.stopPropagation()
   refSortOrder.value = urls
-  refPointerSort.value = { pointerId: e.pointerId, url, startX: e.clientX, moved: false, urls, container }
+  refPointerSort.value = { pointerId: e.pointerId, url, startX: e.clientX, startY: e.clientY, moved: false, urls, container }
   try { (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId) } catch {}
   window.addEventListener('pointermove', onRefPointerMove, { passive: false })
   window.addEventListener('pointerup', onRefPointerUp)
@@ -407,6 +429,7 @@ function computeSeedreamSize(q: string, a: string) {
 }
 
 watch(() => props.mode, (m) => {
+  if (usesKmOptions.value && !isSeedreamFamily.value) return
   const ratios = selectedCapabilities.value.ratios || (isDolaSeedreamModel(m) || isSeedream55(m) ? seedream50Capabilities.ratios : bananaScaleOptions.value.map(option => option.value))
   if ((isSeedreamImageModel(m) || isNanoBananaImageModel(m)) && Array.isArray(ratios) && ratios.length && !ratios.includes(props.scale)) emit('update:scale', ratios[0])
   if (m === 'nano-banana-pro') {
@@ -650,16 +673,17 @@ defineExpose({
           <span class="text-[10px] text-gray-400">参考图</span>
         </div>
         <div class="flex items-center gap-1 nodrag nopan" data-ref-sort-list="image-ref" @dragover.prevent.stop @drop.prevent.stop="emit('drop', { group: 'ref' })">
-          <div v-if="!sortedRefImages.length" class="w-10 h-10 rounded-lg border border-white/20 bg-white/5 flex items-center justify-center overflow-hidden">
-            <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
-          </div>
           <div v-for="(u,i) in sortedRefImagesLimited" :key="u" class="ref-sort-item relative group w-10 h-10 nodrag nopan" :class="{ 'ref-sort-item--editing': isRefSortEditing, 'ref-sort-item--active': activeRefSortUrl === u }" :title="refTitle(i)" data-ref-sort-item="true" @pointerdown="(e:PointerEvent)=>onRefItemPointerDown(e, i, u)" @dragstart.prevent @dblclick.stop="emit('preview',u)">
             <img :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded-lg border pointer-events-none transition-all" :class="refThumbClass(i)" draggable="false" />
             <span class="absolute left-0 bottom-0 rounded-tr bg-black/70 px-1 text-[9px] leading-4 text-white pointer-events-none">图{{ i + 1 }}</span>
-            <button class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10" title="移除参考" @mousedown.stop @click.stop.prevent="emit('remove-ref', { group: 'ref', url: u })">
+            <button v-if="!readonly" type="button" class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity z-10" title="移除参考" @mousedown.stop @click.stop.prevent="emit('remove-ref', { group: 'ref', url: u })">
               <SvgIcon icon="mingcute:close-line" class="w-3 h-3" />
             </button>
           </div>
+          <ReferenceImageUpload
+            v-if="refImages.length < maxRefImages" target="ref" :limit="maxRefImages" :count="refImages.length"
+            :disabled="readonly || isLoading" :busy="!!uploadingSlot" @upload="emit('upload-images', $event)"
+          />
         </div>
 
         <NPopover trigger="click" placement="bottom-start" :show="showRefWeight" @update:show="(v:boolean)=>showRefWeight=v">
@@ -808,23 +832,21 @@ defineExpose({
             </template>
           </button>
           <!-- 参考图 label + 缩略图 垂直组合,与按钮对齐 -->
-          <div class="flex flex-col items-start gap-1">
+          <div v-if="maxRefImages || refImages.length" class="flex flex-col items-start gap-1">
             <span class="text-[10px] text-gray-400">{{ t('canvas.imagePanel.refImage') }}</span>
-            <div class="flex items-center gap-1" data-ref-sort-list="image-ref">
-              <div
-                  v-if="!sortedRefImages.length"
-                  class="w-10 h-10 rounded-lg border border-white/20 bg-white/5 flex items-center justify-center overflow-hidden cursor-pointer hover:bg-white/10 transition-colors"
-                  @dragover.prevent.stop @drop.prevent.stop="emit('drop', { group: 'ref' })"
-              >
-                  <SvgIcon icon="solar:gallery-linear" class="w-5 h-5 text-gray-500" />
-              </div>
+            <div class="flex flex-wrap items-center gap-1" data-ref-sort-list="image-ref"
+              @dragover.prevent.stop @drop.prevent.stop="emit('drop', { group: 'ref' })">
               <div v-for="(u,i) in sortedRefImages" :key="u" class="ref-sort-item relative group w-10 h-10 nodrag nopan" :class="{ 'ref-sort-item--editing': isRefSortEditing, 'ref-sort-item--active': activeRefSortUrl === u }" :title="refTitle(i)" data-ref-sort-item="true" @pointerdown="(e:PointerEvent)=>onRefItemPointerDown(e, i, u)" @dragstart.prevent @dblclick.stop="emit('preview',u)">
                 <img :src="previewMediaUrl(u)" class="w-10 h-10 object-cover rounded-lg border pointer-events-none transition-all" :class="refThumbClass(i)" draggable="false" />
                 <span class="absolute left-0 bottom-0 rounded-tr bg-black/70 px-1 text-[9px] leading-4 text-white pointer-events-none">图{{ i + 1 }}</span>
-                <button class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10" title="移除参考" @mousedown.stop @click.stop.prevent="emit('remove-ref', { group: 'ref', url: u })">
+                <button v-if="!readonly" type="button" class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity z-10" title="移除参考" @mousedown.stop @click.stop.prevent="emit('remove-ref', { group: 'ref', url: u })">
                   <SvgIcon icon="mingcute:close-line" class="w-3 h-3" />
                 </button>
               </div>
+              <ReferenceImageUpload
+                v-if="refImages.length < maxRefImages" target="ref" :limit="maxRefImages" :count="refImages.length"
+                :disabled="readonly || isLoading" :busy="!!uploadingSlot" @upload="emit('upload-images', $event)"
+              />
             </div>
           </div>
         </div>
@@ -884,13 +906,15 @@ defineExpose({
 
     </div>
 
-    <p v-if="refImages.length > maxRefImages" class="text-xs text-red-400">当前有 {{ refImages.length }} 张参考图，最多支持 {{ maxRefImages }} 张。请移除多余素材后再生成。</p>
+    <p v-if="refImages.length && !maxRefImages" class="text-xs text-red-400">当前模型不支持参考图，请移除图片或切换模型。</p>
+    <p v-else-if="refImages.length > maxRefImages" class="text-xs text-red-400">当前有 {{ refImages.length }} 张参考图，最多支持 {{ maxRefImages }} 张。请移除多余素材后再生成。</p>
     <details v-if="isGptImage26" class="gpt-image-settings">
       <summary>GPT Image 2.6 设置 · {{ gptImage26OptionsResolved.outputFormat.toUpperCase() }} · {{ gptImage26OptionsResolved.n }} 张</summary>
-      <GptImage26OptionsPanel :options="gptImage26OptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="value => emit('update:gptImage26Options', value)" />
+      <GptImage26OptionsPanel :capabilities="selectedCapabilities" :options="gptImage26OptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="value => emit('update:gptImage26Options', value)" />
     </details>
     <p v-if="isGptImage26 && inpaintEdit.area.value" class="text-xs text-gray-400">选区重绘仅支持 PNG、JPEG、WebP，且一次一张。GIF 和多图编辑请清除选区后生成。</p>
-    <SeedreamAdvancedOptions v-if="isDolaSeedreamModel(mode)" :model="mode" :options="seedreamOptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="updateSeedreamOptions" />
+    <KmImageOptionsPanel v-if="usesKmOptions" v-model="kmOptions" :capabilities="selectedCapabilities" :disabled="readonly" />
+    <SeedreamAdvancedOptions v-else-if="isDolaSeedreamModel(mode)" :model="mode" :options="seedreamOptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="updateSeedreamOptions" />
     <div class="flex items-center justify-between gap-2">
       <div class="flex min-w-0 items-center gap-1.5">
          <!-- Model Selector -->
@@ -936,7 +960,7 @@ defineExpose({
                 <NSelect v-if="!hideRatio" :disabled="readonly" :render-label="renderAspectLabel" :consistent-menu-width="false" :value="seedreamAspect" @update:value="setSeedreamAspect" :options="seedreamAspectOptionsResolved" size="small" class="w-[86px] transparent-select" />
                 <NSelect v-if="isSeedream55(mode)" :disabled="readonly" :value="background || 'auto'" @update:value="(v:string)=>emit('update:background', v)" :options="backgroundOptions" size="small" class="w-[110px] transparent-select" />
              </template>
-             <template v-else-if="isNanoBananaFamily">
+             <template v-else-if="isNanoBananaFamily || usesKmOptions">
                 <NSelect v-if="!hideRatio" :disabled="readonly" :render-label="renderAspectLabel" :consistent-menu-width="false" :value="scale" @update:value="(v:string)=>emit('update:scale', v)" :options="bananaScaleOptions" size="small" class="w-[86px] transparent-select" />
                 <div v-if="!hideRatio && !hideSize" class="w-px h-3 bg-white/20"></div>
                 <NSelect v-if="!hideSize" :disabled="readonly" :consistent-menu-width="false" :value="size" @update:value="(v:string)=>emit('update:size', v)" :options="bananaSizeOptions" size="small" class="w-[72px] transparent-select" />
@@ -961,7 +985,7 @@ defineExpose({
       <div class="flex shrink-0 items-center">
           <button
               class="w-8 h-8 rounded-full bg-[#edcf83] hover:bg-[#edcf83]/80 flex items-center justify-center transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
-              :disabled="readonly || (!isLoading && kmMissing)"
+              :disabled="readonly || (!isLoading && (kmMissing || !!uploadingSlot || refImages.length > maxRefImages))"
               @click="isLoading ? emit('stop') : emit('send')"
           >
               <SvgIcon v-if="!isLoading" icon="line-md:arrow-small-up" class="text-black text-xl" />
@@ -1104,10 +1128,11 @@ defineExpose({
     <p v-if="refImages.length > maxRefImages" class="text-xs text-red-400">当前有 {{ refImages.length }} 张参考图，最多支持 {{ maxRefImages }} 张。请移除多余素材后再生成。</p>
     <details v-if="isGptImage26" class="gpt-image-settings">
       <summary>GPT Image 2.6 设置 · {{ gptImage26OptionsResolved.outputFormat.toUpperCase() }} · {{ gptImage26OptionsResolved.n }} 张</summary>
-      <GptImage26OptionsPanel :options="gptImage26OptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="value => emit('update:gptImage26Options', value)" />
+      <GptImage26OptionsPanel :capabilities="selectedCapabilities" :options="gptImage26OptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="value => emit('update:gptImage26Options', value)" />
     </details>
     <p v-if="isGptImage26 && inpaintEdit.area.value" class="text-xs text-gray-400">选区重绘仅支持 PNG、JPEG、WebP，且一次一张。GIF 和多图编辑请清除选区后生成。</p>
-    <SeedreamAdvancedOptions v-if="isDolaSeedreamModel(mode)" :model="mode" :options="seedreamOptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="updateSeedreamOptions" />
+    <KmImageOptionsPanel v-if="usesKmOptions" v-model="kmOptions" :capabilities="selectedCapabilities" :disabled="readonly" />
+    <SeedreamAdvancedOptions v-else-if="isDolaSeedreamModel(mode)" :model="mode" :options="seedreamOptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="updateSeedreamOptions" />
     <div v-if="!(textRefs && textRefs.length > 1)" class="flex items-center gap-2 mt-1.5">
       <NInput type="textarea" :value="prompt" @update:value="(v:string)=>emit('update:prompt', v)" @blur="()=>emit('prompt-blur')" :placeholder="t('canvas.imagePanel.promptPlaceholderOld')" size="small" :autosize="{ minRows: 1, maxRows: 3 }" />
       <div class="ml-auto">
@@ -1150,7 +1175,7 @@ defineExpose({
         <NSelect v-if="!hideRatio" :disabled="readonly" :render-label="renderAspectLabel" :value="seedreamAspect" @update:value="setSeedreamAspect" :options="seedreamAspectOptionsResolved" size="small" class="w-auto max-w-[100px] size-select" />
         <NSelect v-if="isSeedream55(mode)" :disabled="readonly" :value="background || 'auto'" @update:value="(v:string)=>emit('update:background', v)" :options="backgroundOptions" size="small" class="w-[110px] transparent-select" />
       </template>
-      <template v-else-if="isNanoBananaFamily">
+      <template v-else-if="isNanoBananaFamily || usesKmOptions">
         <NSelect v-if="!hideRatio" :disabled="readonly" :render-label="renderAspectLabel" :value="scale" @update:value="(v:string)=>emit('update:scale', v)" :options="bananaScaleOptions" size="small" class="w-auto max-w-[100px] size-select" />
         <NSelect v-if="!hideSize" :disabled="readonly" :value="size" @update:value="(v:string)=>emit('update:size', v)" :options="bananaSizeOptions" size="small" class="w-auto max-w-[80px] size-select" />
       </template>

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-labelledby="orbit-title">
+  <title id="orbit-title">Orbit</title>
+  <defs>
+    <linearGradient id="orbit-sky" x1="20" y1="0" x2="100" y2="128" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#36CDFF"/>
+      <stop offset=".42" stop-color="#3465FF"/>
+      <stop offset="1" stop-color="#6C24E3"/>
+    </linearGradient>
+    <linearGradient id="orbit-shell" x2=".3" y2="1">
+      <stop offset=".55" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C4E3FF"/>
+    </linearGradient>
+    <linearGradient id="orbit-glass" x2=".4" y2="1">
+      <stop stop-color="#203579"/>
+      <stop offset="1" stop-color="#10113F"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="64" r="64" fill="url(#orbit-sky)"/>
+  <g transform="rotate(-7 64 65)">
+    <path fill="#2412B3" opacity=".34" d="M18 74C18 52 37 40 64 40S110 52 110 74Q110 111 64 111T18 74Z"/>
+    <path fill="url(#orbit-shell)" d="M18 69Q18 59 24 50L25 29Q25 22 32 25L52 36Q64 34 76 36L96 25Q103 22 103 29L104 50Q110 59 110 69C110 94 92 103 64 103S18 94 18 69Z"/>
+    <path fill="#91BCFF" d="M33 35L44 41L32 48ZM95 35L84 41L96 48Z"/>
+    <rect x="28" y="49" width="72" height="42" rx="21" fill="url(#orbit-glass)"/>
+    <path stroke="#66FBFF" stroke-width="9" stroke-linecap="round" d="M46 64V74M82 64V74"/>
+    <path fill="none" stroke="#B8FFFF" stroke-width="4" stroke-linecap="round" d="M58 74Q64 81 70 74"/>
+  </g>
+  <path fill="#FFF" d="M57 10Q59 19 68 21Q59 23 57 32Q55 23 46 21Q55 19 57 10Z"/>
+</svg>

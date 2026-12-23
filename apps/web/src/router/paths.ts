@@ -2,6 +2,8 @@ import { accountFeatures } from '../constants/accountFeatures'
 
 export const ROUTE_PATHS = {
 	home: '/home',
+	projects: '/projects',
+	teamSettings: '/team/settings',
 	chat: '/chat',
 	creativeChat: '/creative-chat',
 	image: '/image',
@@ -23,6 +25,21 @@ export const ROUTE_PATHS = {
 	imageEnhance: '/image/enhance',
 	imageInpaint: '/image/inpaint',
 } as const
+
+function normalizedPathname(path: string) {
+	return path.split(/[?#]/u, 1)[0].replace(/\/+$/, '').toLowerCase() || '/'
+}
+
+export function isHomePath(path: string) {
+	const pathname = normalizedPathname(path)
+	return pathname === '/' || pathname === ROUTE_PATHS.home
+}
+
+export function resolvePostLoginPath(target: unknown) {
+	if (typeof target !== 'string' || !/^\/(?!\/)/.test(target) || target.includes('\\') || isHomePath(target))
+		return ROUTE_PATHS.projects
+	return target
+}
 
 export const LEGACY_ROUTE_REDIRECTS: Readonly<Record<string, string>> = {
 	'/llmchat': ROUTE_PATHS.chat,
@@ -56,10 +73,16 @@ export function normalizeMenuItem<T extends { menuPath?: string }>(item: T): T {
 	return item.menuPath ? { ...item, menuPath: normalizeMenuPath(item.menuPath) } : item
 }
 
+export function isHiddenMenuPath(path: string) {
+	const pathname = normalizedPathname(path)
+	return pathname === ROUTE_PATHS.creativeChat
+		|| (!accountFeatures.teamSettings && pathname === ROUTE_PATHS.teamSettings)
+}
+
 export function normalizeMenuItems<T extends { menuPath?: string }>(items: T[]) {
 	return items
 		.map(normalizeMenuItem)
-		.filter(item => Boolean(item.menuPath && isCoreRoutePath(item.menuPath)))
+		.filter(item => item.menuPath && isCoreRoutePath(item.menuPath) && !isHiddenMenuPath(item.menuPath))
 		.filter(item => accountFeatures.subscriptions || !/^\/pay(?:[/?#]|$)/.test(item.menuPath!))
 }
 

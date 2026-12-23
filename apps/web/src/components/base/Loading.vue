@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useAuthStore } from '@/store'
 import { useIsDark } from '@/hooks/useIsDark'
 
 declare global {
@@ -9,6 +10,7 @@ declare global {
 }
 
 const isDark = useIsDark()
+const authStore = useAuthStore()
 
 const props = withDefaults(defineProps<{
   gap?: number
@@ -52,13 +54,13 @@ onBeforeUnmount(() => stopFeatureRotation?.())
   >
     <img
       class="openflower-logo-spinner"
-      src="/logo.svg"
+      src="/logo-dark.svg"
       width="96"
       height="96"
-      alt="OpenFlower 正在加载"
+      :alt="`${authStore.siteName} 正在加载`"
     >
     <template v-if="showFeatures">
-      <h2 class="openflower-loading-title">OpenFlower</h2>
+      <h2 class="openflower-loading-title">{{ authStore.siteName }}</h2>
       <p ref="featureElement" class="openflower-loading-feature" aria-hidden="true">
         让灵感，自由生长。AI 对话、图像、视频与更多创作工具，在这里相遇。
       </p>

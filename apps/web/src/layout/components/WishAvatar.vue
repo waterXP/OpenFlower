@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+import { userAvatar } from '@openflower/ui/home'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { computed } from 'vue'
 import { NAvatar } from 'naive-ui'
 import { useAuthStore } from '@/store'
@@ -10,7 +12,7 @@ import { useBasicLayout } from '@/hooks/useBasicLayout'
 const { isMobile } = useBasicLayout()
 const authStore = useAuthStore()
 
-const avatar = computed(() => authStore.userInfo.avatar)
+const avatar = computed(() => previewMediaUrl(userAvatar(authStore.userInfo.avatar)))
 defineProps({
 	size: {
 		type: Number,

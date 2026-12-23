@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { userAvatar } from '@openflower/ui/home'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { computed } from 'vue'
 import { useBasicLayout } from '@/hooks/useBasicLayout'
 import { useIsDark } from '@/hooks/useIsDark'
@@ -49,8 +51,8 @@ const appStore = useAppStore()
 const darkMode = computed(() => appStore.theme === 'light')
 // console.log('当前模式', darkMode, appStore.theme)
 const authStore = useAuthStore()
-const logoPath = computed(() => authStore.globalConfig.clientFavoIconPath)
-const avatar = computed(() => authStore.userInfo.avatar)
+const logoPath = computed(() => previewMediaUrl(authStore.globalConfig.clientFavoIconPath))
+const avatar = computed(() => previewMediaUrl(userAvatar(authStore.userInfo.avatar)))
 const { isMobile } = useBasicLayout()
 const regex = /^(.*?)(?=\s--)/
 function beforeDash(e = '') {

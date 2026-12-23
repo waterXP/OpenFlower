@@ -8,7 +8,7 @@ import { useMessage } from 'naive-ui'
 import { t } from '@/locales'
 const ms = useMessage()
 const authStore = useAuthStore()
-const username = ref(authStore.userInfo.username ?? '未登录')
+const username = computed(() => authStore.userInfo.username ?? t('userCenter.notLoggedIn'))
 const avatarUri = ref('')
 const btnDisabled = ref(false)
 async function updateUserInfo(options: {

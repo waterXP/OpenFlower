@@ -5,5 +5,6 @@ export const accountFeatures = {
   phone: false,
   subscriptions: false,
   rights: false,
+  teamSettings: false,
   messages: false,
 }

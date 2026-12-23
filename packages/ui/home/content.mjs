@@ -1,12 +1,15 @@
-export const homeCopy = {
-  'zh-CN': {
-    title: 'OpenFlower — 让灵感，自由生长',
-    description: 'OpenFlower 是源码可用的 AI 创作工作空间，将 AI 对话、图像、视频、音乐、音频、3D 建模与无限画布汇聚一处，让灵感成为完整作品。',
+export const DEFAULT_SITE_NAME = 'KM Flower';
+
+const homeTemplates = {
+  'zh-CN': siteName => ({
+    siteName,
+    title: `${siteName} — 让灵感，自由生长`,
+    description: `${siteName} 是源码可用的 AI 创作工作空间，将 AI 对话、图像、视频、音乐、音频、3D 建模与无限画布汇聚一处，让灵感成为完整作品。`,
     nav: ['创作工具', '无限画布', '使用场景', '探索作品'],
     enter: '进入工作台', skip: '跳至主要内容', menu: '打开导航', language: '切换语言',
     eyebrow: '源码可用的 AI 创作工作空间',
     headline: ['让灵感，', '自由生长。'],
-    intro: '从一句话、一张图，到一整个创意世界。\n在 OpenFlower，对话、图像、视频与声音，\n都能成为你下一件作品的起点。',
+    intro: `从一句话、一张图，到一整个创意世界。\n在 ${siteName}，对话、图像、视频与声音，\n都能成为你下一件作品的起点。`,
     start: '开始创作', discover: '探索创作工具',
     heroNote: '多种创作方式 · 一个灵感空间',
     preview: '创作概念示意', visual: '琥珀花园', visualType: '图像创作',
@@ -58,10 +61,11 @@ export const homeCopy = {
     ],
     finalTitle: '下一块拼图，由你创造。', finalIntro: '把脑海里的「如果」，变成眼前的「原来可以」。',
     footer: '一个空间，无限创意。', footerLinks: ['创作工作室', '画布项目', '账号管理'],
-  },
-  'en-US': {
-    title: 'OpenFlower — Give your ideas room to grow',
-    description: 'A source-available AI creative workspace for chat, images, video, music, audio, 3D and an infinite canvas. Turn your ideas into complete creations with OpenFlower.',
+  }),
+  'en-US': siteName => ({
+    siteName,
+    title: `${siteName} — Give your ideas room to grow`,
+    description: `A source-available AI creative workspace for chat, images, video, music, audio, 3D and an infinite canvas. Turn your ideas into complete creations with ${siteName}.`,
     nav: ['Creative tools', 'Infinite canvas', 'Use cases', 'Explore'], enter: 'Open workspace', skip: 'Skip to main content', menu: 'Open navigation', language: 'Change language',
     eyebrow: 'THE SOURCE-AVAILABLE AI CREATIVE WORKSPACE', headline: ['Give your ideas', 'room to grow.'],
     intro: 'From a sentence or an image to a whole creative world.\nBring words, visuals, motion and sound together\nin one space built for your imagination.',
@@ -106,9 +110,23 @@ export const homeCopy = {
       ['Can I host OpenFlower myself?', 'Yes, for internal use and modification. External distribution or free network services require complete corresponding source under OF-NC-SA-1.0. This license does not authorize paid hosting, software sales or other commercialization.'],
     ],
     finalTitle: 'Create your next piece of the picture.', finalIntro: 'Turn that “what if” into something you can see, hear and share.', footer: 'One space. Endless possibilities.', footerLinks: ['Creative studio', 'Canvas projects', 'Account settings'],
-  },
+  }),
 };
 
 export function resolveHomeLanguage(language = 'zh-CN') {
   return language.startsWith('zh') ? 'zh-CN' : 'en-US';
 }
+
+export function resolveSiteName(name = '') {
+  return name?.trim() || DEFAULT_SITE_NAME;
+}
+
+export function getHomeCopy(language = 'zh-CN', siteName = '') {
+  return homeTemplates[resolveHomeLanguage(language)](resolveSiteName(siteName));
+}
+
+// Default copy is also consumed directly by the standalone landing page.
+export const homeCopy = {
+  'zh-CN': getHomeCopy('zh-CN'),
+  'en-US': getHomeCopy('en-US'),
+};

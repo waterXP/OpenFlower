@@ -2,6 +2,7 @@
 import { inject } from 'vue'
 
 import CreationModelSelect, { type CreationModelOption } from '@/components/creation/CreationModelSelect.vue'
+import { musicFeatures } from '@/constants/musicFeatures'
 import {
   musicStateDefault,
   musicStateProvideKey,
@@ -22,9 +23,10 @@ const musicState = inject(musicStateProvideKey, musicStateDefault)
   <section class="model-section">
     <div class="section-heading">
       <label>模型</label>
-      <span>{{ musicModelOptions.length }} 个模型</span>
+      <span v-if="musicFeatures.sunoV6">{{ musicModelOptions.length }} 个模型</span>
+      <span v-else>暂未开放</span>
     </div>
-    <CreationModelSelect v-model="musicState.modelVersion" :options="musicModelOptions" />
+    <CreationModelSelect v-model="musicState.modelVersion" :options="musicModelOptions" :disabled="!musicFeatures.sunoV6" />
   </section>
 </template>
 

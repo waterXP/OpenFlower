@@ -769,7 +769,7 @@ ${baseRules}`;
 
             let sentReasoning = false;
             let sentText = false;
-            const enableNativeTools = Boolean(enableTools);
+            const enableNativeTools = Boolean(enableTools) && (!km || customCapabilities.supportsTools !== false);
             Logger.debug(
               `chat setup model=${model} catalogMs=${catalogReadyAt - startedAt} credentialsMs=${credentialsReadyAt - catalogReadyAt} ` +
               `checksMs=${historyStartedAt - credentialsReadyAt} contextMs=${Date.now() - historyStartedAt}`,
@@ -783,8 +783,9 @@ ${baseRules}`;
               temperature,
               proxyUrl,
               enableTools: enableNativeTools,
-              thinkingEnabled: Boolean(thinkingEnabled),
-              reasoningEffort,
+              thinkingEnabled: Boolean(thinkingEnabled) && (!km || customCapabilities.supportsReasoning !== false),
+              reasoningEffort: km && customCapabilities.reasoningEfforts?.length && !customCapabilities.reasoningEfforts.includes(reasoningEffort)
+                ? customCapabilities.reasoningEfforts[0] : reasoningEffort,
               thinkingBudget,
               onProgress: (progress) => {
                 const streamChunk = {

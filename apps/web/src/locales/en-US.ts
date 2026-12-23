@@ -1,3 +1,4 @@
+import { DEFAULT_SITE_NAME } from '@openflower/ui/home'
 export default {
   common: {
     add: 'Add',
@@ -330,7 +331,7 @@ export default {
       advancedWorkflow: 'Advanced Workflow',
       toolkitDesc: 'Pro tools: Segment, HD Upscale, Inpaint, and more.',
       workflow: 'Workflow',
-      lovagents: 'OpenFlower Workflow',
+      lovagents: `${DEFAULT_SITE_NAME} Workflow`,
       storyDesc: 'Tell your story with AI in this infinite space.'
     },
     workflow: {

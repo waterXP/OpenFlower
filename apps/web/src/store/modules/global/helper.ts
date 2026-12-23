@@ -43,7 +43,7 @@ export interface GlobalState {
 export function defaultSetting(): UserState {
 	return {
 		userInfo: {
-			avatar: "/logo.svg",
+			avatar: "/user-avatar.svg",
 			name: "未登录",
 		},
 	};

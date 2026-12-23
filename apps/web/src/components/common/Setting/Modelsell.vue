@@ -190,11 +190,11 @@ onMounted(() => {
           <div class="modelsell-help">保存后仅显示末四位；留空保存不会替换现有 Key。</div>
         </div>
 
-        <div class="modelsell-help">团队画布使用团队所有者选择的模式与凭据。</div>
+        <div v-if="accountFeatures.teamSettings" class="modelsell-help">团队画布使用团队所有者选择的模式与凭据。</div>
       </div>
 
       <ModelsellSuppliers v-if="status.supplierSelectionSupported && status.executionMode === 'modelsell_key'" :key="status.baseUrl" />
-      <NAlert v-if="status.supplierAuthorizationRequired && status.executionMode === 'modelsell_key'" type="info" :bordered="false">选择供应商需要重新通过 ModelSell 授权登录，授权范围仅限你的 OpenFlower 工作区 API Key。</NAlert>
+      <NAlert v-if="status.supplierAuthorizationRequired && status.executionMode === 'modelsell_key'" type="info" :bordered="false">选择供应商需要重新通过 ModelSell 授权登录，授权范围仅限你的 {{ auth.siteName }} 工作区 API Key。</NAlert>
 
       <NAlert v-if="showCredentialConfig" type="warning" :bordered="false">
         自有KEY模式下，图片、视频和画布会严格使用你配置的地址和 Key，失败不会回退平台；平台订阅模式则使用平台通道并正常扣除订阅额度。

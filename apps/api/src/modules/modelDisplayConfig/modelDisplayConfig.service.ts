@@ -1,3 +1,4 @@
+import { kmCapabilities, kmDefinitionForModel } from './km';
 import { kmCatalog, kmContext, kmProfile } from '../auth/km-models';
 import { warmKmChatGateways } from '../chatgpt/km-chat-transport';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
@@ -43,6 +44,11 @@ export class ModelDisplayConfigService {
 
   private normalizeCapabilities(scene: ModelDisplayScene, capabilities: any, model = '') {
     const raw = capabilities && typeof capabilities === 'object' ? capabilities : {};
+    if (raw.channel === 'km') {
+      // Do not let generic Seedance defaults turn an explicit zero back into the channel limit.
+      const preset = kmDefinitionForModel(scene, model);
+      if (preset) return kmCapabilities(preset, raw);
+    }
     if (scene === 'chat') {
       return {
         maxModelTokens: this.normalizePositiveInt(raw.maxModelTokens, 128000),
@@ -73,6 +79,8 @@ export class ModelDisplayConfigService {
         supportsFocusEdit: raw.supportsFocusEdit !== false,
         supportsInpaint: raw.supportsInpaint !== false,
         supportsInteractiveEdit: !!raw.supportsInteractiveEdit,
+        supportsNegativePrompt: !!raw.supportsNegativePrompt,
+        supportsPromptExpansion: !!raw.supportsPromptExpansion,
         supportsLayerDecomposition: !!raw.supportsLayerDecomposition,
         supportsTransparentBackground: !!raw.supportsTransparentBackground,
         supportsWatermark: !!raw.supportsWatermark,
@@ -146,7 +154,7 @@ export class ModelDisplayConfigService {
       where: { scene: normalizedScene, visible: 1, enabled: 1 },
       order: { sort: 'ASC', id: 'ASC' },
     });
-    return rows.map(row => normalizedScene === 'video'
+    return rows.map(row => normalizedScene === 'video' && row.capabilities?.channel !== 'km'
       ? { ...row, capabilities: normalizeSeedanceCapabilities(row.model, row.capabilities) }
       : row);
   }
@@ -210,8 +218,9 @@ export class ModelDisplayConfigService {
   async assertModelEnabled(scene: ModelDisplayScene, model: string) {
     const key = String(model || '').trim();
     if (kmContext.getStore()) {
-      if (!await this.findEnabledModel(scene, key)) throw new HttpException('当前组织无法使用该模型，请重新选择', HttpStatus.FORBIDDEN);
-      return;
+      const row = await this.findEnabledModel(scene, key);
+      if (!row) throw new HttpException('当前组织无法使用该模型，请重新选择', HttpStatus.FORBIDDEN);
+      return row;
     }
     if (!key) return;
     const row = await this.modelDisplayConfigRepo.findOne({ where: { scene, model: key } });

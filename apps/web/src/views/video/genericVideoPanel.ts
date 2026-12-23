@@ -1,4 +1,7 @@
+import { isSeedance25Model } from './seedanceDraft'
+
 export interface GenericVideoCapabilities {
+  adaptiveFrameRatio?: boolean
   inputSchema: 'legacy' | 'generic-video'
   ratios: string[]
   durations: number[]
@@ -47,6 +50,7 @@ export interface GenericVideoForm {
 
 export function normalizeGenericVideoCapabilities(raw: Record<string, any> = {}): GenericVideoCapabilities {
   return {
+    adaptiveFrameRatio: isSeedance25Model(raw.runtimeModel) || Boolean(raw.taskTypes?.length),
     inputSchema: raw.inputSchema === 'generic-video' ? 'generic-video' : 'legacy',
     ratios: Array.isArray(raw.ratios) ? raw.ratios.map(String) : [],
     durations: [...new Set([...(Array.isArray(raw.durations) ? raw.durations.map(Number).filter(Number.isFinite) : []), ...(raw.supportsAutomaticDuration ? [-1] : [])])],
@@ -83,7 +87,7 @@ export function createGenericVideoForm(capabilities: GenericVideoCapabilities): 
     referenceAudioUrl: '',
     generateAudio: capabilities.supportsGenerateAudio,
     watermark: false,
-    inputType: capabilities.supportsRefImages ? 'reference' : 'head-tail',
+    inputType: capabilities.supportsRefImages || capabilities.supportsRefVideo || capabilities.supportsAudio ? 'reference' : 'head-tail',
     headImage: '',
     tailImage: '',
     referenceVideoUrls: [],
@@ -131,7 +135,8 @@ export function validateGenericVideoForm(capabilities: GenericVideoCapabilities,
 export function buildGenericVideoPayload(capabilities: GenericVideoCapabilities, form: GenericVideoForm) {
   const headTail = form.inputType === 'head-tail'
   const usesSeedanceTasks = capabilities.taskTypes.length > 0
-  const requiresAdaptive = usesSeedanceTasks && ((headTail && Boolean(form.headImage || form.tailImage)) || ['edit', 'extend'].includes(form.taskType))
+  const requiresAdaptive = (capabilities.adaptiveFrameRatio && headTail && Boolean(form.headImage || form.tailImage))
+    || (usesSeedanceTasks && ['edit', 'extend'].includes(form.taskType))
   const ratio = requiresAdaptive ? 'adaptive' : form.ratio
   const payload: Record<string, any> = {
     aspect_ratio: ratio,

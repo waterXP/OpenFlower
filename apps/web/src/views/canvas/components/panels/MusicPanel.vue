@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ModelsellSupplierSelect from '@/components/creation/ModelsellSupplierSelect.vue'
+import { musicFeatures } from '@/constants/musicFeatures'
 import { ref, computed } from 'vue'
 import { NInput, NSelect, NPopover, NSwitch } from 'naive-ui'
 import { useAuthStore } from '@/store'
@@ -41,6 +42,7 @@ const modelOptions = [
 ]
 
 const kmMissing = computed(() => !!authStore.userInfo.km && !authStore.userInfo.km.models.some(m => m.type === 'audio' && m.id === 'suno_music'))
+const modelDisabled = computed(() => !musicFeatures.sunoV6 || kmMissing.value)
 const selectedModel = computed(() => modelOptions.find(o => o.value === props.version) || modelOptions[0])
 const showModelList = ref(false)
 
@@ -54,14 +56,14 @@ const styleOptions = computed(() => styleMode.map(s => ({ label: s.title, value:
 const moodOptions = computed(() => songMoodList.map(m => ({ label: m.title, value: m.engTitle })))
 
 function sendIfValid() {
-  if (kmMissing.value) return
+  if (modelDisabled.value) return
   const title = String(props.title || '').trim()
   const prompt = String(props.prompt || '').trim()
   if (!title || !prompt) { try { (window as any).$message.warning(t('canvas.nodes.enterSongNameAndLyrics')) } catch {} ; return }
   emit('send')
 }
 
-const titleValid = computed(() => String(props.title || '').trim().length > 0)
+const sendDisabled = computed(() => props.isLoading || modelDisabled.value || !String(props.title || '').trim())
 </script>
 
 <template>
@@ -110,17 +112,19 @@ const titleValid = computed(() => String(props.title || '').trim().length > 0)
         <NPopover
           trigger="click"
           placement="top-start"
+          :disabled="modelDisabled"
           :show="showModelList"
           @update:show="(v:boolean)=>showModelList=v"
           style="padding: 0; background: transparent;"
         >
           <template #trigger>
-            <button class="flex items-center justify-between gap-2 px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 cursor-pointer transition-colors text-sm font-medium h-[28px] box-border min-w-[180px]">
+            <button :disabled="modelDisabled" class="flex items-center justify-between gap-2 px-3 py-1 rounded-lg bg-white/10 enabled:hover:bg-white/20 enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 transition-colors text-sm font-medium h-[28px] box-border min-w-[180px]">
               <div class="flex items-center gap-2">
                 <img :src="selectedModel.icon" alt="model" class="w-5 h-5 rounded object-cover" />
-                <span>{{ kmMissing ? '暂无可用音乐模型' : selectedModel.label }}</span>
+                <span v-if="!musicFeatures.sunoV6">{{ selectedModel.label }} · 暂未开放</span>
+                <span v-else>{{ kmMissing ? '暂无可用音乐模型' : selectedModel.label }}</span>
               </div>
-              <SvgIcon icon="lets-icons:chevron-down" class="w-3 h-3 text-white/50" />
+              <SvgIcon v-if="!modelDisabled" icon="lets-icons:chevron-down" class="w-3 h-3 text-white/50" />
             </button>
           </template>
           <div class="flex flex-col gap-2 bg-[#181818] border border-gray-700 rounded-xl p-2 w-[450px] max-h-[300px] overflow-y-auto shadow-2xl">
@@ -166,8 +170,8 @@ const titleValid = computed(() => String(props.title || '').trim().length > 0)
       <div class="flex shrink-0 items-center">
         <button
           class="w-8 h-8 rounded-full flex items-center justify-center transition-colors shadow-lg"
-          :class="[(isLoading || !titleValid) ? 'bg-gray-300 hover:bg-gray-300 opacity-60 cursor-not-allowed' : 'bg-[#edcf83] hover:bg-[#edcf83]/80']"
-          :disabled="isLoading || kmMissing || !titleValid"
+          :class="sendDisabled ? 'bg-gray-300 opacity-60 cursor-not-allowed' : 'bg-[#edcf83] hover:bg-[#edcf83]/80'"
+          :disabled="sendDisabled"
           @click="isLoading ? emit('stop') : sendIfValid()"
         >
           <SvgIcon v-if="!isLoading" icon="line-md:arrow-small-up" class="text-black text-xl" />
@@ -176,7 +180,7 @@ const titleValid = computed(() => String(props.title || '').trim().length > 0)
       </div>
     </div>
 
-    <ModelsellSupplierSelect v-if="!authStore.userInfo.km" model="suno_music" :disabled="isLoading" dark />
+    <ModelsellSupplierSelect v-if="!authStore.userInfo.km" model="suno_music" :disabled="isLoading || modelDisabled" dark />
   </div>
 </template>
 

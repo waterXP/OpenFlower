@@ -6,7 +6,7 @@ function fixture(openId: string | null) {
   const repo = { findOne: jest.fn().mockResolvedValue({ id: 7, username: 'existing', openId, password: 'private' }),
     update: jest.fn().mockResolvedValue({ affected: 1 }), save: jest.fn().mockResolvedValue({ id: 7 }) };
   const service = new UserService(repo as any, {} as any, {} as any, {} as any, {} as any,
-    { queryUserBalance: async () => ({}) } as any, {} as any, {} as any, {} as any);
+    { queryUserBalance: async () => ({}) } as any, { getConfigs: async () => '' } as any, {} as any, {} as any);
   return { repo, service };
 }
 

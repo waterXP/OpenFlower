@@ -189,7 +189,7 @@ export class AuthService {
     const claims = req.user as { km?: boolean; jti?: string };
     if (claims.km) {
       const km = await this.km.read(claims.jti);
-      return { ...result, userInfo: { ...result.userInfo, id, km, username: km.displayName || result.userInfo.username, email: km.email, phone: km.mobile } };
+      return { ...result, userInfo: { ...result.userInfo, id, km, username: result.userInfo.username || km.displayName, email: km.email, phone: km.mobile } };
     }
     return result;
   }

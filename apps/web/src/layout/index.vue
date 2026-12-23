@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, ref } from "vue";
+import { useElementSize } from "@vueuse/core";
 import { NLayoutContent, useMessage } from "naive-ui";
 import { useRoute, useRouter } from "vue-router";
 import SiderBar from "./siderBar/index.vue";
@@ -17,6 +18,8 @@ import Loading from "@/components/base/Loading.vue";
 import UserInfo from "./components/UserInfo.vue";
 import Nav from "./components/Nav.vue";
 import { resolveLayoutHeaderMode } from "./headerVisibility";
+import { isHomePath, resolvePostLoginPath } from "@/router/paths";
+import { ss } from "@/utils/storage";
 
 const authStore = useAuthStore();
 const route = useRoute();
@@ -47,6 +50,11 @@ async function handleCheckOtherLoginByToken() {
     if (!response.ok || !result.success || typeof result.data !== 'string') return;
     authStore.setToken(result.data);
     await authStore.getUserInfo();
+    if (isHomePath(route.path) && authStore.userInfo.username) {
+      const target = ss.get('loginRedirect');
+      ss.remove('loginRedirect');
+      await router.replace(resolvePostLoginPath(target));
+    }
     ms.success("账户登录成功、开始体验吧！");
   } catch {}
 
@@ -85,6 +93,8 @@ const hideSideNav = computed(() => {
 const headerMode = computed(() => resolveLayoutHeaderMode(route.path, authStore.isEmbeddedAuthorizedLogin));
 const showTopNav = computed(() => headerMode.value === 'navigation');
 const showAccountControl = computed(() => headerMode.value === 'account');
+const accountControl = ref<HTMLElement | null>(null);
+const { width: accountWidth } = useElementSize(accountControl, undefined, { box: 'border-box' });
 </script>
 
 <template>
@@ -92,12 +102,13 @@ const showAccountControl = computed(() => headerMode.value === 'account');
     <Nav v-if="showTopNav" show-user />
     <div class="h-full overflow-hidden">
       <Loading v-if="globalConfigLoading" :bg-color="bgColor" />
-      <div v-if="showAccountControl && !globalConfigLoading" class="layout-account-control">
+      <div v-if="showAccountControl && !globalConfigLoading" ref="accountControl" class="layout-account-control">
         <UserInfo show-user account-only />
       </div>
       <div
         class="z-40 transition flex h-full relative"
         :class="getMobileLayoutClass"
+        :style="showAccountControl ? { '--studio-account-space': `${accountWidth + 24}px` } : undefined"
       >
         <SiderBar v-if="!isMobile && !hideSideNav" />
         <NLayoutContent

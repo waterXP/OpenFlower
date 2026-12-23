@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { NAlert, NButton, NInput, NSelect, NSpin, useMessage } from 'naive-ui'
 import { useModelsellSuppliers } from '@/composables/useModelsellSuppliers'
+import { accountFeatures } from '@/constants/accountFeatures'
 
 const message = useMessage()
 const { loading, switching: saving, error, suppliers, selectedGroup, selectedRoutingStrategy, routingStrategies, loadSuppliers, selectSupplier } = useModelsellSuppliers()
@@ -60,7 +61,7 @@ onMounted(load)
           />
           <NButton type="primary" :loading="saving" :disabled="loading || !supplier || draftGroup === selectedGroup" @click="select">使用此供应商</NButton>
         </div>
-        <p class="supplier-help">当前使用：{{ currentLabel }}。切换保留原 Key 的配额和访问限制；排队中的旧分组任务可能需要重新提交。团队画布沿用团队所有者的配置。</p>
+        <p class="supplier-help">当前使用：{{ currentLabel }}。切换保留原 Key 的配额和访问限制；排队中的旧分组任务可能需要重新提交。<span v-if="accountFeatures.teamSettings">团队画布沿用团队所有者的配置。</span></p>
         <template v-if="supplier && draftGroup !== 'auto'">
           <NInput :value="search" placeholder="搜索模型价格" aria-label="搜索模型价格" @update:value="search = $event; page = 1" />
           <div class="supplier-table-wrap">

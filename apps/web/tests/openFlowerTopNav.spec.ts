@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { nextTick, reactive, ref } from 'vue'
+import { describe, expect, it, vi } from 'vitest'
+import Nav from '@/layout/components/Nav.vue'
 
 import {
   resolveOpenFlowerTopNavItems,
@@ -11,6 +14,19 @@ import { getLocalSetting } from '../src/store/modules/app/helper'
 import { resolveLayoutHeaderMode } from '../src/layout/headerVisibility'
 
 const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8')
+
+const auth = reactive({ isLogin: false, siteName: '测试工作室' })
+vi.mock('@/store', () => ({
+  useAuthStore: () => auth,
+  useAppStore: () => ({ language: 'zh-CN' }),
+}))
+vi.mock('vue-router', () => ({ useRoute: () => ({ fullPath: '/home' }), useRouter: () => ({}) }))
+vi.mock('@/hooks/useBasicLayout', () => ({ useBasicLayout: () => ({ isMobile: ref(false) }) }))
+vi.mock('@/components/common', () => ({ SvgIcon: { template: '<i />' } }))
+vi.mock('@/layout/components/UserInfo.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/lightDarkLogo.vue', () => ({ default: { template: '<img />' } }))
+vi.mock('@/api/config', () => ({ fetchQueryMenuAPI: async () => ({ data: [] }) }))
+vi.mock('@/locales', () => ({ setLocale: vi.fn() }))
 
 describe('OpenFlower top navigation contract', () => {
   const menu = (overrides = {}) => ({ id: 1, menuPlatform: 2, isShow: true, menuPath: '/video', menuTipText: '后台视频菜单', menuIcon: 'tabler:video', order: 10, ...overrides })
@@ -26,6 +42,16 @@ describe('OpenFlower top navigation contract', () => {
   it('keeps an empty or failed menu response empty instead of restoring hardcoded product links', () => {
     for (const data of [[], null, undefined, {}, 'invalid'])
       expect(resolveOpenFlowerTopNavItems(data)).toEqual([])
+  })
+
+  it('keeps creative chat out of the top navigation and keeps regular chat', () => {
+    const items = resolveOpenFlowerTopNavItems([
+      menu({ id: 1, menuPath: '/creative-chat' }),
+      menu({ id: 2, menuPath: '/creative-chat/?mode=direct' }),
+      menu({ id: 3, menuPath: '/chat' }),
+    ])
+    expect(items.map(item => item.href)).toEqual(['/chat'])
+    expect(source('src/layout/components/Nav.vue')).not.toContain('/creative-chat')
   })
 
   it('normalizes old internal links and honors new-window, iframe and login settings', () => {
@@ -68,17 +94,24 @@ describe('OpenFlower top navigation contract', () => {
     expect(menu).not.toContain('target="_blank"')
   })
 
-  it('shows OpenFlower wording and uses its local home destination', () => {
-    const nav = source('src/layout/components/Nav.vue')
-    const projects = source('src/views/canvas/projects.vue')
+  it('keeps the configured brand visible and links it to home only for guests', async () => {
+    const nav = mount(Nav)
+    const brand = () => nav.get('.openflower-header__brand')
+    expect(brand().attributes('href')).toBe('/home')
+    expect(brand().attributes('aria-label')).toBe(`返回 ${auth.siteName} 首页`)
 
-    expect(nav).toContain('aria-label="返回 OpenFlower 首页"')
-    expect(nav).toContain('href="/home"')
-    expect(nav).toContain('class="openflower-header__brand-name">OpenFlower</span>')
-    expect(nav).not.toContain("router.push('/')")
-    expect(nav).not.toContain('interceptLogoClick')
-    expect(projects).not.toContain('intercept-logo-click')
-    expect(nav).not.toContain('modelsell.com')
+    auth.isLogin = true
+    await nextTick()
+    expect(brand().text()).toBe(auth.siteName)
+    expect(brand().element.tagName).toBe('SPAN')
+    expect(brand().attributes('href')).toBeUndefined()
+    expect(brand().attributes('aria-label')).toBeUndefined()
+    expect(brand().find('a').exists()).toBe(false)
+
+    auth.isLogin = false
+    await nextTick()
+    expect(brand().attributes('href')).toBe('/home')
+    nav.unmount()
   })
 
   it('restores the shared navigation and reserves its height for ordinary entry', () => {
@@ -127,7 +160,8 @@ describe('OpenFlower top navigation contract', () => {
 
     expect(resolveLayoutHeaderMode('/canvas', true)).toBe('canvas')
     expect(canvasTopBar).toContain("import UserInfo from '@/layout/components/UserInfo.vue'")
-    expect(canvasTopBar).toContain('<UserInfo v-if="authStore.isEmbeddedAuthorizedLogin" show-user account-only />')
+    expect(canvasTopBar).toContain('<div v-if="authStore.isEmbeddedAuthorizedLogin" class="canvas-account-control">')
+    expect(canvasTopBar).toContain('<UserInfo show-user account-only />')
   })
 
   it('selects full or compact navigation consistently across creation studio routes', () => {
@@ -136,6 +170,7 @@ describe('OpenFlower top navigation contract', () => {
 
     expect(CREATION_STUDIO_ROUTES).toEqual([
       '/chat',
+      '/creative-chat',
       '/image',
       '/video',
       '/music',

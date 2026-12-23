@@ -241,7 +241,7 @@ export const DRAW_STATUS_MAP = {
 export const TYPEORIGINLIST = [
 	{ value: '百度云检测', label: '百度云检测' },
 	{ value: '自定义检测', label: '自定义检测' },
-	{ value: 'OpenFlower检测', label: 'OpenFlower检测' },
+	{ value: 'OpenFlower检测', label: 'KM Flower 检测' },
 ]
 
 export const MODELTYPELIST = [

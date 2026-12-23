@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import CreationStudioShell from '@/components/creation/CreationStudioShell.vue'
 import AgentWorkspace from './agent/AgentWorkspace.vue'
 const route = useRoute()
 const router = useRouter()
@@ -17,4 +18,11 @@ watch(
   { immediate: true },
 )
 </script>
-<template><AgentWorkspace /></template>
+
+<template>
+  <CreationStudioShell title="对话创作" :show-panel="false" :show-toolbar="false">
+    <template #content>
+      <AgentWorkspace />
+    </template>
+  </CreationStudioShell>
+</template>

@@ -4,7 +4,7 @@ import { ref, computed, watch, onMounted, onUnmounted, h } from "vue"
 import { useBasicLayout } from "@/hooks/useBasicLayout"
 import { useUsingContext } from "../hooks/useUsingContext"
 import { useUsingNetwork } from "../hooks/useUsingNetwork"
-import { NTooltip, useMessage } from "naive-ui"
+import { NSelect, NTooltip, useMessage } from "naive-ui"
 import WishUpload from "@/components/common/WishUpload.vue"
 import { SvgIcon } from '@/components/common'
 import { resolveLobeIconUrl } from '@/utils/lobeIcon'
@@ -578,6 +578,13 @@ onUnmounted(() => {
                   {{ activeModelInfo.reasoningLabel || (activeModelInfo.reasoningType === 'reasoning_effort' ? '开启 GPT 推理' : activeModelInfo.reasoningType === 'thinking' ? '开启 Claude 扩展思考' : '开启 Gemini 思考') }}
                 </n-tooltip>
 
+                <NSelect
+                  v-if="thinkingEnabled && activeModelInfo?.reasoningType === 'reasoning_effort' && activeModelInfo.reasoningEfforts?.length"
+                  size="small" style="width: 88px" aria-label="思考强度"
+                  :value="reasoningEffort"
+                  :options="activeModelInfo.reasoningEfforts.map((value: string) => ({ value, label: value }))"
+                  @update:value="$emit('update:reasoning-effort', $event)"
+                />
                 <div class="inline-block" v-if="extraMentionList && extraMentionList.length > 0">
                         <n-button
                             quaternary

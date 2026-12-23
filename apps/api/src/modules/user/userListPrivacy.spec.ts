@@ -8,6 +8,7 @@ describe('user list contact details', () => {
     const userService = Object.create(UserService.prototype);
     userService.userEntity = { findAndCount: jest.fn().mockResolvedValue([[{ ...fixture }], 1]) };
     userService.userBalanceService = { queryUserBalanceByIds: jest.fn().mockResolvedValue([]) };
+    userService.globalConfigService = { getConfigs: async () => '' };
     return userService as UserService;
   }
 

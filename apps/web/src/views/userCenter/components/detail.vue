@@ -1,4 +1,6 @@
 <script lang="ts" setup>
+import { userAvatar } from '@openflower/ui/home'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { computed, onMounted, ref } from 'vue'
 import { NAvatar, NButton } from 'naive-ui'
 import { useAuthStore } from '@/store'
@@ -8,7 +10,7 @@ const authStore = useAuthStore()
 
 const { userBalance } = authStore
 const email = computed(() => authStore.userInfo.email || '')
-const avatar = ref(authStore.userInfo.avatar ?? defaultAvatar)
+const avatar = computed(() => previewMediaUrl(userAvatar(authStore.userInfo.avatar)) || defaultAvatar)
 const username = ref(authStore.userInfo.username ?? '未登录')
 const sign = ref(
 	authStore.userInfo.sign ??

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 32 32" role="img" aria-label="Star kitten">
+  <defs>
+    <linearGradient id="tab-sky" x1=".2" y1="0" x2=".8" y2="1">
+      <stop stop-color="#268AFF"/><stop offset=".58" stop-color="#5442FA"/><stop offset="1" stop-color="#8521D1"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="9" fill="url(#tab-sky)"/>
+  <path fill="#FFF" fill-rule="evenodd" d="M4 18L5 6Q5 4 7 5L13 9Q16 8 19 9L25 5Q27 4 27 6L28 18Q28 27 16 27Q4 27 4 18ZM16 10Q15 16 9 17.5Q15 19 16 25Q17 19 23 17.5Q17 16 16 10Z"/>
+</svg>

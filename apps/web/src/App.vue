@@ -1,5 +1,7 @@
 <!-- OpenFlower -->
 <script setup lang="ts">
+import { brandDefaults, brandImage } from '@openflower/ui/home'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { NConfigProvider, NGlobalStyle } from "naive-ui"
 import { computed, onMounted, watch } from "vue"
 import { useRouter, useRoute } from "vue-router"
@@ -30,7 +32,7 @@ const { dateLocale, language } = useLanguage()
 
 const homePath = computed(() => authStore.globalConfig?.clientHomePath)
 const faviconPath = computed(
-  () => authStore.globalConfig?.clientFavoIconPath || "/favicon.svg"
+  () => previewMediaUrl(brandImage("clientFavoIconPath", authStore.globalConfig)) || brandDefaults.clientFavoIconPath
 )
 const isAutoOpenNotice = computed(
   () => Number(authStore.globalConfig?.isAutoOpenNotice) === 1
@@ -48,20 +50,13 @@ function loadBaiduAnalytics() {
   document.head.appendChild(script)
 }
 
-function setDocumentTitle() {
-  // The homepage owns its localized product title.
-  if (router.currentRoute.value.path === '/home') return
-  document.title = authStore.globalConfig?.siteTitleName || "OpenFlower"
-}
-
 // const themeOverrides = computed(() => {
 // 	const config = !theme.value ? lightThemeOverrides : darkThemeOverrides
 // 	return config
 // })
 
 function goHome() {
-  // 刷新跳转到首页的罪魁祸首
-  if (import.meta.env.MODE == "development") return
+  if (import.meta.env.MODE === "development" || authStore.isLogin) return
   homePath.value && router.push(homePath.value)
 }
 
@@ -79,6 +74,7 @@ function noticeInit() {
 const faviconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]') || document.createElement("link")
 faviconLink.rel = "icon"
 watch(faviconPath, (path) => {
+  faviconLink.removeAttribute("type")
   faviconLink.href = path
 }, { immediate: true })
 if (!faviconLink.isConnected) document.head.appendChild(faviconLink)
@@ -91,7 +87,6 @@ onMounted(async () => {
   await goHome()
   await chatStore.getBaseModelConfig()
   loadBaiduAnalytics()
-  await setDocumentTitle()
   await noticeInit()
   // 强制设置主题为 dark，不读取本地缓存或系统设置
   const appStore = useAppStore()

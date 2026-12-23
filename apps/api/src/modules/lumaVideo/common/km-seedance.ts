@@ -1,6 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { maxAttachmentBytes } from '@/common/utils/attachmentPolicy';
-import { localImageFilename, readLocalImage } from '@/common/utils/localReferenceImage';
+import { inlineLocalImages } from '@/common/utils/localReferenceImage';
 import type { GlobalConfigService } from '@/modules/globalConfig/globalConfig.service';
 import { isSeedance25Model } from './seedanceModel';
 import type { buildSeedanceNativePayload, SeedanceVideoRequest } from './seedanceRequest';
@@ -29,14 +28,11 @@ export async function kmSeedancePayload(input: ReturnType<typeof buildSeedanceNa
   }
   if (content.some(item => item.type === 'image_url')) {
     const { localhostLink, localProxyLink } = await config.getConfigs(['localhostLink', 'localProxyLink']);
-    let remaining = maxAttachmentBytes;
-    for (const [index, item] of content.entries()) {
-      if (item.type !== 'image_url') continue;
-      const filename = localImageFilename(item.image_url.url, [localhostLink, localProxyLink]);
-      if (!filename) continue;
-      const image = await readLocalImage(filename, remaining);
-      remaining -= image.bytes.length;
-      content[index] = { ...item, image_url: { url: `data:${image.mime};base64,${image.bytes.toString('base64')}` } };
+    const refs = content.filter(item => item.type === 'image_url');
+    const urls = await inlineLocalImages(refs.map(item => item.image_url.url), [localhostLink, localProxyLink]);
+    let index = 0;
+    for (const [i, item] of content.entries()) {
+      if (item.type === 'image_url') content[i] = { ...item, image_url: { url: urls[index++] } };
     }
   }
   return { model, content, resolution, duration, ratio, generate_audio, watermark: false };

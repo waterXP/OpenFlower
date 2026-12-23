@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {ref} from "vue";
+import { defineAsyncComponent, ref } from "vue";
 import { useBasicLayout } from "@/hooks/useBasicLayout";
 import { useAppStore, useGlobalStoreWithOut } from "@/store";
 import { SvgIcon } from "@/components/common";
@@ -10,7 +10,6 @@ import { useRouter } from "vue-router";
 import PayModal from "./PayModal.vue";
 import { useToRefsAppStore } from "@/store/wishAppStore";
 import { NBadge, NModal, NMenu, NButton, useMessage } from "naive-ui";
-import TeamSettings from '@/views/team/settings.vue'
 import { fetchGetPackageAPI } from "@/api/crami";
 import Wallet from '@/views/userCenter/components/wallet.vue'
 import UserCenter from '@/views/userCenter/index.vue'
@@ -21,6 +20,8 @@ import { useModelsellMode } from '@/composables/useModelsellMode'
 import { accountFeatures } from '@/constants/accountFeatures'
 
 import { t } from '@/locales';
+
+const TeamSettings = defineAsyncComponent(() => import('@/views/team/settings.vue'))
 
 // 获取当前语言
 const currentLang = computed(() => appStore.language)
@@ -73,6 +74,7 @@ const isApiMode = computed(() => modelsellStatus.value?.executionMode === 'model
 const isPlatformMode = computed(() => modelsellStatus.value?.executionMode === 'platform_subscription')
 const showSubscriptions = computed(() => accountFeatures.subscriptions && isPlatformMode.value)
 const showRights = computed(() => accountFeatures.rights && isPlatformMode.value)
+const showTeamSettings = computed(() => accountFeatures.teamSettings && isPlatformMode.value)
 const payModalShow = ref(false);
 const walletModalShow = ref(false);
 const userCenterModalShow = ref(false);
@@ -83,7 +85,7 @@ const accountMenuOptions = computed(() => [
   { label: '模型配置', key: 'modelsell' },
   { label: t('userCenter.subscription'), key: 'subscribe', show: showSubscriptions.value },
   { label: t('userCenter.myRights'), key: 'rights', show: showRights.value },
-  { label: t('userCenter.teamSettings'), key: 'team', show: isPlatformMode.value },
+  { label: t('userCenter.teamSettings'), key: 'team', show: showTeamSettings.value },
 ].filter(item => item.show !== false))
 
 const packageList = ref<any[]>([])
@@ -351,7 +353,7 @@ const renderMenus = computed(() => [
   ] as any[]);
 
 const openTeamHandler = () => {
-  if (isApiMode.value) return
+  if (!showTeamSettings.value) return
   accountTab.value = 'team'
   accountModalShow.value = true
 }
@@ -533,7 +535,7 @@ onBeforeUnmount(() => {
 
           <!-- 团队设置 -->
           <button
-            v-if="isPlatformMode"
+            v-if="showTeamSettings"
             class="w-full flex items-center px-4 py-3 text-white hover:bg-white/5 transition-colors"
             @click="accountTab = 'team'; accountModalShow = true; showAvatarMenu = false"
           >
@@ -689,7 +691,7 @@ onBeforeUnmount(() => {
               </div>
 
                <!-- Team Limit -->
-              <div class="flex items-center gap-2 text-gray-400 text-xs mb-4 px-1" v-if="!item.isEnterprise">
+              <div class="flex items-center gap-2 text-gray-400 text-xs mb-4 px-1" v-if="showTeamSettings && !item.isEnterprise">
                  <SvgIcon icon="mingcute:group-line" class="text-base" />
                  <span>{{ t('userCenter.teamMembersLimit', { count: item.teamMembersLimit || 1 }) }}</span>
               </div>
@@ -702,7 +704,7 @@ onBeforeUnmount(() => {
         <div v-else-if="showRights && accountTab==='rights'" class="flex flex-col gap-3">
           <Wallet />
         </div>
-        <div v-else-if="isPlatformMode && accountTab==='team'" class="flex flex-col gap-3">
+        <div v-else-if="showTeamSettings && accountTab==='team'" class="flex flex-col gap-3">
           <TeamSettings />
         </div>
       </div>

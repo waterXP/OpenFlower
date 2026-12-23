@@ -14,7 +14,7 @@ export interface UserState {
 export function defaultSetting(): UserState {
 	return {
 		userInfo: {
-			avatar: "/logo.svg",
+			avatar: "/user-avatar.svg",
 			name: "Ai",
 		},
 	};

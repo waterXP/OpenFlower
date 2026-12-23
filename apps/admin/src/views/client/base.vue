@@ -1,11 +1,11 @@
 <script lang="ts" setup>
+import { DEFAULT_SITE_NAME, brandImage, customBrandImage } from '@openflower/ui/home'
+import { previewUpload } from '@/api/upload-preview'
 import { uploadHeaders } from '@/api/upload'
 import { onMounted, reactive, ref } from "vue"
 import { ElMessage, type UploadProps } from "element-plus"
 import type { FormInstance, FormRules } from "element-plus"
 import apiConfig from "@/api/modules/config"
-import ImageUpload from "@/components/ImageUpload/index.vue"
-
 
 const formInline = reactive({
   siteName: "",
@@ -76,40 +76,15 @@ function fotmatSetting(settings: any) {
 }
 const uploadUrl = ref(`${import.meta.env.VITE_APP_API_BASEURL}/upload/file`)
 
-const handleAvatarSuccess: UploadProps["onSuccess"] = (
-  response,
-  uploadFile
-) => {
-  console.log("response: ", response.data)
-  formInline.robotAvatar = response.data
-}
-
-const handleAvatarSuccess1: UploadProps["onSuccess"] = (
-  response,
-  uploadFile
-) => {
-  console.log("response: ", response.data)
-  formInline.userDefautlAvatar = response.data
-}
-
-const handleAvatarSuccess2: UploadProps["onSuccess"] = (
-  response,
-  uploadFile
-) => {
-  console.log("response: ", response.data)
-  formInline.clientLogoPath = response.data
-}
-
-const handleAvatarSuccess3: UploadProps["onSuccess"] = (
-  response,
-  uploadFile
-) => {
-  console.log("response: ", response.data)
-  formInline.clientFavoIconPath = response.data
-}
+const brandImages = [
+  { key: 'robotAvatar', label: '机器人头像' },
+  { key: 'userDefautlAvatar', label: '用户默认头像' },
+  { key: 'clientLogoPath', label: '浅色模式 Logo' },
+  { key: 'darkClientLogoPath', label: '深色模式 Logo' },
+  { key: 'clientFavoIconPath', label: '浏览器标签页图标' },
+] as const
 
 const beforeAvatarUpload: UploadProps["beforeUpload"] = (rawFile) => {
-  console.log("rawFile: ", rawFile)
   const allowedTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"]
 
   if (!allowedTypes.includes(rawFile.type)) {
@@ -133,7 +108,7 @@ onMounted(() => {
         :closable="false"
         show-icon
         title="用户端基础配置说明"
-        description="网站类型设置是实时生效的、这里可以配置网站的logo名称等、购卡地址对应卡密购买、思维导图默认展示属于、机器人名称为对话页的默认AI Robot位置！"
+        description="网站名称显示在导航栏和首页。浏览器标签页优先显示网站标题，留空时使用网站名称。点击图片可更换头像或图标。保存设置后，请刷新用户端查看。"
         type="success"
       />
     </page-main>
@@ -158,7 +133,7 @@ onMounted(() => {
             <el-form-item label="网站名称" prop="siteName">
               <el-input
                 v-model="formInline.siteName"
-                placeholder="网站名称【OpenFlower】"
+                :placeholder="`网站名称【${DEFAULT_SITE_NAME}】`"
                 clearable
               />
             </el-form-item>
@@ -169,7 +144,7 @@ onMounted(() => {
             <el-form-item label="网站标题" prop="siteTitleName">
               <el-input
                 v-model="formInline.siteTitleName"
-                placeholder="网站标题名称"
+                placeholder="留空时使用网站名称和页面标题"
                 clearable
               />
             </el-form-item>
@@ -214,7 +189,7 @@ onMounted(() => {
               >
                 <img
                   v-if="formInline.vxNumberImg"
-                  :src="formInline.vxNumberImg"
+                  :src="previewUpload(formInline.vxNumberImg)"
                   style="width: 100px"
                   class="avatar"
                 />
@@ -225,51 +200,32 @@ onMounted(() => {
             </el-form-item>
           </el-col>
         </el-row>
-        <el-row>
+        <el-row v-for="field in brandImages" :key="field.key">
           <el-col :xs="24" :md="20" :lg="15" :xl="12">
-            <el-form-item label="机器人头像" prop="robotAvatar">
-              <!--              <el-input v-model="formInline.robotAvatar" placeholder="填写机器人默认头像地址" clearable />-->
+            <el-form-item :label="field.label" :prop="field.key">
               <el-upload
                 class="avatar-uploader"
-                :action="uploadUrl" :headers="uploadHeaders(uploadUrl)"
+                :action="uploadUrl"
+                :headers="uploadHeaders(uploadUrl)"
                 :show-file-list="false"
-                :on-success="handleAvatarSuccess"
+                :on-success="res => { formInline[field.key] = res.data }"
                 :before-upload="beforeAvatarUpload"
               >
                 <img
-                  v-if="formInline.robotAvatar"
-                  :src="formInline.robotAvatar"
+                  :src="previewUpload(brandImage(field.key, formInline))"
+                  :alt="field.label"
                   style="width: 100px"
                   class="avatar"
                 />
-                <el-icon v-else class="avatar-uploader-icon">
-                  <Plus />
-                </el-icon>
               </el-upload>
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-row>
-          <el-col :xs="24" :md="20" :lg="15" :xl="12">
-            <el-form-item label="用户默认头像" prop="userDefautlAvatar">
-              <!--              <el-input v-model="formInline.userDefautlAvatar" placeholder="填写用户注册时默认头像头像地址" clearable />-->
-              <el-upload
-                class="avatar-uploader"
-                :action="uploadUrl" :headers="uploadHeaders(uploadUrl)"
-                :show-file-list="false"
-                :on-success="handleAvatarSuccess1"
-                :before-upload="beforeAvatarUpload"
+              <el-button
+                v-if="customBrandImage(formInline[field.key])"
+                text
+                type="primary"
+                @click="formInline[field.key] = ''"
               >
-                <img
-                  v-if="formInline.userDefautlAvatar"
-                  :src="formInline.userDefautlAvatar"
-                  style="width: 100px"
-                  class="avatar"
-                />
-                <el-icon v-else class="avatar-uploader-icon">
-                  <Plus />
-                </el-icon>
-              </el-upload>
+                恢复默认
+              </el-button>
             </el-form-item>
           </el-col>
         </el-row>
@@ -385,82 +341,6 @@ onMounted(() => {
         </el-row>
 
         <el-divider />
-        <el-row>
-          <el-col :xs="24" :md="24" :lg="24" :xl="24">
-            <el-form-item label="白昼用户端LOGO" prop="clientLogoPath">
-              <!--              <el-input v-model="formInline.clientLogoPath" placeholder="请填写您要设置的网站LOGO图片链接" clearable />-->
-              <el-upload
-                class="avatar-uploader"
-                :action="uploadUrl" :headers="uploadHeaders(uploadUrl)"
-                :show-file-list="false"
-                :on-success="handleAvatarSuccess2"
-                :before-upload="beforeAvatarUpload"
-              >
-                <img
-                  v-if="formInline.clientLogoPath"
-                  :src="formInline.clientLogoPath"
-                  style="width: 100px"
-                  class="avatar"
-                />
-                <el-icon v-else class="avatar-uploader-icon">
-                  <Plus />
-                </el-icon>
-              </el-upload>
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-row>
-          <el-col :xs="24" :md="24" :lg="24" :xl="24">
-            <el-form-item label="黑夜用户端LOGO" prop="darkClientLogoPath">
-              <!--              <el-input v-model="formInline.clientLogoPath" placeholder="请填写您要设置的网站LOGO图片链接" clearable />-->
-              <el-upload
-                class="avatar-uploader"
-                :action="uploadUrl" :headers="uploadHeaders(uploadUrl)"
-                :show-file-list="false"
-                :on-success="
-                  (res) => {
-                    formInline.darkClientLogoPath = res.data
-                  }
-                "
-                :before-upload="beforeAvatarUpload"
-              >
-                <img
-                  v-if="formInline.darkClientLogoPath"
-                  :src="formInline.darkClientLogoPath"
-                  style="width: 100px"
-                  class="avatar"
-                />
-                <el-icon v-else class="avatar-uploader-icon">
-                  <Plus />
-                </el-icon>
-              </el-upload>
-            </el-form-item>
-          </el-col>
-        </el-row>
-        <el-row>
-          <el-col :xs="24" :md="24" :lg="24" :xl="24">
-            <el-form-item label="用户端ico" prop="clientFavoIconPath">
-              <el-upload
-                class="avatar-uploader"
-                :action="uploadUrl" :headers="uploadHeaders(uploadUrl)"
-                :show-file-list="false"
-                :on-success="handleAvatarSuccess3"
-                :before-upload="beforeAvatarUpload"
-              >
-                <img
-                  v-if="formInline.clientFavoIconPath"
-                  :src="formInline.clientFavoIconPath"
-                  style="width: 100px"
-                  class="avatar"
-                />
-                <el-icon v-else class="avatar-uploader-icon">
-                  <Plus />
-                </el-icon>
-              </el-upload>
-            </el-form-item>
-          </el-col>
-        </el-row>
-
         <el-row>
           <el-col :xs="24" :md="20" :lg="15" :xl="12">
             <el-form-item label="指定首页" prop="clientHomePath">

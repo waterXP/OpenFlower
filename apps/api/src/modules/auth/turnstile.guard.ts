@@ -1,3 +1,4 @@
+import { DEFAULT_SITE_NAME } from '@/common/constants/site.constant';
 import {
   applyDecorators, CanActivate, ExecutionContext, ForbiddenException, Injectable,
   ServiceUnavailableException, SetMetadata, Type, UseGuards,
@@ -115,10 +116,10 @@ export function renderSsoVerification(res: Response, action: SsoAction) {
   });
   return res.type('html').send(`<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>登录验证 · OpenFlower</title>
+<title>登录验证 · ${DEFAULT_SITE_NAME}</title>
 <style>body{margin:3rem auto;padding:0 1rem;max-width:26rem;color:#212529;font:1rem/1.6 system-ui,sans-serif}h1{font-size:1.5rem}button{margin-top:1rem;padding:.55rem 1.2rem;font:inherit;cursor:pointer}</style>
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script></head>
-<body><main><h1>登录 OpenFlower</h1><form method="post">
+<body><main><h1>登录 ${DEFAULT_SITE_NAME}</h1><form method="post">
 <div class="cf-turnstile" data-sitekey="${siteKey}" data-action="${action}"></div>
 <noscript>请启用 JavaScript 以完成人机验证。</noscript><button type="submit">继续使用 ${provider} 登录</button>
 </form></main></body></html>`);
