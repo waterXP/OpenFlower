@@ -122,6 +122,18 @@ describe('Seedream advanced modes', () => {
     return { updateNodeData, image: useImageGen({ updateNodeData, setEdgesRunningFor: vi.fn(), safeSendCanvasCollabEvent: vi.fn() }) }
   }
 
+  it('keeps ordinary Seedream reference generation with the selected dimensions', async () => {
+    await generator().image.send('node', '合成海报', pro, '16:9', '1.5K', [source], 'canvas', {
+      kmOptions: { outputFormat: 'jpeg', watermark: false }, canvasNodeId: 'node',
+    })
+    expect(api.draw).toHaveBeenCalledTimes(1)
+    expect(api.draw.mock.calls[0][0]).toMatchObject({
+      catalogModel: pro, image: [source], aspectRatio: '16:9', resolution: '1.5K',
+      canvasId: 'canvas', canvasNodeId: 'node', outputFormat: 'jpeg', watermark: false,
+      prompt: '合成海报',
+    })
+  })
+
   it.each([pro, flash])('submits and saves layer decomposition for %s without a ratio', async model => {
     const f = generator()
     const options = createSeedreamImageOptions(model, { layerDecomposition: true, watermark: false, optimizePromptMode: 'fast' })

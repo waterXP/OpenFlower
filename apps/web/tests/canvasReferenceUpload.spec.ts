@@ -85,6 +85,73 @@ describe('direct canvas image uploads', () => {
   })
 })
 
+describe('dropping files on the canvas image panel', () => {
+  const files = [new File(['a'], 'a.png', { type: 'image/png' }), new File(['b'], 'b.jpg', { type: 'image/jpeg' })]
+
+  it.each([
+    { target: '.preset-input', props: {}, limit: 10 },
+    { target: 'button[aria-label="上传参考图"]', props: { refImages: [old] }, limit: 10 },
+    { target: '[data-ref-sort-item]', props: { mode: 'midjourney', refImages: [old] }, limit: 5 },
+  ])('uploads once from $target without sorting references or dropping onto the canvas', async ({ target, props, limit }) => {
+    const view = panel('image', props)
+    const root = view.get('.prompt-panel-root')
+    const canvasDrop = vi.fn()
+    root.element.parentElement!.addEventListener('drop', canvasDrop)
+    const drag = { types: ['Files'], files: [], dropEffect: 'none' }
+    await view.get(target).trigger('dragover', { dataTransfer: drag })
+    expect(drag.dropEffect).toBe('copy')
+    expect(view.text()).toContain('松开即可添加参考图')
+
+    await view.get(target).trigger('drop', { dataTransfer: { files } })
+    expect(view.emitted('upload-images')).toEqual([[{ files, slot: 'ref', limit }]])
+    expect(view.emitted('drop')).toBeUndefined()
+    expect(canvasDrop).not.toHaveBeenCalled()
+    expect(view.text()).not.toContain('松开即可添加参考图')
+  })
+
+  it('clears the hint on leaving the panel and preserves internal reference drops', async () => {
+    const view = panel('image')
+    const list = view.get('[data-ref-sort-list="image-ref"]')
+    await list.trigger('dragenter', { dataTransfer: { types: ['Files'] } })
+    expect(view.text()).toContain('松开即可添加参考图')
+    await list.trigger('dragleave')
+    expect(view.text()).not.toContain('松开即可添加参考图')
+    await list.trigger('drop', { dataTransfer: { types: ['text/plain'], files: [] } })
+    expect(view.emitted('drop')).toEqual([[{ group: 'ref' }]])
+    expect(view.emitted('upload-images')).toBeUndefined()
+  })
+
+  it('clears the hint if a file drag is cancelled without a dragleave event', async () => {
+    vi.useFakeTimers()
+    try {
+      const view = panel('image')
+      const root = view.get('.prompt-panel-root')
+      await root.trigger('dragover', { dataTransfer: { types: ['Files'] } })
+      expect(view.text()).toContain('松开即可添加参考图')
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(view.text()).not.toContain('松开即可添加参考图')
+      expect(view.emitted('upload-images')).toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    { readonly: true },
+    { isLoading: true },
+    { uploadingSlot: 'ref' },
+    { refImages: Array.from({ length: 10 }, (_, i) => `${old}?${i}`) },
+    { mode: 'text-only', modelOptions: [{ value: 'text-only', label: 'Text', capabilities: { supportsRefImages: false } }] },
+  ])('blocks file drops when the picker is unavailable (%#)', async props => {
+    const view = panel('image', props)
+    const root = view.get('.prompt-panel-root')
+    await root.trigger('dragover', { dataTransfer: { types: ['Files'] } })
+    expect(view.text()).not.toContain('松开即可添加参考图')
+    await root.trigger('drop', { dataTransfer: { files } })
+    expect(view.emitted('upload-images')).toBeUndefined()
+  })
+})
+
 describe('mixed canvas references', () => {
   it.each(['image', 'video'] as const)('keeps manual %s inputs when connecting and regenerating an upstream image', type => {
     const key = type === 'image' ? 'imgGenInfo' : 'videoGenInfo'
@@ -251,4 +318,127 @@ it('allows selecting a file again after an upload error and disables generation 
 it('shows the image picker icon without a remote icon service', () => {
   const view = panel('image')
   expect(view.find('button[aria-label="上传参考图"] svg').exists()).toBe(true)
+})
+
+describe('video panel media uploads', () => {
+  const mode = 'doubao-seedance-2-5-260628'
+  const model = (options = {}) => [{ value: mode, label: mode, capabilities: {
+    channel: 'km', supportsRefVideo: true, supportsAudio: true, maxRefVideos: 2, maxRefAudios: 3, ...options,
+  } }]
+  it.each([
+    ['video', '视频', 'video/mp4', 'mp4', 2],
+    ['audio', '音频', 'audio/mpeg', 'mp3', 3],
+  ] as const)('lets users select multiple %s files without an existing connection', async (slot, label, mime, ext, limit) => {
+    const view = panel('video', { mode, modelOptions: model() })
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    await view.get(`button[aria-label="上传参考${label}"]`).trigger('click')
+    expect(click).toHaveBeenCalledOnce()
+    const input = view.get(`[data-ref-sort-list="video-${slot}"] input`)
+    expect(input.attributes('accept')).toContain(mime)
+    expect(input.attributes('multiple')).toBeDefined()
+    const files = ['a', 'b'].map(name => new File([name], name + '.' + ext, { type: mime }))
+    Object.defineProperty(input.element, 'files', { value: files })
+    await input.trigger('change')
+    expect(view.emitted('upload-media')).toEqual([[{ files, slot, limit }]])
+    await view.setProps({ uploadingSlot: slot })
+    expect(view.find('input[type=file]:enabled').exists()).toBe(false)
+    expect(view.get('button.rounded-full.w-8').attributes('disabled')).toBeDefined()
+  })
+
+  it('uses model limits, hides unavailable inputs and keeps all excess items removable', async () => {
+    const view = panel('video', { mode, modelOptions: model({ supportsAudio: false }), refVideos: ['a'] })
+    expect(view.find('[aria-label="上传参考音频"]').exists()).toBe(false)
+    expect(view.get('[data-ref-sort-list="video-video"] input').attributes('multiple')).toBeUndefined()
+    await view.setProps({ refVideos: ['a', 'b'], modelOptions: model({ maxRefAudios: 0 }) })
+    expect(view.find('[aria-label="上传参考音频"]').exists()).toBe(false)
+    expect(view.find('[aria-label="上传参考视频"]').exists()).toBe(false)
+    await view.setProps({ modelOptions: model({ maxRefVideos: 1 }) })
+    expect(view.findAll('[data-ref-sort-list="video-video"] video')).toHaveLength(2)
+    expect(view.get('button.rounded-full.w-8').attributes('disabled')).toBeDefined()
+    await view.get('[data-ref-sort-list="video-video"] button[title="移除参考"]').trigger('click')
+    expect(view.emitted('remove-ref')).toEqual([[{ type: 'video', url: 'a' }]])
+  })
+
+  it('shows stored media, supports video preview and preserves request order', async () => {
+    const refVideos = ['https://example.test/a.mp4', 'https://example.test/b.mov']
+    const referenceAudioMetas = [{ url: 'https://example.test/a.mp3', duration: 10, size: 161792 }]
+    const view = panel('video', { mode, modelOptions: model(), refVideos, referenceAudioMetas })
+    expect(view.text()).toContain('10s · 158KB')
+    await view.get('[data-ref-sort-list="video-video"] [data-ref-sort-item]').trigger('dblclick')
+    expect(view.emitted('preview-video')).toEqual([[refVideos[0]]])
+    expect((view.vm as any).buildRequest().body).toMatchObject({
+      reference_video_urls: refVideos, reference_audio_urls: [referenceAudioMetas[0].url], reference_audio_metas: referenceAudioMetas,
+    })
+    await view.get('button[title="移除参考音频"]').trigger('click')
+    expect(view.emitted('update:referenceAudioMetas')).toEqual([[[]]])
+  })
+})
+
+describe('dropping files on the canvas video panel', () => {
+  const image = new File(['img'], 'cat.png', { type: 'image/png' })
+  const audio = new File(['audio'], 'sound.wav', { type: 'audio/wav' })
+  const video = new File(['video'], 'clip.mp4', { type: 'video/mp4' })
+
+  it.each([
+    ['.preset-input-video', [image, image], 'ref', 30, '参考图'],
+    ['[aria-label="上传参考图"]', [image], 'ref', 30, '参考图'],
+    ['[data-ref-sort-list="video-image"]', [audio], 'audio', 10, '参考音频'],
+    ['.preset-input-video', [video], 'video', 10, '参考视频'],
+  ] as const)('routes a file drag over %s to the right picker (%#)', async (target, files, slot, limit, label) => {
+    const view = panel('video')
+    const canvasDrop = vi.fn()
+    view.get('.prompt-panel-root').element.parentElement!.addEventListener('drop', canvasDrop)
+    const transfer = { types: ['Files'], items: files.map(file => ({ kind: 'file', type: file.type })), files: [], dropEffect: 'none' }
+    await view.get(target).trigger('dragover', { dataTransfer: transfer })
+    expect(transfer.dropEffect).toBe('copy')
+    expect(view.text()).toContain('松开即可添加' + label)
+    await view.get(target).trigger('drop', { dataTransfer: { files } })
+    expect(view.emitted(slot === 'ref' ? 'upload-images' : 'upload-media')).toEqual([[{ slot, files, limit }]])
+    expect(view.emitted('drop-refs')).toBeUndefined()
+    expect(canvasDrop).not.toHaveBeenCalled()
+    expect(view.text()).not.toContain('松开即可添加')
+  })
+
+  it('handles protected file drags without a MIME type and leaves internal drops alone', async () => {
+    const view = panel('video')
+    const list = view.get('[data-ref-sort-list="video-image"]')
+    await list.trigger('dragenter', { dataTransfer: { types: ['Files'], files: [] } })
+    expect(view.text()).toContain('松开即可添加')
+    await list.trigger('dragleave')
+    expect(view.text()).not.toContain('松开即可添加')
+    await list.trigger('drop', { dataTransfer: { types: ['text/plain'], files: [] } })
+    expect(view.emitted('drop-refs')).toHaveLength(1)
+    expect(view.emitted('upload-images')).toBeUndefined()
+  })
+
+  it('accepts a Finder image with an empty MIME type in both panels', async () => {
+    const file = new File(['image'], 'cat.JPG')
+    for (const type of ['image', 'video'] as const) {
+      const view = panel(type)
+      await view.get('.prompt-panel-root').trigger('drop', { dataTransfer: { files: [file] } })
+      expect(view.emitted('upload-images')).toHaveLength(1)
+    }
+    await expect(uploadReferenceFiles([file], 1, async () => local)).resolves.toEqual([local])
+  })
+
+  it('uses the targeted empty frame, never overwriting a frame or accepting audio in frame mode', async () => {
+    const view = panel('video', { videoInputType: 'head-tail' })
+    await view.get('[aria-label="上传尾帧"]').trigger('drop', { dataTransfer: { files: [image] } })
+    expect(view.emitted('upload-images')).toEqual([[{ slot: 'tail', files: [image], limit: 1 }]])
+    await view.setProps({ tailImage: old })
+    await view.get('[aria-label="移除尾帧"]').trigger('drop', { dataTransfer: { files: [image] } })
+    await view.get('.preset-input-video').trigger('drop', { dataTransfer: { files: [audio] } })
+    expect(view.emitted('upload-images')).toHaveLength(1)
+    expect(view.emitted('upload-media')).toBeUndefined()
+  })
+
+  it.each([{ readonly: true }, { isLoading: true }, { uploadingSlot: 'video' }, { refImages: Array(30).fill(old) }])(
+    'blocks unavailable drops without creating canvas nodes (%#)', async props => {
+      const view = panel('video', props)
+      const canvasDrop = vi.fn()
+      view.get('.prompt-panel-root').element.parentElement!.addEventListener('drop', canvasDrop)
+      await view.get('.preset-input-video').trigger('drop', { dataTransfer: { files: [image] } })
+      expect(view.emitted('upload-images')).toBeUndefined()
+      expect(canvasDrop).not.toHaveBeenCalled()
+    })
 })

@@ -51,6 +51,8 @@ export type NodeCallbacks = {
 }
 
 export type NodeTypeDeps = {
+  canExpandImage: () => boolean
+  getMediaToolState: (id: string) => { platformTools: boolean; toolPending: boolean }
   callbacks: NodeCallbacks
   getUserId?: () => string
   registerNodeEl: (id: string, el: Element | null) => void
@@ -93,7 +95,6 @@ export function createNodeTypes(deps: NodeTypeDeps) {
         id: props.id,
         data: props.data,
         selected: props.selected,
-        selectedCount: (props.data as any)?.ui?.selectedCount ?? 1,
         editable: (props.data as any)?.ui?.editable ?? false,
         isLocked: (props.data as any)?.ui?.isLocked ?? false,
         rows: (props.data as any)?.ui?.rows ?? 3,
@@ -118,10 +119,11 @@ export function createNodeTypes(deps: NodeTypeDeps) {
     },
     setup(props) {
       return () => h(ImageNode, {
+        ...deps.getMediaToolState(props.id),
+        canExpand: props.selected && deps.canExpandImage(),
         id: props.id,
         data: props.data,
         selected: props.selected,
-        selectedCount: (props.data as any)?.ui?.selectedCount ?? 1,
         editable: (props.data as any)?.ui?.editable ?? false,
         registerNodeEl: (nid: string, el: Element | null) => deps.registerNodeEl(nid, el),
         onStartEditTitle: () => deps.callbacks.onStartEditTitle(props.id),
@@ -156,11 +158,11 @@ export function createNodeTypes(deps: NodeTypeDeps) {
     },
     setup(props) {
       return () => h(VideoNode, {
+        ...deps.getMediaToolState(props.id),
         id: props.id,
         data: props.data,
         currentUserId: deps.getUserId?.(),
         selected: props.selected,
-        selectedCount: (props.data as any)?.ui?.selectedCount ?? 1,
         editable: (props.data as any)?.ui?.editable ?? false,
         registerNodeEl: (nid: string, el: Element | null) => deps.registerNodeEl(nid, el),
         setVideoEl: (el: HTMLVideoElement | null) => deps.callbacks.onSetVideoEl(props.id, el),

@@ -207,35 +207,15 @@ export function useCanvasConnectMenu(deps: {
     if (!from) { connectMenuVisible.value = false; return }
     const pos = connectMenuPos.value
     if (pos) deps.lastPoint.value = { x: pos.x, y: pos.y }
-    const payload = nodeType === 'text' ? { content: deps.t('canvas.nodes.newTextContent') } : { content: '' }
-    // 自动带入上级文案
-    let promptText = ''
-    try {
-      const srcNode = deps.findNode(String(from.id)) as any
-      const sdata = srcNode?.data || {}
-      const stype = String(srcNode?.type || '')
-      if (stype === 'text' || stype === 'note') {
-        promptText = String(sdata.content || '').trim()
-      } else if (stype === 'image') {
-        // image -> image uses the source image as a reference via the auto-created edge.
-        promptText = nodeType === 'image' ? '' : String(sdata.imgGenInfo?.prompt || '').trim()
-      } else if (stype === 'video') {
-        // 方案D：不再回退到 content（URL），避免链接泄漏
-        promptText = String(sdata.videoGenInfo?.prompt || '').trim()
-      } else if (stype === 'music') {
-        // 方案D：不再回退到 content（URL），避免链接泄漏
-        promptText = String(sdata.musicGenInfo?.prompt || '').trim()
-      }
-    } catch { }
-    if (promptText) {
-      // 清除焦点编辑的 chip 占位符，避免标签内容泄漏到子节点
-      promptText = promptText.replace(/⟪chip:[^⟫]+⟫/g, '').trim()
-    }
-    if (promptText) {
-      (payload as any).prompt = promptText
-    }
-
-    const newId = deps.createNodeAt(nodeType as any, payload as any)
+    // 连线只传递上游产物，媒体节点的生成提示词留在原节点。
+    const source = deps.findNode(from.id)
+    const prompt = source?.type === 'text' || source?.type === 'note'
+      ? String(source.data?.content || '').replace(/⟪chip:[^⟫]+⟫/g, '').trim()
+      : ''
+    const newId = deps.createNodeAt(nodeType, {
+      content: nodeType === 'text' ? deps.t('canvas.nodes.newTextContent') : '',
+      prompt,
+    })
     deps.onConnectRef.value?.({ source: from.id as any, target: newId as any })
     connectMenuVisible.value = false
     connectingFrom.value = null

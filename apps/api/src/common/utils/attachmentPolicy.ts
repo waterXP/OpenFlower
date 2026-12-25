@@ -4,6 +4,15 @@ import { extname } from 'path';
 
 export const maxAttachmentBytes = 64 * 1024 * 1024;
 
+// Browser previews can use either loopback spelling for the same upload origin.
+// The caller must still check credentials, the configured path and file type.
+export function sameUploadOrigin(target: URL, root: URL): boolean {
+  if (target.origin === root.origin) return true;
+  const loopback = ['localhost', '127.0.0.1'];
+  return loopback.includes(target.hostname) && loopback.includes(root.hostname)
+    && target.protocol === root.protocol && target.port === root.port;
+}
+
 const mediaTypes: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
   bmp: 'image/bmp', mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/mp4',

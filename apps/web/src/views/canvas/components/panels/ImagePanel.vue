@@ -5,18 +5,20 @@ import ReferenceImageUpload from './ReferenceImageUpload.vue'
 import { getReferenceDropIndex, type ReferenceUpload } from '../../composables/utils/canvasImageReferences'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import ModelsellSupplierSelect from '@/components/creation/ModelsellSupplierSelect.vue'
-import { ref, computed, watch, h, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, inject, watch, h, onMounted, onBeforeUnmount } from 'vue'
+import { useReferenceFileDrop } from '../../composables/useReferenceFileDrop'
 import { NInput, NSelect, NButton, NPopover, NInputNumber, NSlider } from 'naive-ui'
 import PromptPresetSelect from '@/components/prompt/PromptPresetSelect.vue'
 import FocusPromptInput from './../prompt/FocusPromptInput.vue'
 import { useAuthStore } from '@/store'
 import { t } from '@/locales'
 import { DEFAULT_CANVAS_IMAGE_MODEL, getDefaultSizeForMode } from '../../composables/useCanvasImageRefs'
-import { useFocusEdit, type FocusChip } from '../../composables/useFocusEdit'
-import { fetchModelDisplayConfig, type ModelDisplayConfig } from '@/api/modelDisplayConfig'
+import type { FocusChip } from '../../composables/useFocusEdit'
+import { usePanelFocusEdit } from '../../composables/usePanelFocusEdit'
+import { canvasImageModelsKey, useCanvasImageModels } from '../../composables/useCanvasImageModels'
 import { pastePlainText } from '../../utils/pastePlainText'
 import { resolveLobeIconUrl } from '@/utils/lobeIcon'
-import { createSeedreamImageOptions, isDolaSeedreamModel, isNanoBananaImageModel, isSeedream55, isSeedreamImageModel, SEEDREAM_55_MODEL, type SeedreamImageOptions } from '@/views/image/imageModelCatalog'
+import { createSeedreamImageOptions, defaultImageModel, isDolaSeedreamModel, isNanoBananaImageModel, isSeedream55, isSeedreamImageModel, SEEDREAM_55_MODEL, type SeedreamImageOptions } from '@/views/image/imageModelCatalog'
 
 import GptImage26OptionsPanel from '@/views/image/GptImage26Options.vue'
 import { createGptImage26Options, isGptImage26Model, type GptImage26Options } from '@/views/image/gptImage26Options'
@@ -28,9 +30,6 @@ type MediaMentionOption = { token: string; label: string; mediaType: 'image' | '
 
 const props = defineProps<{ uploadingSlot?: ReferenceUpload['slot']; activeId: string | null; pos: { x: number; y: number } | null; prompt: string; mode: string; scale: string; size: string; background?: string; quantity?: number; seedreamOptions?: Partial<SeedreamImageOptions>; gptImage26Options?: Partial<GptImage26Options>; modelOptions?: ModelOption[]; refImages: string[]; styleRefImages?: string[]; charRefImages?: string[]; omniRefImages?: string[]; refWeightIw?: number; styleWeightSw?: number; charWeightCw?: number; omniWeightOw?: number; textRefs?: Array<{ id: string; label: string; content: string }>; isLoading: boolean; readonly?: boolean; embedded?: boolean; focusRefs?: FocusChip[]; mediaMentionOptions?: MediaMentionOption[]; referencedImageIndices?: number[]; canvasId?: string; refreshBalance?: () => void | Promise<void> }>()
 const emit = defineEmits<{ (e: 'upload-images', selection: ReferenceUpload): void; (e: 'update:gptImage26Options', v: GptImage26Options): void; (e: 'update:seedreamOptions', v: SeedreamImageOptions): void; (e: 'update:prompt', v: string): void; (e: 'update:mode', v: string): void; (e: 'update:scale', v: string): void; (e: 'update:size', v: string): void; (e: 'update:background', v: string): void; (e: 'update:quantity', v: number): void; (e: 'update:refWeightIw', v: number): void; (e: 'update:styleWeightSw', v: number): void; (e: 'update:charWeightCw', v: number): void; (e: 'update:omniWeightOw', v: number): void; (e: 'send'): void; (e: 'stop'): void; (e: 'drag-start', payload: { group: 'ref'|'style'|'char'|'omni'; index: number; url: string }): void; (e: 'drop', payload: { group: 'ref'|'style'|'char'|'omni'; index?: number }): void; (e: 'reorder-ref', payload: { group: 'ref'; urls: string[] }): void; (e: 'remove-ref', payload: { group: 'ref'|'style'|'char'|'omni'; url: string }): void; (e: 'preview', url: string): void; (e: 'prompt-blur'): void; (e: 'text-drag-start', i: number): void; (e: 'text-drop', i: number): void; (e: 'enter-focus-pick'): void; (e: 'enter-inpaint-pick'): void; (e: 'update:focusRefs', val: FocusChip[]): void; (e: 'media-mention', option: MediaMentionOption): void }>()
-
-// ── 焦点编辑 ──
-const { isPickingMode, removeChip, exitPickingMode } = useFocusEdit()
 
 // ── 局部重绘 ──
 import { useInpaintEdit } from '@/views/canvas/composables/useInpaintEdit'
@@ -45,7 +44,8 @@ const INPAINT_CAPABLE_MODELS = [
   'gpt-image-2', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst',
 ] as const
 const isInpaintCapableModel = computed(() => {
-  if (selectedCapabilities.value.supportsInpaint === false) return false
+  const supported = selectedCapabilities.value.supportsInpaint
+  if (supported === false || (authStore.userInfo.km && supported !== true)) return false
   const m = String(props.mode || '').toLowerCase()
   if (isGptImage26Model(m)) return true
   if ((INPAINT_CAPABLE_MODELS as readonly string[]).includes(m)) return true
@@ -54,7 +54,6 @@ const isInpaintCapableModel = computed(() => {
   return false
 })
 const inpaintBtnTitle = computed(() => {
-  if (!isInpaintCapableModel.value) return '当前模型不支持图编辑，请切换到 Kontext / Qwen Image / Nano-banana / Seedream / GPT Image 2 等'
   if (isPickingMode.value) return '焦点编辑进行中，无法同时开启局部重绘'
   if (inpaintEdit.isPickingMode.value) return '点击退出局部重绘框选'
   if (inpaintEdit.area.value) return '点击重新框选'
@@ -101,6 +100,7 @@ const EMPTY_CHIPS: FocusChip[] = []
 
 // ref 转发：允许外部通过 ImagePanel 命令式调用 FocusPromptInput 的方法
 const focusPromptInputRef = ref<InstanceType<typeof FocusPromptInput> | null>(null)
+const mentionTarget = ref<HTMLElement | null>(null)
 
 
 const authStore = useAuthStore()
@@ -149,7 +149,7 @@ const defaultModelOptions = computed<ModelOption[]>(() => [
   { label: 'Flux Kontext Max', value: 'flux-kontext-max', desc: '最强大的图片编辑模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', eta: '3min' },
   { label: 'Flux Kontext Pro', value: 'flux-kontext-pro', desc: '最强大的图片编辑模型', icon: 'https://registry.npmmirror.com/@lobehub/icons-static-png/latest/files/dark/flux.png', eta: '2min' },
 ])
-const remoteModelConfigs = ref<ModelDisplayConfig[]>([])
+const remoteModelConfigs = inject(canvasImageModelsKey, () => useCanvasImageModels(() => props.canvasId || 'preview'), true)
 const modelOptionsFromConfig = computed<ModelOption[]>(() => {
   const base = props.modelOptions && props.modelOptions.length ? props.modelOptions : defaultModelOptions.value
   if (!remoteModelConfigs.value.length) return authStore.userInfo.km ? [] : base
@@ -178,16 +178,18 @@ watch([modelOptionsResolved, () => props.activeId, () => props.mode, () => props
   ([options, id, mode, readonly, loading]) => {
     if (!id || readonly || loading || !remoteModelConfigs.value.length || selectedModel.value) return
     if (mode && mode !== 'flux' && mode !== DEFAULT_CANVAS_IMAGE_MODEL) return
-    const preferred = options.find(option => option.value === DEFAULT_CANVAS_IMAGE_MODEL)
-      || options.find(option => isSeedreamImageModel(option.value))
-      || options[0]
+    const preferred = defaultImageModel(options.map(option => option.value))
     if (!preferred) return
-    emit('update:mode', preferred.value)
-    emit('update:size', getDefaultSizeForMode(preferred.value))
+    emit('update:mode', preferred)
+    emit('update:size', getDefaultSizeForMode(preferred))
   },
+  { immediate: true },
 )
 
 const selectedCapabilities = computed<Record<string, any>>(() => selectedModel.value?.capabilities || {})
+watch(isInpaintCapableModel, (supported) => {
+  if (!supported && inpaintEdit.pickingTargetNodeId.value === props.activeId) inpaintEdit.exitPickingMode()
+})
 const kmOptions = defineModel<KmImageOptions | undefined>('kmOptions')
 const usesKmOptions = computed(() => selectedCapabilities.value.channel === 'km' && !isGptImage26.value)
 watch([selectedCapabilities, () => props.activeId, kmOptions], ([caps]) => {
@@ -213,6 +215,7 @@ const charRefs = computed(() => props.charRefImages || [])
 const omniRefs = computed(() => props.omniRefImages || [])
 const showMjRefSections = computed(() => !!(props.refImages.length || styleRefs.value.length || charRefs.value.length || omniRefs.value.length))
 const maxRefImages = computed(() => selectedCapabilities.value.supportsRefImages === false ? 0 : Math.max(0, Number(selectedCapabilities.value.maxRefImages ?? 5)))
+const { isPickingMode, removeChip, exitPickingMode, supportsFocusEdit } = usePanelFocusEdit(props, selectedCapabilities, () => maxRefImages.value > 0)
 const supportsStyleRef = computed(() => selectedCapabilities.value.supportsStyleRef !== false)
 const supportsCharacterRef = computed(() => selectedCapabilities.value.supportsCharacterRef !== false)
 const supportsOmniRef = computed(() => selectedCapabilities.value.supportsOmniRef !== false)
@@ -507,15 +510,7 @@ function onExtraInputOld() {
 
 watch([() => props.prompt, () => props.textRefs], () => { syncExtraText() }, { deep: true, flush: 'post', immediate: true })
 
-onMounted(() => {
-  syncExtraText()
-  fetchModelDisplayConfig('image')
-    .then((res: any) => {
-      const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : [])
-      remoteModelConfigs.value = list
-    })
-    .catch(() => {})
-})
+onMounted(syncExtraText)
 
 // Seedream: quality + aspect → resolution
 // base 只含 4.0/4.5 公共选项，3K 是 5.0 专属
@@ -643,8 +638,18 @@ function onUpdateQuantity(v: number) {
   emit('update:quantity', v)
 }
 
+const showRefUpload = computed(() => props.refImages.length < maxRefImages.value && (isMjOrNiji.value || !omniRefs.value.length))
+const refUploadDisabled = computed(() => props.readonly || props.isLoading || !!props.uploadingSlot)
+const { draggingRefFiles, onReferenceFileDrag, onReferenceDragLeave } = useReferenceFileDrop(
+  () => showRefUpload.value && !refUploadDisabled.value
+    ? [{ slot: 'ref', limit: maxRefImages.value, count: props.refImages.length }] : [],
+  selection => emit('upload-images', selection),
+)
+
 // 暴露给父组件（index.vue）的命令式接口
 defineExpose({
+  supportsFocusEdit,
+  isInpaintCapableModel,
   insertChip: (chip: FocusChip) => focusPromptInputRef.value?.insertChip(chip),
   removeChipById: (chipId: string) => focusPromptInputRef.value?.removeChipById(chipId),
 })
@@ -657,7 +662,18 @@ defineExpose({
     class="prompt-panel-root relative w-[600px] flex flex-col gap-3 p-1"
     :class="{ 'prompt-panel-root--expanded': isPromptExpanded }"
     :data-prompt-expanded="isPromptExpanded ? 'true' : 'false'"
+    @dragenter.capture="onReferenceFileDrag"
+    @dragover.capture="onReferenceFileDrag"
+    @dragleave.capture="onReferenceDragLeave"
+    @drop.capture="onReferenceFileDrag"
   >
+    <div
+      v-if="draggingRefFiles"
+      class="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#edcf83] bg-[#181818]/90"
+    >
+      <span class="text-sm font-medium text-[#edcf83]">{{ draggingRefFiles }}</span>
+      <span class="text-xs text-gray-300">还可添加 {{ maxRefImages - refImages.length }} 张</span>
+    </div>
     <button
       class="prompt-expand-toggle"
       :class="{ active: isPromptExpanded }"
@@ -681,8 +697,8 @@ defineExpose({
             </button>
           </div>
           <ReferenceImageUpload
-            v-if="refImages.length < maxRefImages" target="ref" :limit="maxRefImages" :count="refImages.length"
-            :disabled="readonly || isLoading" :busy="!!uploadingSlot" @upload="emit('upload-images', $event)"
+            v-if="showRefUpload" target="ref" :limit="maxRefImages" :count="refImages.length"
+            :disabled="refUploadDisabled" :busy="!!uploadingSlot" @upload="emit('upload-images', $event)"
           />
         </div>
 
@@ -764,7 +780,7 @@ defineExpose({
         <span class="text-[10px] text-gray-400">全能参考</span>
         <div class="flex items-center gap-1" @dragover.prevent @drop="emit('drop', { group: 'omni' })">
           <button
-            v-if="omniRefs.length > 0"
+            v-if="supportsFocusEdit && omniRefs.length > 0"
             class="focus-pick-btn shrink-0 relative"
             :class="{ active: isPickingMode, disabled: inpaintEdit.isPickingMode.value }"
             :disabled="readonly || inpaintEdit.isPickingMode.value"
@@ -799,9 +815,10 @@ defineExpose({
         </NPopover>
       </div>
     </div>
-    <div v-else-if="!omniRefs.length" class="flex flex-col items-start gap-1">
+    <div v-else-if="!omniRefs.length && (supportsFocusEdit || isInpaintCapableModel || maxRefImages || refImages.length)" class="flex flex-col items-start gap-1">
         <div class="flex items-end gap-1">
           <button
+            v-if="supportsFocusEdit"
             class="focus-pick-btn shrink-0"
             :class="{ active: isPickingMode, disabled: inpaintEdit.isPickingMode.value }"
             :disabled="readonly || inpaintEdit.isPickingMode.value"
@@ -814,9 +831,10 @@ defineExpose({
             <span class="btn-label">聚焦</span>
           </button>
           <button
+            v-if="isInpaintCapableModel"
             class="focus-pick-btn shrink-0 relative"
-            :class="{ active: inpaintEdit.isPickingMode.value, disabled: !isInpaintCapableModel || isPickingMode }"
-            :disabled="readonly || !isInpaintCapableModel || isPickingMode"
+            :class="{ active: inpaintEdit.isPickingMode.value, disabled: isPickingMode }"
+            :disabled="readonly || isPickingMode"
             :title="inpaintBtnTitle"
             @click.stop="onClickInpaint"
           >
@@ -844,8 +862,8 @@ defineExpose({
                 </button>
               </div>
               <ReferenceImageUpload
-                v-if="refImages.length < maxRefImages" target="ref" :limit="maxRefImages" :count="refImages.length"
-                :disabled="readonly || isLoading" :busy="!!uploadingSlot" @upload="emit('upload-images', $event)"
+                v-if="showRefUpload" target="ref" :limit="maxRefImages" :count="refImages.length"
+                :disabled="refUploadDisabled" :busy="!!uploadingSlot" @upload="emit('upload-images', $event)"
               />
             </div>
           </div>
@@ -882,6 +900,7 @@ defineExpose({
     <div v-if="!(textRefs && textRefs.length > 1)" class="relative w-full preset-input mr-[5px]">
       <!-- 纯粹替代原有 NInput -->
       <FocusPromptInput
+        :key="activeId"
         ref="focusPromptInputRef"
         class="prompt-input-control w-full !bg-transparent !text-white text-lg border-none focus:!border-none no-ring"
         :class="{ 'prompt-input-control--expanded': isPromptExpanded }"
@@ -889,6 +908,9 @@ defineExpose({
         @update:value="(v:string)=>emit('update:prompt', v)"
         :chips="props.focusRefs || EMPTY_CHIPS"
         :activeMode="isPickingMode"
+        :readonly="readonly"
+        :supports-mentions="maxRefImages > 0"
+        :mention-target="mentionTarget"
         :mediaMentionOptions="props.mediaMentionOptions || []"
         @update:chips="(v:FocusChip[])=>{
           const keepIds = new Set(v.map(c => c.id))
@@ -912,15 +934,15 @@ defineExpose({
       <summary>GPT Image 2.6 设置 · {{ gptImage26OptionsResolved.outputFormat.toUpperCase() }} · {{ gptImage26OptionsResolved.n }} 张</summary>
       <GptImage26OptionsPanel :capabilities="selectedCapabilities" :options="gptImage26OptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="value => emit('update:gptImage26Options', value)" />
     </details>
-    <p v-if="isGptImage26 && inpaintEdit.area.value" class="text-xs text-gray-400">选区重绘仅支持 PNG、JPEG、WebP，且一次一张。GIF 和多图编辑请清除选区后生成。</p>
+    <p v-if="isInpaintCapableModel && isGptImage26 && inpaintEdit.area.value" class="text-xs text-gray-400">选区重绘仅支持 PNG、JPEG、WebP，且一次一张。GIF 和多图编辑请清除选区后生成。</p>
     <KmImageOptionsPanel v-if="usesKmOptions" v-model="kmOptions" :capabilities="selectedCapabilities" :disabled="readonly" />
     <SeedreamAdvancedOptions v-else-if="isDolaSeedreamModel(mode)" :model="mode" :options="seedreamOptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="updateSeedreamOptions" />
     <div class="flex items-center justify-between gap-2">
-      <div class="flex min-w-0 items-center gap-1.5">
+      <div class="flex min-w-0 items-center gap-1.5" :class="{ 'compact-image-toolbar': isSeedream55(mode) }">
          <!-- Model Selector -->
          <NPopover trigger="click" placement="top-start" :show="showModelList && !readonly" @update:show="(v:boolean)=>showModelList=(v && !readonly)" style="padding: 0; background: transparent;">
             <template #trigger>
-               <div class="flex h-[28px] min-w-[150px] max-w-[192px] items-center justify-between gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-sm font-medium transition-colors hover:bg-white/20 cursor-pointer box-border">
+               <div class="image-model-select flex h-[28px] min-w-[150px] max-w-[192px] items-center justify-between gap-1.5 rounded-lg bg-white/10 px-2.5 py-1 text-sm font-medium transition-colors hover:bg-white/20 cursor-pointer box-border">
                   <div class="flex min-w-0 items-center gap-1.5">
                     <img v-if="selectedModel?.icon" :src="String(selectedModel?.icon || '').replace(/`/g, '')" class="w-4 h-4 rounded" />
                     <SvgIcon v-else icon="heroicons:photo" class="w-4 h-4 text-[#edcf83]" />
@@ -953,7 +975,7 @@ defineExpose({
          </NPopover>
 
          <!-- Params -->
-        <div v-if="mode !== 'gpt-image-1.5' && !isFluxFamily && (!hideRatio || !hideSize)" class="flex h-[28px] items-center gap-1.5 rounded-lg bg-white/10 px-2 py-0 text-sm text-white/90 transition-colors hover:bg-white/20 cursor-pointer box-border">
+        <div v-if="mode !== 'gpt-image-1.5' && !isFluxFamily && (!hideRatio || !hideSize)" class="image-params flex h-[28px] items-center gap-1.5 rounded-lg bg-white/10 px-2 py-0 text-sm text-white/90 transition-colors hover:bg-white/20 cursor-pointer box-border">
              <template v-if="isSeedreamFamily">
                 <NSelect v-if="!hideSize" :disabled="readonly" :consistent-menu-width="false" :value="seedreamQuality" @update:value="setSeedreamQuality" :options="seedreamQualityOptions" size="small" class="w-[72px] transparent-select" />
                 <div v-if="!hideSize && !hideRatio" class="w-px h-3 bg-white/20"></div>
@@ -974,11 +996,15 @@ defineExpose({
          </div>
 
          <!-- Quantity -->
-          <div v-if="!isGptImage2Family && !isGptImage26" class="flex h-[28px] items-center gap-1.5 rounded-lg bg-white/10 px-2 py-0 text-sm text-white/90 transition-colors hover:bg-white/20 cursor-pointer box-border">
+          <div v-if="!isGptImage2Family && !isGptImage26" class="image-quantity flex h-[28px] items-center gap-1.5 rounded-lg bg-white/10 px-2 py-0 text-sm text-white/90 transition-colors hover:bg-white/20 cursor-pointer box-border">
               <NSelect v-if="!isGptImage26" :disabled="readonly || isMjOrNiji" :consistent-menu-width="false" :value="displayQuantity" @update:value="onUpdateQuantity" :options="quantityOptions" size="small" class="w-[52px] transparent-select" />
           </div>
 
-          <PromptPresetSelect :prompt="prompt" node-type="image" :canvas-id="canvasId" :readonly="readonly" :refresh-balance="refreshBalance" :protected-prompt-tokens="imageProtectedPromptTokens" @select="appendPromptPreset" />
+          <PromptPresetSelect :prompt="prompt" node-type="image" :canvas-id="canvasId" :readonly="readonly" :refresh-balance="refreshBalance" :protected-prompt-tokens="imageProtectedPromptTokens" @select="appendPromptPreset">
+            <template #before-optimize>
+              <div ref="mentionTarget" class="relative shrink-0 empty:hidden" />
+            </template>
+          </PromptPresetSelect>
       </div>
 
       <!-- Right: Send Button -->
@@ -1130,7 +1156,7 @@ defineExpose({
       <summary>GPT Image 2.6 设置 · {{ gptImage26OptionsResolved.outputFormat.toUpperCase() }} · {{ gptImage26OptionsResolved.n }} 张</summary>
       <GptImage26OptionsPanel :capabilities="selectedCapabilities" :options="gptImage26OptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="value => emit('update:gptImage26Options', value)" />
     </details>
-    <p v-if="isGptImage26 && inpaintEdit.area.value" class="text-xs text-gray-400">选区重绘仅支持 PNG、JPEG、WebP，且一次一张。GIF 和多图编辑请清除选区后生成。</p>
+    <p v-if="isInpaintCapableModel && isGptImage26 && inpaintEdit.area.value" class="text-xs text-gray-400">选区重绘仅支持 PNG、JPEG、WebP，且一次一张。GIF 和多图编辑请清除选区后生成。</p>
     <KmImageOptionsPanel v-if="usesKmOptions" v-model="kmOptions" :capabilities="selectedCapabilities" :disabled="readonly" />
     <SeedreamAdvancedOptions v-else-if="isDolaSeedreamModel(mode)" :model="mode" :options="seedreamOptionsResolved" :reference-count="refImages.length" :disabled="readonly" @update:options="updateSeedreamOptions" />
     <div v-if="!(textRefs && textRefs.length > 1)" class="flex items-center gap-2 mt-1.5">
@@ -1205,6 +1231,24 @@ defineExpose({
 </template>
 
 <style scoped>
+/* 额外的背景选择器与提示词操作共用一行。 */
+.compact-image-toolbar,
+.compact-image-toolbar .image-params {
+  gap: 4px;
+  min-width: 0;
+}
+.compact-image-toolbar .image-model-select {
+  min-width: 132px;
+  max-width: 138px;
+}
+.compact-image-toolbar .image-params,
+.compact-image-toolbar .image-quantity {
+  padding-inline: 4px;
+}
+.compact-image-toolbar :deep(.n-base-selection-input) {
+  padding-left: 4px;
+}
+
 .gpt-image-settings { font-size: 11px; color: #aaa; }
 .gpt-image-settings summary { cursor: pointer; padding: 5px 0; }
 .gpt-image-settings > :deep(.gpt-image-options) { max-height: min(50vh, 380px); overflow-y: auto; padding: 8px 4px 8px 0; }

@@ -23,7 +23,7 @@
 | DeepSeek Flash、V4 Pro 及其 GA 标识 | 开放工具与思考强度。仅 Flash 开放图片输入。V4 Pro 不会自动切换到其他模型读图。 |
 | Claude Opus 4.6、Kimi K3.1 Pro | 均开放图片输入和工具调用。Claude 通过 Messages 接口开启自适应思考。 |
 
-仅在构造上游请求时，把本站内网地址对应的 PNG、JPEG 或 WebP 文件转为内联图片。画布和历史记录保留原地址。参考视频和音频仍需使用上游可访问的地址。
+仅在构造上游请求时，把本站内网地址对应的 PNG、JPEG 或 WebP 文件转为内联图片。画布和历史记录保留原地址。Seedance 网关同样将本站本地 MP4、MOV 视频和 MP3、WAV 音频转为完整的 Data URL。公网链接和已有的 `asset://` 引用保留原值。包含所有内联素材的 JSON 请求最大为 64 MB。
 
 ## 更新依据与验证
 

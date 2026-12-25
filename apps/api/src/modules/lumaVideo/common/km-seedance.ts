@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { inlineLocalImages } from '@/common/utils/localReferenceImage';
+import { inlineLocalMedia } from '@/common/utils/localReferenceMedia';
+import { maxAttachmentBytes } from '@/common/utils/attachmentPolicy';
 import type { GlobalConfigService } from '@/modules/globalConfig/globalConfig.service';
 import { isSeedance25Model } from './seedanceModel';
 import type { buildSeedanceNativePayload, SeedanceVideoRequest } from './seedanceRequest';
@@ -26,16 +28,36 @@ export async function kmSeedancePayload(input: ReturnType<typeof buildSeedanceNa
   if (!isSeedance25Model(model) && ['video_url', 'audio_url'].some(type => content.filter(item => item.type === type).length > 1)) {
     throw new BadRequestException('Seedance 2.0 当前渠道最多支持一个参考视频和一个参考音频');
   }
-  if (content.some(item => item.type === 'image_url')) {
+  const payload = { model, content, resolution, duration, ratio, generate_audio, watermark: false };
+  const hasMedia = content.some(item => item.type === 'audio_url' || item.type === 'video_url');
+  let bases: string[] = [];
+  if (hasMedia || content.some(item => item.type === 'image_url')) {
     const { localhostLink, localProxyLink } = await config.getConfigs(['localhostLink', 'localProxyLink']);
+    bases = [localhostLink, localProxyLink];
     const refs = content.filter(item => item.type === 'image_url');
-    const urls = await inlineLocalImages(refs.map(item => item.image_url.url), [localhostLink, localProxyLink]);
+    const urls = await inlineLocalImages(refs.map(item => item.image_url.url), bases);
     let index = 0;
     for (const [i, item] of content.entries()) {
       if (item.type === 'image_url') content[i] = { ...item, image_url: { url: urls[index++] } };
     }
   }
-  return { model, content, resolution, duration, ratio, generate_audio, watermark: false };
+  // Only the gateway accepts inline video. Replace URLs after native validation and only on this copy.
+  // Count images, text and JSON overhead once, then debit each replacement before reading the next file.
+  let remaining = maxAttachmentBytes - Buffer.byteLength(JSON.stringify(payload));
+  if (remaining < 0) throw new BadRequestException('参考素材请求超过 64 MB，请减少或压缩素材后重试');
+  if (hasMedia) {
+    for (const [i, item] of content.entries()) {
+      const type = item.type;
+      if (type !== 'audio_url' && type !== 'video_url') continue;
+      const original = item[type].url;
+      const available = remaining + Buffer.byteLength(JSON.stringify(original)) - 2;
+      const url = await inlineLocalMedia(original, bases, type === 'video_url' ? 'video' : 'audio', available);
+      if (url === original) continue;
+      content[i] = { ...item, [type]: { url } };
+      remaining = available - url.length;
+    }
+  }
+  return payload;
 }
 
 export function unwrapSeedanceResponse(payload: any) {

@@ -39,6 +39,19 @@ async function openPage(model = 'qwen-image-2.0') {
   return page
 }
 
+it.each([
+  ['dola-seedream-5-0-pro-260628', 'dola-seedream-5-0-pro-260628'],
+  ['dola-seedream-5-0-flash-260915', 'dola-seedream-5-0-flash-260915'],
+  ['flux', 'gpt-image-2.6-sunburst'],
+])('submits the canvas image default when the catalog starts with Sunburst and includes %s', async (candidate, expected) => {
+  const models = ['gpt-image-2.6-sunburst', candidate]
+  if (candidate.includes('pro')) models.splice(1, 0, 'dola-seedream-5-0-flash-260915')
+  catalog.mockResolvedValueOnce({ data: models.map(model => ({ model, displayName: model, enabled: 1, visible: 1 })) })
+  const page = await openPage()
+  await page.get('.image-action').trigger('click')
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({ model: expected, catalogModel: expected }))
+})
+
 it('shows only the generation label on the image button', async () => {
   const page = await openPage()
   expect(page.get('.image-action').text()).toBe('creation.image.generate')
@@ -78,6 +91,8 @@ it('blocks a double click even if submission returns immediately, then allows th
   const button = page.get<HTMLButtonElement>('.image-action')
   await button.trigger('click')
   await flushPromises()
+  // The acknowledged draft is cleared. Use a valid new prompt to exercise the cooldown.
+  await page.get('textarea').setValue('下一张图片')
   button.element.click()
   expect(submit).toHaveBeenCalledOnce()
   await vi.advanceTimersByTimeAsync(1000)

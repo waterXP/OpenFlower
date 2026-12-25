@@ -70,3 +70,24 @@ it('does not cache failed resolutions or pool user-supplied endpoints', async ()
   expect(post.mock.calls[1][2].httpsAgent).not.toBe(post.mock.calls[0][2].httpsAgent);
   expect(post.mock.calls[2][2].httpsAgent).not.toBe(post.mock.calls[1][2].httpsAgent);
 });
+
+it('passes two assistant images as ordered attachments alongside the text for DeepSeek Flash', async () => {
+  lookup.mockResolvedValue(addresses);
+  const post = jest.spyOn(axios, 'post').mockResolvedValue(response);
+  const text = '@图片1 按图中的动物替换成@图片2';
+  const url = 'https://cdn.example.org/second.png';
+  await runNativeChat({ ...params, messages: [{ role: 'user', content: [
+    { type: 'text', text },
+    { type: 'image', data: 'ZmFrZQ==', mimeType: 'image/png' },
+    { type: 'image', url },
+  ] }] });
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0][1]).toMatchObject({
+    model: params.model,
+    messages: [{ role: 'user', content: [
+      { type: 'text', text },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,ZmFrZQ==' } },
+      { type: 'image_url', image_url: { url } },
+    ] }],
+  });
+});

@@ -718,6 +718,9 @@ export default {
       upload: '上传',
       download: '下载',
       hd: '高清',
+      videoEnhance: '高清增强',
+      videoEnhanceHint: '将现有视频增强为新的高清副本，单独计费。',
+      videoEnhanceGuide: '先上传或生成视频，再在节点工具栏选择「高清增强」和目标分辨率。',
       upscale2x: '放大 2x',
       upscale4x: '放大 4x',
       segment: '抠图',
@@ -843,6 +846,8 @@ export default {
     },
     collage: {
       ratio: '比例',
+      addHint: '要添加图片，请回到画布，将图片节点连到「拼图」节点。',
+      loadFailed: '图片加载失败，请检查原图后重新打开拼图。',
     },
     split: {
       title: '切图',

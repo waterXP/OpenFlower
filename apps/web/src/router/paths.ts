@@ -73,16 +73,29 @@ export function normalizeMenuItem<T extends { menuPath?: string }>(item: T): T {
 	return item.menuPath ? { ...item, menuPath: normalizeMenuPath(item.menuPath) } : item
 }
 
+// These workspaces still submit through the site's own provider accounts.
+const platformPaths = new Set<string>([
+	'/pay', '/draw', '/replicate', ROUTE_PATHS.music, ROUTE_PATHS.modeling,
+	ROUTE_PATHS.imagePoster, ROUTE_PATHS.imageBatch, ROUTE_PATHS.imageBackgroundRemoval,
+	ROUTE_PATHS.imageColorize, ROUTE_PATHS.imageStyle, ROUTE_PATHS.imageUpscale,
+	ROUTE_PATHS.imageEnhance, ROUTE_PATHS.imageInpaint,
+])
+
+export function isPlatformPath(path: string) {
+	return platformPaths.has(normalizedPathname(normalizeMenuPath(path)))
+}
+
 export function isHiddenMenuPath(path: string) {
 	const pathname = normalizedPathname(path)
 	return pathname === ROUTE_PATHS.creativeChat
 		|| (!accountFeatures.teamSettings && pathname === ROUTE_PATHS.teamSettings)
 }
 
-export function normalizeMenuItems<T extends { menuPath?: string }>(items: T[]) {
+export function normalizeMenuItems<T extends { menuPath?: string }>(items: T[], km = false) {
 	return items
 		.map(normalizeMenuItem)
 		.filter(item => item.menuPath && isCoreRoutePath(item.menuPath) && !isHiddenMenuPath(item.menuPath))
+		.filter(item => !km || !isPlatformPath(item.menuPath!))
 		.filter(item => accountFeatures.subscriptions || !/^\/pay(?:[/?#]|$)/.test(item.menuPath!))
 }
 

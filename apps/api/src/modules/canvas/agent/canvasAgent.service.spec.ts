@@ -1,8 +1,13 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import WishUtils from '@/common/utils/wishUtils';
+jest.mock('@/modules/globalConfig/globalConfig.service', () => ({ GlobalConfigService: class {} }));
 import { BadRequestException, ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 jest.mock('@/modules/chatgpt/chatgpt.service', () => ({ ChatgptService: class {} }));
 jest.mock('@/modules/team/team.service', () => ({ TeamService: class {} }));
 jest.mock('@/modules/modelDisplayConfig/modelDisplayConfig.service', () => ({ ModelDisplayConfigService: class {} }));
-jest.mock('@/common/utils/publicHttpTarget', () => ({ validatePublicHttpUrl: jest.fn(async (url: string) => url) }));
+jest.mock('@/common/utils/publicHttpTarget', () => ({ isPrivateAddress: (ip: string) => ip === '127.0.0.1', validatePublicHttpUrl: jest.fn(async (url: string) => url) }));
 import { CanvasAgentService } from './canvasAgent.service';
 import { canvasAgentSystemMessage } from './canvasAgent.protocol';
 
@@ -14,7 +19,7 @@ function makeService(canvas: any = { canvasId: 'c1', userId: 7 }) {
   const team: any = { isTeamMember: jest.fn().mockResolvedValue(false) };
   const chat: any = { chatProcess: jest.fn().mockResolvedValue('{"message":"说明","actions":[],"done":true}') };
   const catalog: any = { clientList: jest.fn(async (scene: string) => scene === 'chat' ? [{ model: 'chat-a' }, { model: 'chat-b' }] : [{ model: `${scene}-a` }]) };
-  return { service: new CanvasAgentService(canvasRepo, shareRepo, team, chat, catalog), canvasRepo, shareRepo, team, chat, catalog };
+  return { service: new CanvasAgentService(canvasRepo, shareRepo, team, chat, catalog, { getConfigs: async () => ({ localhostLink: 'http://localhost:12002' }) } as any), canvasRepo, shareRepo, team, chat, catalog };
 }
 
 describe('CanvasAgentService permission and normal chat billing boundary', () => {
@@ -92,4 +97,67 @@ describe('CanvasAgentService permission and normal chat billing boundary', () =>
     expect(chat.chatProcess.mock.calls[0][0].systemMessage).toBe(canvasAgentSystemMessage(1));
     expect(result.contextInfo).toEqual({ imageCount: 1, visionEnabled: true });
   });
+});
+
+it('passes local @ images as image blocks, maps the actual order, and never sends the bytes in the text prompt', async () => {
+  const { service, chat, catalog } = makeService();
+  catalog.clientList.mockResolvedValue([{ model: 'chat-a', capabilities: { isMultimodal: true } }]);
+  const dir = mkdtempSync(join(tmpdir(), 'agent-ref-'));
+  const storage = jest.spyOn(WishUtils, 'getLocalStoragePath').mockReturnValue(dir);
+  try {
+    const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+    writeFileSync(join(dir, 'cat.png'), Buffer.from(png, 'base64'));
+    const nodes = [
+      { id: 'n1', type: 'image', content: 'https://cdn.example.com/unrelated.png' },
+      { id: 'n2', type: 'image', content: 'http://127.0.0.1:12002/service_file/cat.png' },
+    ];
+    const mentions = [{ token: '@图片1', nodeId: 'n2' }];
+    const data = { ...input, prompt: '看@图片1', context: { ...input.context, nodes, mentions } };
+    await service.turn(data, req);
+    const body = chat.chatProcess.mock.calls[0][0];
+    expect(body.file_url).toEqual(['data:image/png;base64,' + png]);
+    expect(chat.chatProcess.mock.calls[0][4].logFileUrls).toEqual([nodes[1].content]);
+    expect(body.systemMessage).toContain('n2');
+    expect(body.prompt).not.toContain(png);
+    expect(JSON.parse(body.prompt).currentCanvas.mentions).toEqual(mentions);
+    nodes[1].content = 'http://localhost:12002/service_file/..%2Fcat.png';
+    await expect(service.turn(data, req)).rejects.toThrow(/参考图/);
+    expect(chat.chatProcess).toHaveBeenCalledTimes(1);
+  } finally {
+    storage.mockRestore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('rejects explicit image attachments on text-only models before the chat request', async () => {
+  const { service, chat } = makeService();
+  const nodes = [{ id: 'n1', type: 'image', content: 'https://cdn.example.com/test.png' }];
+  const mentions = [{ token: '@图片1', nodeId: 'n1' }];
+  await expect(service.turn({ ...input, prompt: '看@图片1', context: { ...input.context, nodes, mentions } }, req))
+    .rejects.toThrow(/不支持图片附件/);
+  expect(chat.chatProcess).not.toHaveBeenCalled();
+});
+
+it('allows two explicit image attachments in prompt order on a vision model', async () => {
+  const { service, catalog, chat } = makeService();
+  catalog.clientList.mockResolvedValue([{ model: 'chat-a', capabilities: { isArbitraryMultimodal: true } }]);
+  const nodes = ['n1', 'n2'].map(id => ({ id, type: 'image', content: 'https://cdn.example.com/' + id + '.png' }));
+  const mentions = [{ token: '@图片1', nodeId: 'n2' }, { token: '@图片2', nodeId: 'n1' }];
+  await service.turn({ ...input, prompt: '@图片1 按图中的动物替换成@图片2', context: { ...input.context, nodes, mentions } }, req);
+  expect(chat.chatProcess.mock.calls[0][0].file_url).toEqual([nodes[1].content, nodes[0].content]);
+});
+
+it('leaves audio available for generation on a text-only assistant and supplies actual catalog limits', async () => {
+  const { service, catalog, chat } = makeService();
+  catalog.clientList.mockImplementation(async (scene: string) => scene === 'video'
+    ? [{ model: 'seedance-2.5', capabilities: { maxRefAudios: 10, maxRefVideos: 10, maxRefImages: 30, privateKey: 'secret' } }]
+    : [{ model: 'chat-a' }]);
+  const nodes = [{ id: 'n1', type: 'image', content: 'https://cdn.example.com/test.png' }, { id: 'n2', type: 'music', content: 'https://cdn.example.com/test.mp3' }];
+  const mentions = [{ token: '@音频1', nodeId: 'n2' }];
+  await service.turn({ ...input, prompt: '用@音频1 生成视频', context: { ...input.context, nodes, mentions } }, req);
+  const body = chat.chatProcess.mock.calls[0][0];
+  expect(body.file_url).toBeUndefined();
+  expect(body.systemMessage).toContain('没有附加任何图片');
+  expect(JSON.parse(body.prompt).currentCanvas.referenceLimits.video).toEqual([{ model: 'seedance-2.5', maxRefAudios: 10, maxRefVideos: 10, maxRefImages: 30 }]);
+  expect(body.prompt).not.toContain('secret');
 });

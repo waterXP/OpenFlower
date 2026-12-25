@@ -8,6 +8,7 @@ import CreationStudioShell from '@/components/creation/CreationStudioShell.vue'
 import { creationGridColumns } from '@/components/creation/creationStudio'
 import WishScrollBar from '@/components/common/WishScrollBar.vue'
 import { useBasicLayout } from '@/hooks/useBasicLayout'
+import { useCreationSubmit } from '@/composables/useCreationSubmit'
 import { useAuthStore } from '@/store'
 import { t } from '@/locales'
 import { defaultSliderNum, sliderNumProvideKey } from '../imgActions/provideKeys'
@@ -24,15 +25,11 @@ const totalCount = ref(0)
 const countQueue = ref(0)
 const size = ref(12)
 const loading = ref(false)
-const submitting = ref<Tp.speedType>()
-const justSubmitted = ref(false)
-const submitDisabled = computed(() => !!submitting.value || justSubmitted.value)
-const submitError = ref('')
+const { submitting, submitDisabled, submitError, submit, markAccepted } = useCreationSubmit<Tp.speedType>()
 const isCollapse = ref(false)
 const currentAiMode = ref('')
 const creationWorkspace = ref<'generations' | 'examples'>('generations')
 let timer: ReturnType<typeof setTimeout> | undefined
-let cooldownTimer: ReturnType<typeof setTimeout> | undefined
 let listRequest = 0
 
 const hasMore = computed(() => totalCount.value > size.value)
@@ -55,25 +52,15 @@ async function queryDrawResult() {
 }
 
 function refreshAfterCreate() {
-  // A fast queue acknowledgement can arrive between the clicks of a double click.
-  justSubmitted.value = true
-  cooldownTimer = setTimeout(() => { justSubmitted.value = false }, 600)
+  markAccepted()
   creationWorkspace.value = 'generations'
   if (isMobile.value) isCollapse.value = true
   return queryDrawResult()
 }
 
-async function createImg(type: Tp.speedType) {
-  if (!drawComp.value || submitDisabled.value) return
-  submitting.value = type
-  submitError.value = ''
-  try {
-    await drawComp.value.createImg(type)
-  } catch (error) {
-    submitError.value = error instanceof Error ? error.message : t('creation.image.submitFailed')
-  } finally {
-    submitting.value = undefined
-  }
+function createImg(type: Tp.speedType) {
+  const form = drawComp.value
+  if (form) return submit(type, () => form.createImg(type), t('creation.image.submitFailed'))
 }
 
 function parseOptions(prompt: string) {
@@ -111,7 +98,6 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   listRequest++
   clearTimeout(timer)
-  clearTimeout(cooldownTimer)
 })
 </script>
 

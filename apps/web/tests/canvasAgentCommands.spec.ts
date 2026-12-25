@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { shallowRef, watch } from 'vue'
 import { createCanvasAgentExecutor, type CanvasAgentDependencies, type CanvasAgentNode, type CanvasAgentExecutionOptions, validateCanvasAgentAction } from '../src/views/canvas/agent/canvasAgentCommands'
+import { mentionedMaterials } from '../src/views/canvas/agent/canvasAgentMentions'
+import { buildCanvasAgentVideoRequest } from '../src/views/canvas/agent/canvasAgentVideo'
 import { createCanvasAgentNodeHandler } from '../src/views/canvas/agent/canvasAgentNode'
 
 const scope: CanvasAgentExecutionOptions = { userId: 'user-1', canvasId: 'canvas-1', runId: 'run-1' }
@@ -511,4 +513,36 @@ describe('canvas Agent safe media read results', () => {
     expect(result.results[0].data!.content).toBe('https://example.com/a.png')
     expect(result.results[1].data!.content).toBe('data: 是本段说明中的文字')
   })
+})
+
+it('keeps the queued bindings for a new Seedance node and uses the unconnected source material without mutating it', async () => {
+  const { nodes, deps, executor } = fixture()
+  const url = 'http://localhost:12002/service_file/clip.mp3'
+  nodes.set('music', { id: 'music', type: 'music', data: { musicGenInfo: { musicUrls: [url] } } })
+  nodes.set('note', { id: 'note', type: 'note', data: { content: '室内' } })
+  nodes.set('other', { id: 'other', type: 'image', data: { title: '原图', content: 'https://example.com/wrong.png' } })
+  const mentions = [
+    { nodeId: 'image-1', token: '@图片1' }, { nodeId: 'music', token: '@音频1' },
+    { nodeId: 'text-1', token: '@文本1' }, { nodeId: 'note', token: '@便签1' },
+  ]
+  const send = vi.fn()
+  deps.generate = (id, input, context) => {
+    const model = 'seedance-2.5'
+    const payload = buildCanvasAgentVideoRequest({
+      model, config: { model, id: 1, enabled: true, visible: true, displayName: model, scene: 'video', sort: 1 },
+      prompt: input.prompt, resetModelParameters: true, mentioned: mentionedMaterials(context.mentions, nodeId => nodes.get(nodeId), id),
+    })
+    send(payload.body)
+  }
+  const execution = executor.execute([
+    { type: 'create_node', id: 'c', nodeId: 'out', nodeType: 'video' },
+    { type: 'generate', id: 'g', nodeId: 'out', prompt: '@图片1 在@便签1 跟着@音频1 舞蹈，@文本1' },
+  ], { ...scope, mentions })
+  mentions[0].nodeId = 'other'
+  expect((await execution).status).toBe('completed')
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({
+    images: ['https://example.com/a.png'], reference_audio_urls: [url], user_prompt: '@Image1 在室内 跟着@Audio1 舞蹈，原始提示词',
+  }))
+  expect(deps.connectNodes).not.toHaveBeenCalled()
+  expect(deps.updateNode).not.toHaveBeenCalled()
 })

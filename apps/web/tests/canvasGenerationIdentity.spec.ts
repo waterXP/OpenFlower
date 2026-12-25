@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useImageGen } from '../src/views/canvas/composables/useImageGen'
+import { isUndoProtectedNode } from '../src/views/canvas/composables/useCanvasUndoCommands'
 import { useVideoGen } from '../src/views/canvas/composables/useVideoGen'
 
 const api = vi.hoisted(() => ({
@@ -79,6 +80,48 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('image task owner and canvas identity', () => {
+  it('releases a rejected expansion locally and for collaborators without losing its preview', async () => {
+    const f = fixture()
+    const pending = deferred()
+    api.draw.mockReturnValueOnce(pending.promise)
+    const src = f.node.data.content
+    f.node.data.expandInfo = { sourceId: 'original' }
+    const sending = f.image.send('node', 'extend', 'nano-banana-pro', '', '2K', [src], 'canvas-a')
+    expect(isUndoProtectedNode(f.node)).toBe(true)
+    const message = '当前组织无法使用该模型，请重新选择'
+    pending.reject({ code: 403, message })
+    await sending
+    expect(isUndoProtectedNode(f.node)).toBe(false)
+    const failed = { isLoading: false, _pendingResume: false, error: { code: 403, message } }
+    expect(f.node.data).toMatchObject({ ...failed, content: src })
+    expect(f.deps.safeSendCanvasCollabEvent.mock.calls.at(-1)?.[1]).toMatchObject({
+      durable: true, generation: { runId: f.node.data.currentGenerationRunId }, patch: { data: failed },
+    })
+    expect(f.deps.setEdgesRunningFor).toHaveBeenLastCalledWith('node', false)
+  })
+
+  it('allows deleting a saved rejected image without unlocking an active or resumable task', () => {
+    const data = { isLoading: false, _pendingResume: true, imgTaskId: '', imgDbId: 0, error: { message: '模型不可用' } }
+    const protectedImage = (extra = {}) => isUndoProtectedNode({ type: 'image', data: { ...data, ...extra } })
+    expect(protectedImage()).toBe(false)
+    for (const extra of [{ isLoading: true }, { uploading: true }, { status: 'running' }, { error: null }, { imgDbId: 32 }, { imgTaskId: 'task' }]) {
+      expect(protectedImage(extra)).toBe(true)
+    }
+  })
+
+  it.each(['missing id', 'stop', 'failed progress', 'error', 'result'])('clears pending recovery on image task end (%s)', async end => {
+    const f = fixture()
+    if (end === 'missing id') api.draw.mockResolvedValueOnce({ data: {} })
+    void f.image.send('node', 'extend', 'nano-banana-pro', '', '2K', [f.node.data.content])
+    await flush()
+    if (end === 'stop') f.image.stop('node')
+    else if (end === 'failed progress') api.sse.mock.calls[0][1].onMessage(JSON.stringify({ type: 'progress', data: { status: 'FAILURE' } }))
+    else if (end === 'error') api.sse.mock.calls[0][1].onMessage(JSON.stringify({ type: 'error', data: { message: 'failed' } }))
+    else if (end === 'result') imageResult(api.sse.mock.calls[0][1])
+    expect(f.node.data._pendingResume).toBe(false)
+    expect(f.deps.safeSendCanvasCollabEvent.mock.calls.at(-1)?.[1].patch.data._pendingResume).toBe(false)
+  })
+
   it.each(['user', 'canvas'])('ignores a submit response after switching %s before starting an authenticated stream', async (kind) => {
     const f = fixture()
     const pending = deferred()
@@ -229,6 +272,20 @@ describe('image task owner and canvas identity', () => {
 })
 
 describe('video task owner and canvas identity', () => {
+  it.each(['send', 'sendBuilt'])('keeps only one pending video submission per node across %s and the other entry point', async method => {
+    const f = fixture()
+    const pending = deferred()
+    api.videoAdd.mockReturnValue(pending.promise)
+    const send = () => f.video.send('node', 'test', 'veo3.1', '16:9', 8, [])
+    const sendBuilt = () => f.video.sendBuilt('node', { mode: 'veo3.1', body: { prompt: 'test' } })
+    const first = method === 'send' ? send() : sendBuilt()
+    const second = method === 'send' ? sendBuilt() : send()
+    pending.resolve({ id: 'video-42' })
+    await Promise.all([first, second])
+    expect(api.videoAdd).toHaveBeenCalledTimes(1)
+    expect(FakeMediaTaskStream.instances).toHaveLength(1)
+  })
+
   it.each(['send', 'sendBuilt'])('ignores %s submission replies after account switches', async (method) => {
     const f = fixture()
     const pending = deferred()

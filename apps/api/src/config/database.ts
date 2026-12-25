@@ -1,5 +1,4 @@
-import { join } from 'path';
-import { DataSourceOptions, DataSource } from 'typeorm';
+import { DataSourceOptions } from 'typeorm';
 import { databaseSynchronizeEnabled } from './runtime-security';
 
 function numberFromEnv(key: string, fallback: number): number {
@@ -15,7 +14,7 @@ const config: DataSourceOptions = {
   password: process.env.DB_PASS,
   database: process.env.DB_DATABASE,
   entities: [__dirname + '/../**/*.entity{.ts,.js}'],
-  migrations: [__dirname + '/../migrations/*{.ts,.js}'],
+  migrations: [__dirname + '/../migrations/!(*.spec){.ts,.js}'],
   logging: false,
   synchronize: databaseSynchronizeEnabled(),
   migrationsRun: process.env.NODE_ENV === 'production',

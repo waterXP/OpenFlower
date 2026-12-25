@@ -127,6 +127,14 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
     const payload = { id, patch: { data } }
     return sendIfCurrent(id, 'node_update', durableGenerationPayload(payload, 'image', runId))
   }
+  // Clear the persisted recovery flag explicitly. An omitted field survives a node merge.
+  function finishImageTask(id: string, token: string, data: Record<string, unknown>) {
+    const patch = { ...data, isLoading: false, _pendingResume: false }
+    updateIfCurrent(id, patch)
+    sendGenerationUpdate(id, patch, token)
+    markEnd(id)
+    clearActiveTaskIfCurrent(id, token)
+  }
   function buildImageStartPatch(runId: string, extra: any = {}) {
     return buildGenerationRunPatch('image', runId, {
       isLoading: true,
@@ -223,9 +231,7 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
               const s = d?.status;
               if (s === 4 || s === 5 || s === 'FAILURE' || s === 'EXCEPTION' || s === 'TIMEOUT') {
                 const msg = d?.message || (s === 5 || s === 'TIMEOUT' ? '任务超时' : '图片生成失败，请稍后重试');
-                updateIfCurrent(id, { isLoading: false, error: { message: msg } } as any);
-                sendIfCurrent(id, 'node_update', { id, patch: { data: { isLoading: false, error: { message: msg } } } });
-                markEnd(id);
+                finishImageTask(id, token, { error: { message: msg } })
                 refreshBalance(800);
                 taskCompleted = true; // 标记任务已结束，阻止重试
                 return;
@@ -248,19 +254,15 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
               for (const it of arr2) { const u = (typeof it === 'string') ? it : (it?.url || ''); if (u && !imgs.includes(u)) imgs.push(u) }
               if (imgs.length) url = imgs[0]
               if (url) {
-                const patch = { title: '生成图片', content: url, contentImages: imgs.length ? imgs : [url], primaryIndex: 0, isObjectUrl: false, isLoading: false, error: null, progress: 100, _pendingResume: undefined, ...layerResultPatch(d, token) }
-                updateIfCurrent(id, patch as any)
-                markEnd(id)
-                sendIfCurrent(id, 'node_update', { id, patch: { data: patch } })
-                clearActiveTaskIfCurrent(id, token)
+                finishImageTask(id, token, {
+                  title: '生成图片', content: url, contentImages: imgs.length ? imgs : [url], primaryIndex: 0,
+                  isObjectUrl: false, error: null, progress: 100, ...layerResultPatch(d, token),
+                })
                 importResultLayers(id, d, token)
                 propagateImageResult(id)
                 refreshBalance()
               } else {
-                // result 消息中无 URL，可能是异常，停止 loading 避免卡死
-                updateIfCurrent(id, { isLoading: false, error: { message: '图片生成失败，未获取到图片地址' } } as any)
-                markEnd(id)
-                clearActiveTaskIfCurrent(id, token)
+                finishImageTask(id, token, { error: { message: '图片生成失败，未获取到图片地址' } })
               }
               taskCompleted = true; // 标记任务已结束
             }
@@ -268,10 +270,7 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
               // 注意：此处是业务层 JSON 消息，不应使用 isLocalNetworkAbnormal 过滤
               // isLocalNetworkAbnormal 只用于连接层的 onError/catch
               const msg = d?.message || '图片生成失败，请稍后重试'
-              updateIfCurrent(id, { isLoading: false, error: { message: msg }, _pendingResume: undefined } as any)
-              sendIfCurrent(id, 'node_update', { id, patch: { data: { isLoading: false, error: { message: msg }, _pendingResume: undefined } } })
-              markEnd(id)
-              clearActiveTaskIfCurrent(id, token)
+              finishImageTask(id, token, { error: { message: msg } })
               refreshBalance(800)
               taskCompleted = true; // 标记任务已结束，阻止重试
             }
@@ -361,9 +360,7 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
               const s = d?.status;
               if (s === 4 || s === 5 || s === 'FAILURE' || s === 'EXCEPTION' || s === 'TIMEOUT') {
                 const msg = d?.message || (s === 5 || s === 'TIMEOUT' ? '任务超时' : '图片生成失败，请稍后重试');
-                updateIfCurrent(id, { isLoading: false, error: { message: msg } } as any);
-                sendIfCurrent(id, 'node_update', { id, patch: { data: { isLoading: false, error: { message: msg } } } });
-                markEnd(id);
+                finishImageTask(id, token, { error: { message: msg } })
                 refreshBalance(800);
                 taskCompleted = true; // 标记任务已结束，阻止重试
                 return;
@@ -386,29 +383,22 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
               for (const it of arr2) { const u = (typeof it === 'string') ? it : (it?.url || ''); if (u && !imgs.includes(u)) imgs.push(u) }
               if (imgs.length) url = imgs[0]
               if (url) {
-                const patch = { title: '生成图片', content: url, contentImages: imgs.length ? imgs : [url], primaryIndex: 0, isObjectUrl: false, isLoading: false, error: null, progress: 100, _pendingResume: undefined, ...layerResultPatch(d, token) }
-                updateIfCurrent(id, patch as any)
-                markEnd(id)
-                sendIfCurrent(id, 'node_update', { id, patch: { data: patch } })
-                clearActiveTaskIfCurrent(id, token)
+                finishImageTask(id, token, {
+                  title: '生成图片', content: url, contentImages: imgs.length ? imgs : [url], primaryIndex: 0,
+                  isObjectUrl: false, error: null, progress: 100, ...layerResultPatch(d, token),
+                })
                 importResultLayers(id, d, token)
                 propagateImageResult(id)
                 refreshBalance()
               } else {
-                // 有 result 但无 URL，可能是失败或异常，停止 loading 以免死循环
-                updateIfCurrent(id, { isLoading: false } as any)
-                markEnd(id)
-                clearActiveTaskIfCurrent(id, token)
+                finishImageTask(id, token, { error: { message: '图片生成失败，未获取到图片地址' } })
               }
               taskCompleted = true; // 标记任务已结束
             }
             if (type === 'error') {
               // 注意：此处是业务层 JSON 消息，不应使用 isLocalNetworkAbnormal 过滤
               const msg = d?.message || '图片生成失败，请稍后重试'
-              updateIfCurrent(id, { isLoading: false, error: { message: msg }, _pendingResume: undefined } as any)
-              sendIfCurrent(id, 'node_update', { id, patch: { data: { isLoading: false, error: { message: msg }, _pendingResume: undefined } } })
-              markEnd(id)
-              clearActiveTaskIfCurrent(id, token)
+              finishImageTask(id, token, { error: { message: msg } })
               refreshBalance(800)
               taskCompleted = true; // 标记任务已结束，阻止重试
             }
@@ -716,10 +706,7 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
       const eobj = typeof err === 'object' ? err : { message: String(err || '') }
       const msg = eobj?.message || '图片生成失败，请稍后重试'
       if (isLocalNetworkAbnormal(eobj)) return
-      updateIfCurrent(id, { isLoading: false, error: { message: msg, code: eobj?.code } } as any)
-      sendGenerationUpdate(id, buildGenerationRunPatch('image', startToken, { isLoading: false, error: { message: msg, code: eobj?.code } }), startToken)
-      markEnd(id)
-      clearActiveTaskIfCurrent(id, startToken)
+      finishImageTask(id, startToken, buildGenerationRunPatch('image', startToken, { error: { message: msg, code: eobj?.code } }))
       return
     }
     if (!isActiveImageGeneration(id, startToken, 'submitted')) return
@@ -743,22 +730,15 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
     } else {
       // 最后兜底：尝试提示失败
       if (!isActiveImageGeneration(id, startToken, 'missing-task-id')) return
-      updateIfCurrent(id, { isLoading: false, error: { message: '未获取到任务标识，无法跟踪进度' } } as any)
-      markEnd(id)
-      clearActiveTaskIfCurrent(id, startToken)
+      finishImageTask(id, startToken, { error: { message: '未获取到任务标识，无法跟踪进度' } })
     }
   }
 
   function stop(id: string) {
     if (!id) return
     stoppedIds.add(id) // 标记为已停止，阻止后续竞态更新
-    try { if (timers[id]) { clearTimeout(timers[id]); timers[id] = null } } catch { }
-    try { if (controllers[id]) { controllers[id].abort(); delete controllers[id] } } catch { }
-    try { delete activeTaskTokens[id] } catch {}
-    delete streamRetryCounts[id] // 停止时清理全局重连计数器
-    updateIfCurrent(id, { isLoading: false } as any)
-    markEnd(id)
-    sendIfCurrent(id, 'node_update', { id, patch: { data: { isLoading: false } } })
+    cleanupNodeRuntime(id)
+    finishImageTask(id, activeTaskTokens[id], {})
   }
 
   /**

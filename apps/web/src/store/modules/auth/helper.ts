@@ -1,9 +1,21 @@
 import { ss } from "@/utils/storage";
+import { isKmTokenForUser } from "./loginSource";
 
 const LOCAL_NAME = "SECRET_TOKEN";
 
 export function getToken() {
 	return ss.get(LOCAL_NAME);
+}
+
+// KM assigns a separate local user ID to each organization. Keep the current
+// profile and canvas only when another tab signed in as that same identity.
+export function syncRequestToken(auth: Pick<AuthState, 'token' | 'userInfo'>) {
+	if (auth.token && auth.userInfo?.km && auth.userInfo.id) {
+		const stored = getToken()
+		if (stored !== auth.token && isKmTokenForUser(stored, auth.userInfo.id))
+			auth.token = stored
+	}
+	return auth.token
 }
 
 export function setToken(token: string) {

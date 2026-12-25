@@ -1,5 +1,15 @@
 import { isGptImage26Model } from './gptImage26Options'
 
+// KM maps the upstream doubao model to this local ID.
+export const SEEDREAM_50_PRO_MODEL = 'dola-seedream-5-0-pro-260628'
+export const DEFAULT_IMAGE_MODEL = SEEDREAM_50_PRO_MODEL
+
+export function defaultImageModel(available: string[]): string {
+  return available.includes(DEFAULT_IMAGE_MODEL)
+    ? DEFAULT_IMAGE_MODEL
+    : available.find(isSeedreamImageModel) || available[0] || ''
+}
+
 export interface ImageModelCapabilities {
   ratios?: string[]
   sizes?: string[]
@@ -47,7 +57,7 @@ export function createSeedreamImageOptions(modelId: string, previous?: SeedreamI
   return {
     layerDecomposition: previous?.layerDecomposition === true,
     background: previous?.background === 'transparent' ? 'transparent' : 'opaque',
-    optimizePromptMode: modelId === 'dola-seedream-5-0-pro-260628' && previous?.optimizePromptMode === 'fast' ? 'fast' : 'standard',
+    optimizePromptMode: modelId === DEFAULT_IMAGE_MODEL && previous?.optimizePromptMode === 'fast' ? 'fast' : 'standard',
     watermark: previous?.watermark !== false,
   }
 }
@@ -67,7 +77,7 @@ export function validateLatestImageReferences(modelId: string, references: strin
 }
 
 export function isDolaSeedreamModel(modelId: string): boolean {
-  return modelId === 'dola-seedream-5-0-flash-260915' || modelId === 'dola-seedream-5-0-pro-260628'
+  return modelId === 'dola-seedream-5-0-flash-260915' || modelId === DEFAULT_IMAGE_MODEL
 }
 
 export function isSeedreamImageModel(modelId: string): boolean {

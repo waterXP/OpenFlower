@@ -8,6 +8,7 @@ import * as ALIOSS from 'ali-oss';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import cosConfig from '@/config/cos';
+import { deploymentOss } from '@/config/deployment-oss';
 import axios from 'axios';
 import * as streamToBuffer from 'stream-to-buffer';
 import { createRandomUid, removeSpecialCharacters } from '@/common/utils';
@@ -28,6 +29,31 @@ export class UploadService implements OnModuleInit {
   constructor(private readonly globalConfigService: GlobalConfigService) {}
 
   private tencentCos: any;
+  private readonly oss = deploymentOss();
+
+  private get ossClientOptions() {
+    if (!this.oss) return {};
+    if (this.oss.internal) return { authorizationV4: true, internal: true };
+    return {
+      authorizationV4: true,
+      ...(this.oss.origin ? { endpoint: this.oss.origin, cname: true } : {}),
+    };
+  }
+
+  private async ossMediaUrl(url: string) {
+    // The SDK may return an internal endpoint. Only persist browser-facing URLs.
+    const origin = this.oss
+      ? this.oss.cdnOrigin || this.oss.origin || `https://${this.oss.bucket}.${this.oss.region}.aliyuncs.com`
+      : await this.globalConfigService.getConfigs(['aliOssAcceleratedDomain']);
+    if (typeof origin !== 'string' || !origin.trim()) return url;
+    const host = /^https?:\/\//.test(origin.trim()) ? origin.trim() : `https://${origin.trim()}`;
+    return url.replace(/^https?:\/\/[^/\s]+/, () => host);
+  }
+
+  private get ossAclHeaders() {
+    // Managed buckets decide access at the bucket/CDN layer. Preserve legacy DB configurations.
+    return this.oss ? {} : { 'x-oss-object-acl': 'public-read' };
+  }
 
   onModuleInit() {}
 
@@ -538,8 +564,7 @@ export class UploadService implements OnModuleInit {
           key,
           'Content-Type': normalizedContentType,
           policy: policy.policy,
-          OSSAccessKeyId: policy.accessKeyId,
-          signature: policy.signature,
+          ...policy.fields,
           success_action_status: '200',
         },
         expiresIn,
@@ -785,6 +810,7 @@ export class UploadService implements OnModuleInit {
     const { region, bucket, accessKeyId, accessKeySecret } = await this.getUploadConfig('ali');
     const client = new ALIOSS({
       region: removeSpecialCharacters(region),
+      ...this.ossClientOptions,
       accessKeyId,
       accessKeySecret,
       bucket: removeSpecialCharacters(bucket),
@@ -792,26 +818,13 @@ export class UploadService implements OnModuleInit {
       timeout: 180000,
       agent: new (require('https').Agent)({ keepAlive: true, maxSockets: 50 }),
     });
-    const mjProxyImgUrl = await this.globalConfigService.getConfigs(['aliOssAcceleratedDomain']);
     try {
       uploadLogger.debug('started', { provider: 'ali', dir, filename });
-      return new Promise((resolve, reject) => {
-        client
-          .put(`${dir}/${filename || `${createRandomUid()}.${fileTyle}`}`, buffer, { headers: { 'x-oss-object-acl': 'public-read' } })
-          .then((result) => {
-            let url = result.url;
-            const accel = mjProxyImgUrl && typeof mjProxyImgUrl === 'string' ? mjProxyImgUrl.trim() : '';
-            if (accel) {
-              const host = /^http(s)?:\/\//.test(accel) ? accel : `https://${accel}`;
-              url = url.replace(/(http[s]?:\/\/)[^\/\s]*/, host);
-            }
-            uploadLogger.debug('completed', { provider: 'ali', dir, filename, url });
-            resolve(url);
-          })
-          .catch((err) => {
-            reject(err);
-          });
-      });
+      const key = `${dir}/${filename || `${createRandomUid()}.${fileTyle}`}`;
+      const result = await client.put(key, buffer, { headers: this.ossAclHeaders });
+      const url = await this.ossMediaUrl(result.url);
+      uploadLogger.debug('completed', { provider: 'ali', dir, filename, url });
+      return url;
     } catch (error) {
       uploadLogger.error('failed', error, { provider: 'ali', dir, filename });
       throw new HttpException('上传图片失败[ali]', HttpStatus.BAD_REQUEST);
@@ -823,6 +836,7 @@ export class UploadService implements OnModuleInit {
     const { region, bucket, accessKeyId, accessKeySecret } = await this.getUploadConfig('ali');
     const client = new ALIOSS({
       region,
+      ...this.ossClientOptions,
       accessKeyId,
       accessKeySecret,
       bucket,
@@ -845,7 +859,7 @@ export class UploadService implements OnModuleInit {
       const putSimple = async () => {
         const start = Date.now();
         const res = await client.put(key, tmpFile, {
-          headers: { 'x-oss-storage-class': 'Standard', 'x-oss-object-acl': 'public-read', 'x-oss-forbid-overwrite': 'true' },
+          headers: { 'x-oss-storage-class': 'Standard', ...this.ossAclHeaders, 'x-oss-forbid-overwrite': 'true' },
         });
         const cost = Date.now() - start;
         uploadLogger.debug('completed', { provider: 'ali', dir, filename, mode: 'simple', costMs: cost });
@@ -857,7 +871,7 @@ export class UploadService implements OnModuleInit {
           parallel,
           partSize,
           checkpoint,
-          headers: { 'x-oss-object-acl': 'public-read' },
+          headers: this.ossAclHeaders,
           progress: (p: number, cpt: any) => {
             checkpoint = cpt;
           },
@@ -899,18 +913,8 @@ export class UploadService implements OnModuleInit {
       } else {
         result = await withRetry(async () => putSimple(), undefined, 3);
       }
-      const { region: aliRegionRaw, bucket: aliBucketRaw } = await this.getUploadConfig('ali');
-      const aliRegion = removeSpecialCharacters(aliRegionRaw);
-      const aliBucket = removeSpecialCharacters(aliBucketRaw);
-      const defaultHost = `https://${aliBucket}.${aliRegion}.aliyuncs.com`;
-      let outUrl = result && result.url ? result.url : `${defaultHost}/${key}`;
-      const mjProxyImgUrl = await this.globalConfigService.getConfigs(['aliOssAcceleratedDomain']);
-      const accel = mjProxyImgUrl && typeof mjProxyImgUrl === 'string' ? mjProxyImgUrl.trim() : '';
-      if (accel) {
-        const host = /^http(s)?:\/\//.test(accel) ? accel : `https://${accel}`;
-        outUrl = outUrl.replace(/(http[s]?:\/\/)[^\/\s]*/, host);
-      }
-      return outUrl;
+      const defaultHost = this.oss?.origin || `https://${removeSpecialCharacters(bucket)}.${removeSpecialCharacters(region)}.aliyuncs.com`;
+      return await this.ossMediaUrl(result?.url || `${defaultHost}/${key}`);
     } catch (error) {
       uploadLogger.error('failed', error, { provider: 'ali', dir, url, filename });
       throw new HttpException('上传图片失败[ALI][url]', HttpStatus.BAD_REQUEST);
@@ -961,6 +965,10 @@ export class UploadService implements OnModuleInit {
   /* 获取cos上传配置 */
   async getUploadConfig(type) {
     if (type === 'ali') {
+      if (this.oss) {
+        const { region, bucket, accessKeyId, accessKeySecret } = this.oss;
+        return { region, bucket, accessKeyId, accessKeySecret };
+      }
       const {
         aliOssRegion: region,
         aliOssBucket: bucket,
@@ -1001,17 +1009,33 @@ export class UploadService implements OnModuleInit {
 
   private async getAliOssPostPolicy(key: string, contentType: string, size: number, expireSeconds: number) {
     const { region, bucket, accessKeyId, accessKeySecret } = await this.getUploadConfig('ali');
-    const host = `https://${removeSpecialCharacters(bucket)}.${removeSpecialCharacters(region)}.aliyuncs.com`;
-    const expiration = new Date(Date.now() + expireSeconds * 1000).toISOString();
+    const host = this.oss?.origin || `https://${removeSpecialCharacters(bucket)}.${removeSpecialCharacters(region)}.aliyuncs.com`;
+    const now = new Date();
+    const expiration = new Date(now.getTime() + expireSeconds * 1000).toISOString();
     const conditions = [
       ['eq', '$key', key],
       ['eq', '$Content-Type', contentType],
       ['content-length-range', size, size],
     ];
+    if (this.oss) {
+      const date = now.toISOString().replace(/[-:]|\.\d{3}/g, '');
+      const fields = {
+        'x-oss-signature-version': 'OSS4-HMAC-SHA256',
+        'x-oss-credential': `${accessKeyId}/${date.slice(0, 8)}/${region.slice(4)}/oss/aliyun_v4_request`,
+        'x-oss-date': date,
+      };
+      const policyObj = {
+        expiration,
+        conditions: [...conditions, { bucket }, { success_action_status: '200' }, ...Object.entries(fields).map(([k, v]) => ({ [k]: v }))],
+      };
+      const client = new ALIOSS({ region, bucket, accessKeyId, accessKeySecret, secure: true, authorizationV4: true });
+      const policy = Buffer.from(JSON.stringify(policyObj)).toString('base64');
+      return { host, policy, fields: { ...fields, 'x-oss-signature': client.signPostObjectPolicyV4(policyObj, now) } };
+    }
     const policyObj = { expiration, conditions };
     const policy = Buffer.from(JSON.stringify(policyObj)).toString('base64');
     const signature = createHmac('sha1', accessKeySecret).update(policy).digest('base64');
-    return { host, policy, signature, accessKeyId };
+    return { host, policy, fields: { OSSAccessKeyId: accessKeyId, signature } };
   }
 
   /* 将MJ图片地址转为buffer */

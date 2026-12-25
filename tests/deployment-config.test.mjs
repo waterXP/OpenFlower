@@ -72,15 +72,28 @@ test('PM2 deployment keeps server and runtime credentials in an ignored local en
     'DEPLOY_SSH_KEY',
     'DEPLOY_PASSWORD',
     'DEPLOY_REMOTE_DIR',
+    'DEPLOY_LOCAL_BIN',
+    'DEPLOY_REMOTE_BIN',
     'DB_PASS',
     'REDIS_PASSWORD',
+    'OPENFLOWER_OSS_ENABLED',
+    'OPENFLOWER_OSS_INTERNAL',
+    'OPENFLOWER_OSS_REGION',
+    'OPENFLOWER_OSS_ORIGIN',
+    'OPENFLOWER_OSS_BUCKET',
+    'OPENFLOWER_OSS_ACCESS_KEY_ID',
+    'OPENFLOWER_OSS_ACCESS_KEY_SECRET',
+    'OPENFLOWER_CDN_ORIGIN',
     'JWT_SECRET',
+    'OPENFLOWER_ADMIN_USERNAME',
     'KM_API_BASE_URL',
     'KM_DINGTALK_CLIENT_ID',
     'KM_DINGTALK_REDIRECT_URI',
     'KM_REGISTER_URL',
     'KM_RESET_URL',
     'KM_MODEL_PREFERENCES',
+    'OPENFLOWER_TURNSTILE_ENABLED',
+    'OPENFLOWER_TURNSTILE_HOSTNAMES',
     'OPENFLOWER_TURNSTILE_SITE_KEY',
     'OPENFLOWER_TURNSTILE_SECRET_KEY',
   ]) {
@@ -107,20 +120,111 @@ test('PM2 reuses only the local public DingTalk ID and keeps deployment override
     });
     return parseEnv(readFileSync(target, 'utf8'));
   }
-  const defaults = generate();
+  const defaults = generate({ OPENFLOWER_OSS_ENABLED: 'false', OPENFLOWER_OSS_ACCESS_KEY_SECRET: 'disabled-credential' });
   assert.equal(defaults.KM_DINGTALK_CLIENT_ID, 'fixture-app');
   assert.equal(defaults.KM_DINGTALK_REDIRECT_URI, '');
   assert.equal(defaults.KM_MODEL_PREFERENCES, undefined);
   assert.equal(defaults.JWT_SECRET, '');
+  assert.equal(defaults.OPENFLOWER_OSS_ACCESS_KEY_SECRET, undefined);
+  assert.equal(defaults.OPENFLOWER_OSS_INTERNAL, undefined);
   const preferences = { subject: { chat: ["user's-model"], image: [], video: [] } };
+  const dbPass = 'example #"\\path$';
   const custom = generate({
+    DB_PASS: dbPass,
+    OPENFLOWER_ADMIN_USERNAME: 'operator',
+    CLIENT_HOME_PATH: 'https://studio.example.com',
+    OPENFLOWER_OSS_ENABLED: 'true',
+    OPENFLOWER_OSS_INTERNAL: 'true',
+    OPENFLOWER_OSS_REGION: 'oss-cn-hangzhou',
+    OPENFLOWER_OSS_ORIGIN: 'https://upload.example.com',
+    OPENFLOWER_OSS_BUCKET: 'studio-media',
+    OPENFLOWER_OSS_ACCESS_KEY_ID: 'fixture-id',
+    OPENFLOWER_OSS_ACCESS_KEY_SECRET: 'fixture-secret',
+    OPENFLOWER_CDN_ORIGIN: 'https://media.example.com',
+    DEPLOY_SSH_KEY: '/private/identity',
+    OPENFLOWER_TURNSTILE_ENABLED: 'true',
+    OPENFLOWER_TURNSTILE_HOSTNAMES: 'studio.example.com',
     KM_DINGTALK_CLIENT_ID: 'other-app',
     KM_DINGTALK_REDIRECT_URI: 'https://studio.example.com/auth/dingtalk/callback',
     KM_MODEL_PREFERENCES: JSON.stringify(preferences),
   });
   assert.equal(custom.KM_DINGTALK_CLIENT_ID, 'other-app');
+  assert.equal(custom.DB_PASS, dbPass);
+  assert.equal(custom.OPENFLOWER_ADMIN_USERNAME, 'operator');
+  assert.equal(custom.OPENFLOWER_CORS_ORIGINS, custom.CLIENT_HOME_PATH);
+  assert.equal(custom.OPENMOSAIC_CORS_ORIGINS, custom.CLIENT_HOME_PATH);
+  assert.equal(custom.OPENFLOWER_MEDIA_ORIGIN, custom.CLIENT_HOME_PATH);
+  assert.equal(custom.OPENFLOWER_OSS_ENABLED, 'true');
+  assert.equal(custom.OPENFLOWER_OSS_INTERNAL, 'true');
+  assert.equal(custom.OPENFLOWER_OSS_REGION, 'oss-cn-hangzhou');
+  assert.equal(custom.OPENFLOWER_OSS_ORIGIN, 'https://upload.example.com');
+  assert.equal(custom.OPENFLOWER_OSS_BUCKET, 'studio-media');
+  assert.equal(custom.OPENFLOWER_OSS_ACCESS_KEY_ID, 'fixture-id');
+  assert.equal(custom.OPENFLOWER_OSS_ACCESS_KEY_SECRET, 'fixture-secret');
+  assert.equal(custom.OPENFLOWER_CDN_ORIGIN, 'https://media.example.com');
+  assert.equal(custom.DEPLOY_SSH_KEY, undefined);
+  assert.equal(custom.OPENFLOWER_TURNSTILE_ENABLED, 'true');
+  assert.equal(custom.OPENFLOWER_TURNSTILE_HOSTNAMES, 'studio.example.com');
   assert.equal(custom.KM_DINGTALK_REDIRECT_URI, 'https://studio.example.com/auth/dingtalk/callback');
   assert.deepEqual(JSON.parse(custom.KM_MODEL_PREFERENCES), preferences);
+});
+
+test('offline deployment check validates the site and enabled OSS without printing credentials', t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'openflower-deploy-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = resolve(dir, '.env');
+  function check(override = '') {
+    writeFileSync(file, [
+      read('deploy/.env.deploy.example'), 'DEPLOY_HOST=host.invalid', 'DB_HOST=database.invalid',
+      'DB_USER=fixture', "DB_PASS='fixture# $pass'", 'JWT_SECRET=fixture-only-01234567890123456789',
+      'MODELSELL_CREDENTIAL_ENCRYPTION_KEY=' + Buffer.alloc(32, 1).toString('base64'),
+      'CLIENT_HOME_PATH=https://studio.example.com', 'OPENFLOWER_OSS_ENABLED=true',
+      'OPENFLOWER_OSS_BUCKET=studio-media', 'OPENFLOWER_OSS_REGION=oss-cn-hangzhou',
+      'OPENFLOWER_OSS_ACCESS_KEY_ID=fixture-id', 'OPENFLOWER_OSS_ACCESS_KEY_SECRET=fixture-secret',
+      override,
+    ].join('\n'), { mode: 0o600 });
+    return execFileSync('bash', ['scripts/deploy-openflower.sh', '--check'], {
+      cwd: root, encoding: 'utf8', stdio: 'pipe', env: { PATH: process.env.PATH, DEPLOY_ENV_FILE: file },
+    });
+  }
+  assert.doesNotMatch(check(), /fixture/);
+  assert.throws(() => check('DB_PORT=65536'), /DB_PORT/);
+  assert.throws(() => check('REDIS_PORT=invalid'), /REDIS_PORT/);
+  assert.throws(() => check('DB_DATABASE=my-db'), /DB_DATABASE/);
+  assert.throws(() => check('OPENFLOWER_ADMIN_EMAIL=user@example.com'), /OPENFLOWER_ADMIN_PASSWORD/);
+  assert.throws(() => check('OPENFLOWER_ADMIN_EMAIL=user@example.com\nOPENFLOWER_ADMIN_PASSWORD=fixture-password\nOPENFLOWER_ADMIN_USERNAME=long-user-name'), /OPENFLOWER_ADMIN_USERNAME/);
+  assert.throws(() => check("KM_MODEL_PREFERENCES='invalid-json'"), /KM_MODEL_PREFERENCES/);
+  assert.throws(() => check('OPENFLOWER_OSS_ACCESS_KEY_SECRET='), /OPENFLOWER_OSS_ACCESS_KEY_SECRET/);
+  assert.throws(() => check('OPENFLOWER_OSS_REGION=cn-hangzhou'), /OPENFLOWER_OSS_REGION/);
+  assert.throws(() => check('OPENFLOWER_OSS_INTERNAL=tru'), /OPENFLOWER_OSS_INTERNAL/);
+  assert.throws(() => check('OPENFLOWER_OSS_ORIGIN=https://upload.example.com/path'), /OPENFLOWER_OSS_ORIGIN/);
+  assert.throws(() => check('OPENFLOWER_CDN_ORIGIN=https://user:password@cdn.example.com/dir'), error =>
+    /OPENFLOWER_CDN_ORIGIN/.test(error.stderr) && !/password|fixture/.test(error.stderr));
+  assert.throws(() => check('CLIENT_HOME_PATH=http://insecure.invalid'), /CLIENT_HOME_PATH/);
+  assert.throws(() => check('DEPLOY_LOCAL_BIN=/not/a/runtime'), /DEPLOY_LOCAL_BIN/);
+  assert.throws(() => check('DEPLOY_REMOTE_BIN=relative/bin'), /DEPLOY_REMOTE_BIN/);
+  assert.throws(() => check("DEPLOY_REMOTE_BIN='/tmp/a:/tmp/b'"), /DEPLOY_REMOTE_BIN/);
+  assert.throws(() => check('DEPLOY_REMOTE_BIN="/tmp/a\'b"'), /DEPLOY_REMOTE_BIN/);
+  assert.doesNotMatch(check('DEPLOY_REMOTE_BIN=/home/deploy/.local/node-v24/bin'), /fixture/);
+});
+
+test('the release selects the isolated remote toolchain without falling back to system binaries', t => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'openflower-bin-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = read('scripts/deploy-openflower.sh');
+  assert.ok(script.includes("REMOTE_BIN='${DEPLOY_REMOTE_BIN:-}'"));
+  const remote = script.split("<<'REMOTE_SCRIPT'\n")[1].split('\nREMOTE_SCRIPT')[0];
+  // Stop at the start of the release logic. No SSH, PM2 or application process runs.
+  const setup = remote.split('RELEASES_DIR=')[0];
+  assert.ok(setup.includes('REMOTE_BIN'));
+  const resolveCommands = () => execFileSync('bash', ['-c', setup + '\ncommand -v node pnpm pm2'], {
+    env: { PATH: process.env.PATH, REMOTE_BIN: dir, ARCHIVE_PATH: '', ENV_PATH: '' },
+    stdio: 'pipe', encoding: 'utf8',
+  });
+  const names = ['node', 'pnpm', 'pm2'];
+  assert.throws(resolveCommands, /node/);
+  for (const name of names) writeFileSync(resolve(dir, name), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  assert.deepEqual(resolveCommands().trim().split('\n'), names.map(name => resolve(dir, name)));
 });
 
 test('single native deploy script follows the new-api release and rollback flow', () => {

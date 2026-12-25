@@ -4,6 +4,7 @@ import { Request } from 'express';
 import { Repository } from 'typeorm';
 import { ChatgptService } from '@/modules/chatgpt/chatgpt.service';
 import { ModelDisplayConfigService } from '@/modules/modelDisplayConfig/modelDisplayConfig.service';
+import { GlobalConfigService } from '@/modules/globalConfig/globalConfig.service';
 import { TeamService } from '@/modules/team/team.service';
 import { CanvasEntity } from '../canvas.entity';
 import { CanvasShareMemberEntity } from '../canvasShareMember.entity';
@@ -14,7 +15,7 @@ import {
   normalizeCanvasAgentTurn,
   parseCanvasAgentResponse,
 } from './canvasAgent.protocol';
-import { collectCanvasAgentImages } from './canvasAgent.vision';
+import { resolveCanvasAgentImages } from './canvasAgent.vision';
 
 @Injectable()
 export class CanvasAgentService {
@@ -24,6 +25,7 @@ export class CanvasAgentService {
     private readonly teamService: TeamService,
     private readonly chatgptService: ChatgptService,
     private readonly modelDisplayConfigService: ModelDisplayConfigService,
+    private readonly globalConfigService: GlobalConfigService,
   ) {}
 
   private async assertCanEdit(canvasId: string, userId: number): Promise<void> {
@@ -52,17 +54,33 @@ export class CanvasAgentService {
     const model = turn.model || models.text[0];
     if (!model || !models.text.includes(model)) throw new BadRequestException('请先选择后台已启用的对话模型');
     const selectedModel = chat.find((item) => item.model === model);
-    const images = await collectCanvasAgentImages(turn.context, selectedModel?.capabilities);
+    const capabilities = selectedModel?.capabilities;
+    const bases: string[] = [];
+    if (turn.context.mentions?.some((item) => item.token.startsWith('@图片'))) {
+      if (capabilities?.isMultimodal !== true && capabilities?.isArbitraryMultimodal !== true) {
+        throw new BadRequestException('当前助手模型不支持图片附件，请切换模型或移除图片引用');
+      }
+      const { localhostLink, localProxyLink } = await this.globalConfigService.getConfigs(['localhostLink', 'localProxyLink']);
+      bases.push(localhostLink, localProxyLink);
+    }
+    const { images, urls, nodeIds } = await resolveCanvasAgentImages(turn.context, capabilities, bases);
+    const referenceLimits = turn.context.mentions?.length ? {
+      image: image.map(({ model, capabilities: caps }) => ({ model, maxRefImages: caps?.maxRefImages })),
+      video: video.map(({ model, capabilities: caps }) => ({
+        model, maxRefImages: caps?.maxRefImages, maxRefVideos: caps?.maxRefVideos,
+        maxRefAudios: caps?.maxRefAudios, supportsAudioOnly: caps?.supportsAudioOnly,
+      })),
+    } : undefined;
 
     // One planning call only. Existing chatProcess resolves team payer/credentials and applies the normal chat charge.
     const output: any = await this.chatgptService.chatProcess({
       canvasId: turn.canvasId,
-      prompt: buildCanvasAgentPrompt(turn, models),
+      prompt: buildCanvasAgentPrompt(turn, models, referenceLimits),
       model,
-      systemMessage: canvasAgentSystemMessage(images.length),
+      systemMessage: canvasAgentSystemMessage(images.length, turn.context.mentions?.length ? nodeIds : undefined),
       ...(images.length ? { file_url: images } : {}),
       options: { model, enableTools: false, usingNetwork: false },
-    }, req, undefined, () => undefined, { axiosData: { canvasId: turn.canvasId }, feeDeduction: true });
+    }, req, undefined, () => undefined, { axiosData: { canvasId: turn.canvasId }, feeDeduction: true, ...(images !== urls ? { logFileUrls: urls } : {}) });
 
     // Recheck after the provider call in case editing permission changed while the model was planning.
     await this.assertCanEdit(turn.canvasId, Number(req.user?.id));

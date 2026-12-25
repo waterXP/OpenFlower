@@ -159,11 +159,11 @@ describe('canvas Seedance draft result identity', () => {
     vi.useFakeTimers(); vi.setSystemTime(now)
     const task = buildCanvasSeedanceDraftTask('node', '41', draftRow)!
     const props = { id: 'node', data: { content: video, videoGenRunId: '41', seedanceDraftTask: task }, selected: true, editable: true, currentUserId: '7' }
-    const original = shallowMount(VideoNode, { props, global: { stubs: { SvgIcon: true } } }); wrappers.push(original)
+    const original = shallowMount(VideoNode, { props, global: { renderStubDefaultSlot: true, stubs: { SvgIcon: true } } }); wrappers.push(original)
     expect(original.get('[data-seedance-final]').attributes('disabled')).toBeUndefined()
     original.get('[data-seedance-final]').trigger('click')
     expect(original.emitted('seedance-final')).toHaveLength(1)
-    const copy = shallowMount(VideoNode, { props: { ...props, id: 'copy' }, global: { stubs: { SvgIcon: true } } }); wrappers.push(copy)
+    const copy = shallowMount(VideoNode, { props: { ...props, id: 'copy' }, global: { renderStubDefaultSlot: true, stubs: { SvgIcon: true } } }); wrappers.push(copy)
     expect(copy.get('[data-seedance-final]').attributes('disabled')).toBeDefined()
   })
 })

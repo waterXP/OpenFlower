@@ -44,6 +44,7 @@ const emit = defineEmits<{
   (e: 'selectCanvas', canvasId: string): void
   (e: 'toggle-comments'): void
   (e: 'toggle-agent'): void
+  (e: 'open-history-manager'): void
   (e: 'update:share-panel-show', value: boolean): void
   (e: 'share-click'): void
   (e: 'update:team-share-active', value: boolean): void
@@ -196,11 +197,15 @@ function selectCanvas(item: CanvasSwitcherItem) {
     </div>
 
     <div class="canvas-topbar-right">
+      <button class="topbar-action topbar-clickable" type="button" @click="emit('open-history-manager')">
+        <SvgIcon icon="mdi:clock-outline" class="action-icon" />
+        <span>{{ t('canvas.leftToolbar.history') }}</span>
+      </button>
       <button v-if="!props.isShareView" class="topbar-action topbar-clickable" type="button" :aria-pressed="!!props.agentVisible" @click="emit('toggle-agent')">
         <SvgIcon icon="mdi:creation-outline" class="action-icon" />
         <span>画布助手</span>
       </button>
-      <n-tooltip v-if="!props.teamBalanceInfo || canvasFeatures.teamBalance" display-directive="show" trigger="hover" placement="bottom">
+      <n-tooltip v-if="!authStore.userInfo?.km && (!props.teamBalanceInfo || canvasFeatures.teamBalance)" display-directive="show" trigger="hover" placement="bottom">
         <template #trigger>
           <button class="topbar-action" type="button">
             <SvgIcon icon="lets-icons:lightning-fill" class="action-icon power-icon" />

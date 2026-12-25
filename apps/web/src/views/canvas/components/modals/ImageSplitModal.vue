@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { NModal, NSlider, NSpin } from 'naive-ui'
 import { t } from '@/locales'
 
@@ -30,15 +30,12 @@ const outerInset = ref(0)
 const tileInset = ref(0)
 const outputType = ref<'png' | 'jpeg'>('png')
 const outputQuality = ref(0.9)
-const previewSrc = ref('')
 const imgRef = ref<HTMLImageElement | null>(null)
-const naturalSize = ref<{ w: number; h: number }>({ w: 0, h: 0 })
-const displaySize = ref<{ w: number; h: number }>({ w: 0, h: 0 })
+const naturalSize = ref({ w: 0, h: 0 })
 const zoomScale = ref(1)
 const maskId = `split_mask_${Math.random().toString(36).slice(2, 10)}`
 const showAdvanced = ref(false)
 const autoDetecting = ref(false)
-let ro: ResizeObserver | null = null
 
 const rows = computed(() => Math.max(1, Math.min(20, Math.round(Number(rowsInput.value || 1)))))
 const cols = computed(() => Math.max(1, Math.min(20, Math.round(Number(colsInput.value || 1)))))
@@ -49,32 +46,21 @@ function clampNum(v: any, min: number, max: number) {
   return Math.max(min, Math.min(max, n))
 }
 
-function updateDisplaySize() {
+function onPreviewLoad() {
   const el = imgRef.value
   if (!el) return
-  const rect = el.getBoundingClientRect()
-  displaySize.value = { w: Math.max(0, rect.width), h: Math.max(0, rect.height) }
+  naturalSize.value = { w: el.naturalWidth, h: el.naturalHeight }
+  if (mode.value === 'auto') void runAutoDetect()
 }
 
-async function updateNaturalSize(src: string) {
+watch(() => props.src, () => {
   naturalSize.value = { w: 0, h: 0 }
-  if (!src) return
-  await new Promise<void>((resolve) => {
-    const img = new Image()
-    img.onload = () => {
-      naturalSize.value = { w: Number(img.naturalWidth || 0), h: Number(img.naturalHeight || 0) }
-      resolve()
-    }
-    img.onerror = () => resolve()
-    img.src = src
-  })
-}
+})
 
 watch(
   () => props.show,
-  async (v) => {
+  (v) => {
     if (!v) return
-    previewSrc.value = props.src || ''
     mode.value = 'auto'
     rowsInput.value = 2
     colsInput.value = 2
@@ -83,42 +69,9 @@ watch(
     outputType.value = 'png'
     outputQuality.value = 0.9
     zoomScale.value = 1
-    await updateNaturalSize(previewSrc.value)
-    await nextTick()
-    updateDisplaySize()
-    try {
-      if (!ro) {
-        ro = new ResizeObserver(() => updateDisplaySize())
-        if (imgRef.value) ro.observe(imgRef.value)
-      } else if (imgRef.value) {
-        ro.disconnect()
-        ro.observe(imgRef.value)
-      }
-    } catch {}
-  }
+  },
+  { immediate: true }
 )
-
-watch(() => props.src, async (v) => {
-  if (!props.show) return
-  previewSrc.value = v || ''
-  await updateNaturalSize(previewSrc.value)
-  await nextTick()
-  updateDisplaySize()
-})
-
-watch(() => zoomScale.value, async () => {
-  if (!props.show) return
-  await nextTick()
-  // transform 缩放不会触发 ResizeObserver
-  updateDisplaySize()
-})
-
-onBeforeUnmount(() => {
-  try { ro?.disconnect() } catch {}
-  ro = null
-})
-
-
 
 function close() {
   emit('update:show', false)
@@ -187,7 +140,7 @@ function isDarkLum(l: number, threshold: number) {
 }
 
 async function runAutoDetect() {
-  if (!props.show || !previewSrc.value) return
+  if (!props.show || !props.src) return
   if (autoDetecting.value) return
   autoDetecting.value = true
   try {
@@ -329,46 +282,24 @@ async function runAutoDetect() {
   }
 }
 
-const overlay = computed(() => {
-  const dw = displaySize.value.w
-  const dh = displaySize.value.h
-  const nw = naturalSize.value.w
-  const nh = naturalSize.value.h
-  if (!(dw > 2 && dh > 2 && nw > 2 && nh > 2)) return null
-
-  const scaleX = dw / nw
-  const scaleY = dh / nh
-  const outPx = clampNum(outerInset.value, 0, Math.min(nw, nh) / 2)
-  const tiPx = clampNum(tileInset.value, 0, Math.min(nw, nh) / 2)
-  const outX = outPx * scaleX
-  const outY = outPx * scaleY
-  const tiX = tiPx * scaleX
-  const tiY = tiPx * scaleY
-
-  const x = outX
-  const y = outY
-  const w = Math.max(0, dw - outX * 2)
-  const h = Math.max(0, dh - outY * 2)
-  const holes: Array<{ x: number; y: number; w: number; h: number }> = []
-  if (!(w > 2 && h > 2)) return { dw, dh, x, y, w, h, holes }
-
-  const ex = Math.min(tiX, w / Math.max(2, cols.value * 2))
-  const ey = Math.min(tiY, h / Math.max(2, rows.value * 2))
+// SVG 与实际切图使用相同的原图像素坐标和取整方式，缩放时由 viewBox 保持对齐。
+const tiles = computed(() => {
+  const { w, h } = naturalSize.value
+  const outer = outerInset.value
+  const inset = tileInset.value
+  const tileW = (w - 2 * outer) / cols.value
+  const tileH = (h - 2 * outer) / rows.value
+  const rects: Array<{ x: number; y: number; width: number; height: number }> = []
   for (let r = 0; r < rows.value; r++) {
     for (let c = 0; c < cols.value; c++) {
-      const cellX0 = x + (w * c) / cols.value
-      const cellY0 = y + (h * r) / rows.value
-      const cellX1 = x + (w * (c + 1)) / cols.value
-      const cellY1 = y + (h * (r + 1)) / rows.value
-      const hx = cellX0 + ex
-      const hy = cellY0 + ey
-      const hw = Math.max(0, (cellX1 - cellX0) - ex * 2)
-      const hh = Math.max(0, (cellY1 - cellY0) - ey * 2)
-      if (hw > 2 && hh > 2) holes.push({ x: hx, y: hy, w: hw, h: hh })
+      const x = outer + Math.round(c * tileW) + inset
+      const y = outer + Math.round(r * tileH) + inset
+      const width = outer + Math.round((c + 1) * tileW) - inset - x
+      const height = outer + Math.round((r + 1) * tileH) - inset - y
+      if (width > 2 && height > 2) rects.push({ x, y, width, height })
     }
   }
-
-  return { dw, dh, x, y, w, h, holes }
+  return rects
 })
 </script>
 
@@ -422,40 +353,29 @@ const overlay = computed(() => {
       <!-- preview -->
       <div class="absolute inset-0 pt-[64px] pb-[110px] px-5">
         <div class="relative w-full h-full flex items-center justify-center overflow-hidden">
-          <div v-if="previewSrc" class="relative inline-block origin-center" :style="{ transform: `scale(${zoomScale})` }">
+          <div v-if="props.src" class="relative inline-block origin-center" :style="{ transform: `scale(${zoomScale})` }">
             <div class="relative max-w-full max-h-full shadow-[0_20px_60px_rgba(0,0,0,0.5)] rounded-[4px] overflow-hidden">
-              <img ref="imgRef" crossorigin="anonymous" :src="previewSrc" class="block max-w-full max-h-[400px] object-contain" @load="() => { updateDisplaySize(); if (mode==='auto') { try { runAutoDetect() } catch {} } }" />
+              <img :key="props.src" ref="imgRef" crossorigin="anonymous" :src="props.src" class="block max-w-full max-h-[400px] object-contain" @load="onPreviewLoad" />
+              <svg
+                v-if="naturalSize.w && naturalSize.h"
+                class="absolute inset-0 w-full h-full pointer-events-none"
+                :viewBox="`0 0 ${naturalSize.w} ${naturalSize.h}`"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <defs>
+                  <mask :id="maskId">
+                    <rect width="100%" height="100%" fill="white" />
+                    <rect v-for="(tile, i) in tiles" :key="i" v-bind="tile" fill="black" />
+                  </mask>
+                </defs>
+                <rect width="100%" height="100%" fill="rgba(10,10,15,0.65)" :mask="`url(#${maskId})`" />
+                <g v-for="(tile, i) in tiles" :key="i" fill="none" shape-rendering="crispEdges">
+                  <rect v-bind="tile" stroke="black" stroke-opacity="0.75" stroke-width="3" vector-effect="non-scaling-stroke" />
+                  <rect v-bind="tile" stroke="white" stroke-width="1" stroke-dasharray="5 4" vector-effect="non-scaling-stroke" />
+                </g>
+              </svg>
             </div>
-            <svg
-              v-if="overlay"
-              class="absolute inset-0 w-full h-full pointer-events-none"
-              :viewBox="`0 0 ${overlay.dw} ${overlay.dh}`"
-              preserveAspectRatio="none"
-            >
-              <defs>
-                <mask :id="maskId">
-                  <rect x="0" y="0" :width="overlay.dw" :height="overlay.dh" fill="white" />
-                  <rect v-for="(h, i) in overlay.holes" :key="`m-${i}`" :x="h.x" :y="h.y" :width="h.w" :height="h.h" fill="black" />
-                </mask>
-              </defs>
-
-              <rect x="0" y="0" :width="overlay.dw" :height="overlay.dh" fill="rgba(10,10,15,0.65)" :mask="`url(#${maskId})`" />
-
-              <rect
-                v-for="(h, i) in overlay.holes"
-                :key="`b-${i}`"
-                :x="h.x"
-                :y="h.y"
-                :width="h.w"
-                :height="h.h"
-                fill="none"
-                stroke="rgba(255,255,255,0.6)"
-                stroke-width="1"
-                stroke-dasharray="5 4"
-                vector-effect="non-scaling-stroke"
-                shape-rendering="crispEdges"
-              />
-            </svg>
             <div v-if="autoDetecting" class="absolute inset-0 flex items-center justify-center bg-black/30 backdrop-blur-[2px]">
               <div class="px-3 py-2 rounded-xl bg-black/70 border border-white/10 flex items-center gap-2">
                 <NSpin size="small" />

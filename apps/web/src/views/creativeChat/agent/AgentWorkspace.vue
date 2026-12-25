@@ -148,7 +148,7 @@ async function loadModels() {
   catalogError.value = ''
   try {
     await auth.getglobalConfig()
-    const result = await loadAgentCatalog(auth.globalConfig, auth.userInfo.km?.hasModelPreferences)
+    const result = await loadAgentCatalog(auth.globalConfig, auth.userInfo.km?.hasModelPreferences, !!auth.userInfo.km)
     if (version !== catalogVersion) return
     models.value = result.models
     if (result.errors.length) catalogError.value = `${result.errors.join('、')}模型目录暂时不可用，可以点击重试`

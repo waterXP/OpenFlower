@@ -45,7 +45,7 @@ describe('runtime security', () => {
     expect(runtimeSwaggerEnabled({ OPENFLOWER_SWAGGER_ENABLED: 'false', OPENMOSAIC_SWAGGER_ENABLED: 'true' })).toBe(false);
     expect(parseCorsOrigins({ OPENMOSAIC_CORS_ORIGINS: 'https://legacy.example' })).toEqual(['https://legacy.example']);
     expect(parseCorsOrigins({ NODE_ENV: 'production', OPENFLOWER_CORS_ORIGINS: '', OPENMOSAIC_CORS_ORIGINS: 'https://legacy.example' })).toEqual([]);
-    expect(resolveAdminBootstrap({ OPENMOSAIC_ADMIN_EMAIL: 'admin@example.com', OPENMOSAIC_ADMIN_PASSWORD: 'long-legacy-password' })).toEqual({ email: 'admin@example.com', password: 'long-legacy-password' });
+    expect(resolveAdminBootstrap({ OPENMOSAIC_ADMIN_EMAIL: 'admin@example.com', OPENMOSAIC_ADMIN_PASSWORD: 'long-legacy-password' })).toEqual({ email: 'admin@example.com', username: 'admin', password: 'long-legacy-password' });
     expect(() => resolveAdminBootstrap({ OPENFLOWER_ADMIN_EMAIL: 'new@example.com', OPENMOSAIC_ADMIN_PASSWORD: 'long-legacy-password' })).toThrow(/together/);
     expect(resolveAdminBootstrap({ OPENFLOWER_ADMIN_EMAIL: '', OPENFLOWER_ADMIN_PASSWORD: '', OPENMOSAIC_ADMIN_EMAIL: 'admin@example.com', OPENMOSAIC_ADMIN_PASSWORD: 'long-legacy-password' })).toBeNull();
   });

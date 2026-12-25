@@ -64,7 +64,7 @@ export class AudioSettlementService implements OnModuleInit, OnModuleDestroy {
       if (!balance) throw new Error('缺失当前用户账户记录');
       const member = Number(balance[keys.member] || 0), base = Number(balance[keys.base] || 0);
       if (![member, base].every(value => Number.isSafeInteger(value) && value >= 0)) throw new Error('音频积分余额无效');
-      if ((balance.packageId ? member + base : base) < price) throw new Error('账户余额不足，无法完成扣费');
+      if ((balance.packageId ? member + base : base) < price) throw new Error('可用积分不足');
       const memberAmount = balance.packageId ? Math.min(member, price) : 0;
       const baseAmount = price - memberAmount;
       const changes = [

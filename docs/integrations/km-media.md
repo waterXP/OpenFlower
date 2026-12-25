@@ -16,7 +16,11 @@
 | `KM_MODEL_PREFERENCES` | 可选的个人模型清单。按 `users.kmSubject` 匹配认证平台、组织和用户，留空或未匹配的用户沿用组织目录 |
 | `MODELSELL_CREDENTIAL_ENCRYPTION_KEY` | 复用项目已有服务端加密密钥，保持稳定。不要覆盖已有环境的密钥 |
 
-数据库需要 [KmIdentity 迁移](../../apps/api/src/migrations/1795600000000-KmIdentity.ts)。在开发环境启用表结构同步时可由 TypeORM 创建字段。生产按仓库迁移流程执行，禁止启用开发同步。切换认证平台根地址会改变身份映射，先确认部署环境。登录保护沿用原 Turnstile 配置，将 Web 和管理端使用的验证域名填入 `OPENFLOWER_TURNSTILE_HOSTNAMES`，多个主机名用英文逗号分隔，不含协议和端口，未配置时沿用 openflower.cc。
+数据库需要 [KmIdentity 迁移](../../apps/api/src/migrations/1795600000000-KmIdentity.ts)。在开发环境启用表结构同步时可由 TypeORM 创建字段。生产按仓库迁移流程执行，禁止启用开发同步。切换认证平台根地址会改变身份映射，先确认部署环境。
+
+默认关闭 Turnstile，保留 Redis 限流。5 分钟内，同一来源的第 10 次登录请求，或同一来源对同一账号的第 4 次登录请求起，接口返回 HTTP 429、`Retry-After` 秒数和剩余等待时间。窗口从第一次请求开始，重试不延长窗口。计数包含成功的请求，钉钉扫码发起和回调也计入来源次数。在本机反向代理上用真实客户端地址覆盖 `X-OpenFlower-Client-IP`，避免所有用户共用代理地址的额度。
+
+需要恢复人机验证时，将 `OPENFLOWER_TURNSTILE_ENABLED` 设为 `true`，配置 `OPENFLOWER_TURNSTILE_SITE_KEY`、`OPENFLOWER_TURNSTILE_SECRET_KEY` 和 `OPENFLOWER_TURNSTILE_HOSTNAMES`。多个主机名用英文逗号分隔，不含协议和端口。仅填写密钥不会启用验证。
 
 **实现位置**
 
@@ -54,7 +58,11 @@ KM_MODEL_PREFERENCES='{"<kmSubject>":{"chat":["deepseek-flash-official"],"image"
 
 千问 Image 2.0 标准版、Seedream 5 图片生成和没有可复用链接的 Seedance 视频生成采用相同的本地参考图处理方式。服务端只读取 `localhostLink` 或 `localProxyLink` 指向的本机或内网 IP 下的 `/service_file/` 图片，将其作为完整的 Data URL 提交。其他公网链接、已有 Data URL 和 Seedance 的 `asset://` 引用沿用原值。画布和任务记录仍保存原地址。本地图片支持 PNG、JPEG、WebP，千问单张最多 10 MB，其他模型单张须小于 30 MB。为限制单次请求的内存使用，OpenFlower 将本次读取的原图总大小限制在 64 MB 以内。
 
+Seedance 2.0、2.0 Fast 和 2.5 通过 KM 网关提交时，服务端在原生参数校验后读取同一范围内的本地 MP4、MOV、MP3 和 WAV 文件。网关请求的 `video_url.url` 和 `audio_url.url` 保留完整的 MIME 前缀和 Base64 内容。画布、历史记录、公网链接及已有的 `asset://` 引用保持不变。包含图片、音频、视频和其他参数的 JSON 请求总大小不得超过 64 MB，超过时需减少或压缩素材。此转换仅适用于 KM 网关。
+
 服务端发起生成时，按当前会话和组织从 `/api/aiznt/list` 返回的前 10 条记录中选择首个已启用且未脱敏的 Key。费用由 AI-PaaS 结算，已接入路径跳过本地积分。缺少 Key、模型无权限或支付人和登录人不一致时拒绝提交。图片、视频队列仅携带随机引用，凭证在 Redis 中加密保存两小时，过期后无法再凭此引用查询上游。对话使用当前请求的凭证。
+
+KM 账号不展示本地积分、购买套餐或兑换入口。视频生成面板中的分辨率由所选模型决定。节点工具栏的「高清」会把已有视频提交给独立的超分辨率服务，需先取得成片。该服务、独立图片处理工具、批量绘图、音乐、音色管理和 3D 建模尚未接入 KM，前端隐藏相关操作，后端拒绝使用本地服务凭证提交。音频工作室保留已接入的文字转语音和语音转文字。
 
 2026-12-20 只读核对的测试组织可匹配 106 个对话、12 个图片和 3 个视频模型。实际可用数随组织、上游目录和本地开关变化。其中 87 个走 Chat Completions，19 个走 Messages。普通对话保留自由文本和多轮消息，不强制 KM Media 结构化任务使用的 JSON 输出。上游返回用量时优先采用，缺失时兼容接口保留估算标记。图片、视频的默认请求已用 KM Media 网关适配器离线核对。目录匹配不代表所有模型和参数都通过了付费实测。
 

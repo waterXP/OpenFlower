@@ -405,6 +405,9 @@ export default {
       upload: '上傳',
       download: '下載',
       hd: '高清',
+      videoEnhance: '畫質提升',
+      videoEnhanceHint: '將現有影片轉成新的高畫質副本，另行計費。',
+      videoEnhanceGuide: '先上傳或產生影片，再從節點工具列選擇「畫質提升」和目標解析度。',
       upscale2x: '放大 2x',
       upscale4x: '放大 4x',
       segment: '去背',
@@ -507,6 +510,11 @@ export default {
       confirmExpand: '確認擴圖',
       uploadFailed: '上傳失敗，已使用本地暫存圖',
       cropFailed: '裁切失敗，請重試',
+    },
+    collage: {
+      ratio: '比例',
+      addHint: '若要加入圖片，請回到畫布，將圖片節點連到同一個拼圖節點。',
+      loadFailed: '圖片載入失敗，請檢查原圖後重新開啟拼圖。',
     },
     split: {
       title: '切圖/分割圖片',

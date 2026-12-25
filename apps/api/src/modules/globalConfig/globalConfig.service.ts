@@ -1,3 +1,4 @@
+import { deploymentOss } from '@/config/deployment-oss';
 import { UserService } from './../user/user.service';
 import { ModelsService } from './../models/models.service';
 import { ChatLogEntity } from './../chatLog/chatLog.entity';
@@ -100,6 +101,14 @@ export class GlobalConfigService implements OnModuleInit {
       if (cur.configKey && !isRetiredWechatConfig(cur.configKey)) prev[cur.configKey] = cur.configVal;
       return prev;
     }, { ...DISABLED_WECHAT_LOGIN });
+
+    // Only the upload route and public origin belong in the shared config cache.
+    const oss = deploymentOss();
+    if (oss) {
+      Object.assign(this.globalConfigs, {
+        storageStatus: '1', storageType: 'ali', aliOssStatus: '1', aliOssAcceleratedDomain: oss.cdnOrigin,
+      });
+    }
 
     await this.ensureDefaultConfigs({
       emailLoginStatus: '0',

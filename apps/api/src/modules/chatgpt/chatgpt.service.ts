@@ -1,3 +1,4 @@
+import { assertPlatformToolAllowed } from '../auth/km-billing';
 import { kmConnection, kmContext } from '../auth/km-models';
 import { UploadService } from './../upload/upload.service';
 import { UserService } from './../user/user.service';
@@ -128,13 +129,7 @@ export class ChatgptService implements OnModuleInit {
     KeyvRedis = KeyvRedis?.default ? KeyvRedis.default : KeyvRedis;
     Keyv = Keyv?.default ? Keyv.default : Keyv;
     const { ChatGPTAPI, ChatGPTError, ChatGPTUnofficialProxyAPI } = chatgpt;
-    /* get custom set default config */
-    const port = +process.env.REDIS_PORT;
-    const host = process.env.REDIS_HOST;
-    const password = process.env.REDIS_PASSWORD;
-    const username = process.env.REDIS_USERNAME || process.env.REDIS_USER;
-    const redisUrl = `redis://${username || ''}:${password || ''}@${host}:${port}`;
-    const store = new KeyvRedis(redisUrl);
+    const store = new KeyvRedis(this.configService.getOrThrow('redis'));
     /* 第三方 ChatGPT 客户端使用的消息存储 */
     const messageStore = new Keyv({ store, namespace: 'rocketai-chatlog' });
     this.conversationStore = new ConversationStore({ store: messageStore, namespace: 'chat' });
@@ -321,6 +316,8 @@ ${baseRules}`;
       feeDeduction?: boolean;
       wishCustomSystemMessage?: string;
       hideResAxun?: boolean;
+      /** Original upload URLs when the server inlines local images for the provider. */
+      logFileUrls?: string[];
     } = {
       axiosData: {},
       feeDeduction: true,
@@ -564,7 +561,9 @@ ${baseRules}`;
        * @description:获取文件类型
        */
       const fileUrls = Array.isArray(body.file_url) ? body.file_url.filter(Boolean) : body.file_url ? [body.file_url] : [];
-      const fileContent = fileUrls.length ? fileUrls : undefined;
+      // fileContent is one LONGTEXT column. mysql2 expands a raw array into separate SQL values.
+      const logUrls = arguParams.logFileUrls ?? fileUrls;
+      const fileContent = logUrls.length > 1 ? JSON.stringify(logUrls) : logUrls[0];
       let fileType: undefined | string = undefined;
       const multimodalBlocks = fileUrls.map((url) => buildMultimodalContentBlock(url)).filter((block) => Boolean(block));
       if (fileUrls.length) {
@@ -1027,10 +1026,16 @@ ${baseRules}`;
       } catch (error) {
         const code = error?.response?.status || 400;
         const status = error?.response?.status || error?.statusCode || 400;
+        if (km && response && status !== 402) {
+          Logger.warn('Chat reply processing failed after model completion', 'ChatgptService');
+          const message = '模型已返回结果，但处理回复时出错，请先检查对话记录';
+          if (res) return res.write(JSON.stringify({ message, code: HttpStatus.INTERNAL_SERVER_ERROR }));
+          throw new HttpException(message, HttpStatus.INTERNAL_SERVER_ERROR);
+        }
         Logger.warn(`Chat completion failed (HTTP ${status})`, 'ChatgptService');
 
         if (km) {
-          const message = status === 402 ? 'AI-PaaS 余额不足' : 'AI-PaaS 对话调用失败，请检查模型权限或稍后重试';
+          const message = status === 402 ? '额度不足，请检查剩余额度' : 'AI-PaaS 对话调用失败，请检查模型权限或稍后重试';
           if (res) return res.write(JSON.stringify({ message, code: status }));
           throw new HttpException(message, status === 402 ? 402 : 502);
         }
@@ -1104,6 +1109,7 @@ ${baseRules}`;
   }
 
   async draw(body: ChatDrawDto, req: Request) {
+    assertPlatformToolAllowed(req);
     /* 敏感词检测 */
     await this.badwordsService.checkBadWords(body.prompt, req.user.id);
     await this.userService.checkUserStatus(req.user);

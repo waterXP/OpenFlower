@@ -28,14 +28,14 @@ function update(value: KmImageOptions) {
       <NInput :value="options.negativePrompt" :maxlength="500" :disabled="disabled" placeholder="描述不希望出现的内容"
         @update:value="negativePrompt => update({ negativePrompt })" />
     </label>
-    <label v-if="capabilities.supportsPromptExpansion" class="toggle">提示词改写
+    <label v-if="capabilities.supportsPromptExpansion"><span>提示词改写</span>
       <NSwitch size="small" :value="options.promptExpansion" :disabled="disabled" @update:value="promptExpansion => update({ promptExpansion })" />
     </label>
-    <label v-if="capabilities.supportsTransparentBackground && capabilities.outputFormats?.includes('png')" class="toggle">透明背景
+    <label v-if="capabilities.supportsTransparentBackground && capabilities.outputFormats?.includes('png')"><span>透明背景</span>
       <NSwitch size="small" :value="options.background === 'transparent'" :disabled="disabled"
         @update:value="v => update({ background: v ? 'transparent' : 'opaque' })" />
     </label>
-    <label v-if="capabilities.supportsWatermark" class="toggle">AI 生成水印
+    <label v-if="capabilities.supportsWatermark"><span>AI 生成水印</span>
       <NSwitch size="small" :value="options.watermark" :disabled="disabled" @update:value="watermark => update({ watermark })" />
     </label>
   </div>
@@ -43,7 +43,6 @@ function update(value: KmImageOptions) {
 
 <style scoped>
 .km-image-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; grid-column: 1 / -1; padding: 4px 0; font-size: 12px; }
-label { display: grid; gap: 6px; min-width: 0; }
+label { display: grid; grid-template-rows: auto 1fr; place-items: center start; gap: 6px; min-width: 0; }
 .wide { grid-column: 1 / -1; }
-.toggle { display: flex; align-items: center; justify-content: space-between; }
 </style>

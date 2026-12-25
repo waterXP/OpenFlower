@@ -1,3 +1,4 @@
+import { assertPlatformToolAllowed } from '../auth/km-billing';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { CramiEntity } from './crami.entity';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -146,6 +147,7 @@ export class CramiService {
 
   /* 使用卡密 */
   async useCrami(req: Request, body: UseCramiDto) {
+    assertPlatformToolAllowed(req);
     const { id } = req.user;
     return this.cramiEntity.manager.transaction(async manager => {
       if (typeof body.code !== 'string' || !body.code.trim()) throw new HttpException('请输入有效卡密', HttpStatus.BAD_REQUEST);

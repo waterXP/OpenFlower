@@ -5,7 +5,9 @@ import type {
 	GenericAbortSignal,
 } from 'axios'
 import request from './axios'
+import { showErrorOnce } from './feedback'
 import { useAuthStore } from '@/store'
+import { syncRequestToken } from '@/store/modules/auth/helper'
 import { isTurnstileChallenge } from '@openflower/ui/auth-turnstile'
 
 export interface HttpOption {
@@ -36,6 +38,14 @@ function hasWhitePath(path: string) {
 	return homePagePath.some((item) => path.includes(item))
 }
 
+// A guest request or an older session can finish after a successful login.
+function shouldHandleUnauthorized(config: AxiosResponse['config'] | undefined, auth: ReturnType<typeof useAuthStore>) {
+	const token = syncRequestToken(auth)
+	// Guest requests can still fail while the sign-in dialog is handling authentication.
+	if (!token && auth.loginDialog) return false
+	return config?.headers?.Authorization === (token ? `Bearer ${token}` : undefined)
+}
+
 function http<T = any>({
 	url,
 	data,
@@ -54,7 +64,7 @@ function http<T = any>({
 
 		if ((code >= 200 && code < 300) || !code) return res.data
 
-		if (code === 401) {
+		if (code === 401 && shouldHandleUnauthorized(res.config, authStore)) {
 			authStore.removeToken()
 			window.location.reload()
 		}
@@ -69,6 +79,8 @@ function http<T = any>({
 		if (url.startsWith('/auth/km/')) throw new Error(data?.message || '登录请求失败，请重试')
 		if (error.response?.status === 401) {
 			const authStore = useAuthStore()
+			if (!shouldHandleUnauthorized(error.config ?? error.response.config, authStore))
+				throw new Error(data?.message || error.message || 'Error')
 			authStore.removeToken()
 			if (!hasWhitePath(error.request?.responseURL)) {
 				if (authStore.loadInit) authStore.setLoginDialog(true)
@@ -77,7 +89,9 @@ function http<T = any>({
 			}
 			last401ErrorTimestamp = Date.now()
 		} else if (data && !data.success) {
-			window.$message?.error(data.message || '请求接口错误！')
+			const message = data.message || '请求接口错误！'
+			showErrorOnce(message)
+			throw new Error(message)
 		}
 		throw new Error(data?.message || error.message || 'Error')
 	}

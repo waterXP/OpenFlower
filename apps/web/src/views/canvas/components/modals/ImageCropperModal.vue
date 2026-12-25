@@ -10,6 +10,8 @@ const props = defineProps<{
   src: string
   title?: string
   mode?: 'crop' | 'expand'
+  expandQualities?: string[]
+  expandRatios?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -19,7 +21,7 @@ const emit = defineEmits<{
 
 const cropperRef = ref<any>(null)
 const loading = ref(false)
-const ratioMode = ref<'free'|'1:1'|'4:3'|'3:4'|'16:9'|'9:16'|'2:3'|'3:2'>('1:1')
+const ratioMode = ref('1:1')
 const outputType = ref<'png'|'jpeg'>('png')
 const outputQuality = ref(0.9)
 const innerSrc = ref('')
@@ -27,22 +29,11 @@ const imageAspect = ref(1)
 const imageSize = ref<{ width: number; height: number }>({ width: 0, height: 0 })
 const isExpand = computed(() => props.mode === 'expand')
 
-const ratioOptions: Array<{ label: string; value: typeof ratioMode.value }> = [
-  { label: '1:1', value: '1:1' },
-  { label: '4:3', value: '4:3' },
-  { label: '3:4', value: '3:4' },
-  { label: '16:9', value: '16:9' },
-  { label: '9:16', value: '9:16' },
-  { label: '2:3', value: '2:3' },
-  { label: '3:2', value: '3:2' },
-  { label: t('canvas.cropper.free'), value: 'free' },
-]
-const ratioDropdownOptions = computed(() => ratioOptions.map(opt => ({ label: opt.label, key: opt.value })))
-const qualityOptions = [
-  { label: '2K', key: '2K' },
-  { label: '4K', key: '4K' },
-]
-const expandQuality = ref<'2K' | '4K'>('2K')
+const cropRatios = ['1:1', '4:3', '3:4', '16:9', '9:16', '2:3', '3:2', 'free']
+const ratios = computed(() => isExpand.value ? props.expandRatios || [] : cropRatios)
+const ratioDropdownOptions = computed(() => ratios.value.map(key => ({ key, label: key === 'free' ? t('canvas.cropper.free') : key })))
+const qualityOptions = computed(() => (props.expandQualities || []).map(key => ({ key, label: key })))
+const expandQuality = ref('')
 const fixed = ref(false)
 const fixedNumber = ref<[number, number]>([1, 1])
 const ratioNumber = computed<[number, number]>(() => {
@@ -91,16 +82,18 @@ const autoCropHeight = computed(() => {
   return Math.max(120, height)
 })
 
-const canConfirm = computed(() => !!innerSrc.value)
+const canConfirm = computed(() => !!innerSrc.value && ratios.value.includes(ratioMode.value)
+  && (!isExpand.value || props.expandQualities?.includes(expandQuality.value)))
 
 watch(() => props.show, (v) => {
   if (v) {
     innerSrc.value = props.src || ''
     loading.value = false
+    if (!ratios.value.includes(ratioMode.value)) ratioMode.value = ratios.value[0] || ''
     if (isExpand.value) {
       fixedNumber.value = ratioNumber.value
       fixed.value = true
-      expandQuality.value = '2K'
+      expandQuality.value = props.expandQualities?.[0] || ''
     } else {
       fixed.value = false
     }
@@ -133,12 +126,11 @@ function close() {
 }
 
 function handleRatioSelect(key: string | number) {
-  ratioMode.value = String(key) as any
+  if (ratios.value.includes(String(key))) ratioMode.value = String(key)
 }
 
 function handleQualitySelect(key: string | number) {
-  const v = String(key)
-  expandQuality.value = v === '4K' ? '4K' : '2K'
+  if (props.expandQualities?.includes(String(key))) expandQuality.value = String(key)
 }
 
 function applyExpandRatio() {
@@ -187,6 +179,7 @@ function clearFixed() {
 }
 
 function onCropperPointerDown(e: MouseEvent | TouchEvent) {
+  if (isExpand.value) return
   const type = getHandleTypeFromEventTarget(e.target)
   if (!type) return
   if (type === 'corner') setFixedByCurrentCrop()
@@ -315,7 +308,7 @@ async function confirmCrop() {
         <NDropdown trigger="click" :options="ratioDropdownOptions" @select="handleRatioSelect">
           <button class="w-[120px] h-9 rounded-full bg-[#1f1f1f] hover:bg-[#2a2a2a] transition-colors flex items-center justify-center gap-1 shadow-md text-sm text-white">
             <SvgIcon icon="tabler:aspect-ratio" class="text-white text-base" />
-            <span>{{ t('canvas.cropper.ratio') }}</span>
+            <span>{{ isExpand ? ratioMode : t('canvas.cropper.ratio') }}</span>
           </button>
         </NDropdown>
         <NDropdown v-if="isExpand" trigger="click" :options="qualityOptions" @select="handleQualitySelect">

@@ -8,7 +8,6 @@ import {
   GridOutline,
   ScanOutline,
   AlbumsOutline,
-  TimeOutline,
   ChatbubbleEllipsesOutline,
   FolderOutline,
   HandLeftOutline,
@@ -23,8 +22,10 @@ import {
 } from '@vicons/ionicons5'
 
 const props = defineProps<{
+  platformTools?: boolean
   isPanMode: boolean
   spacePressed: boolean
+  hasTemplates?: boolean
   layerPanelVisible?: boolean
 }>()
 
@@ -41,7 +42,6 @@ const emit = defineEmits<{
   (e: 'add-music'): void
   (e: 'open-template-gallery'): void
   (e: 'open-asset-manager'): void
-  (e: 'open-history-manager'): void
   (e: 'add-comment'): void
   (e: 'toggle-pan-mode'): void
   (e: 'toggle-layer-panel'): void
@@ -95,11 +95,11 @@ const emit = defineEmits<{
           <n-icon size="16"><ImageOutline /></n-icon>
           <span class="text-sm font-medium">{{ t('canvas.leftToolbar.generateImage') }}</span>
         </div>
-        <div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click="emit('add-image')">
+        <div v-if="platformTools" class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click="emit('add-image')">
           <n-icon size="16"><ScanOutline /></n-icon>
           <span class="text-sm font-medium">{{ t('canvas.leftToolbar.hdImage') }}</span>
         </div>
-        <div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click="emit('add-image')">
+        <div v-if="platformTools" class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click="emit('add-image')">
           <n-icon size="16"><ShapesOutline /></n-icon>
           <span class="text-sm font-medium">{{ t('canvas.leftToolbar.segment') }}</span>
         </div>
@@ -119,7 +119,7 @@ const emit = defineEmits<{
           <n-icon size="16"><VideocamOutline /></n-icon>
           <span class="text-sm font-medium">{{ t('canvas.leftToolbar.generateVideo') }}</span>
         </div>
-        <div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click="emit('add-video-hd')">
+        <div v-if="canvasFeatures.videoEnhance && platformTools" class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click="emit('add-video-hd')">
           <n-icon size="16"><ScanOutline /></n-icon>
           <span class="text-sm font-medium">{{ t('canvas.leftToolbar.hdVideo') }}</span>
         </div>
@@ -139,7 +139,7 @@ const emit = defineEmits<{
         </div>
       </template>
       <div class="flex flex-col gap-1 p-2 bg-white/90 dark:bg-[#181818]/90 backdrop-blur-md rounded-xl shadow-xl ml-4 min-w-[160px]">
-        <div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click="emit('show-dev-tip', '音频克隆')">
+        <div v-if="platformTools" class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click="emit('show-dev-tip', '音频克隆')">
           <n-icon size="16"><ChatbubbleEllipsesOutline /></n-icon>
           <span class="text-sm font-medium">{{ t('canvas.leftToolbar.audioClone') }}</span>
         </div>
@@ -149,14 +149,14 @@ const emit = defineEmits<{
         </div>
         <div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click="emit('add-music')">
           <n-icon size="16"><MusicalNotesOutline /></n-icon>
-          <span class="text-sm font-medium">{{ t('canvas.leftToolbar.generateMusic') }}</span>
+          <span class="text-sm font-medium">{{ platformTools ? t('canvas.leftToolbar.generateMusic') : t('canvas.leftToolbar.audioNode') }}</span>
         </div>
       </div>
     </n-popover>
 
-    <n-tooltip placement="right">
+    <n-tooltip v-if="props.hasTemplates" placement="right">
       <template #trigger>
-        <n-button quaternary circle @click="emit('open-template-gallery')">
+        <n-button quaternary circle :aria-label="t('canvas.leftToolbar.template')" @click="emit('open-template-gallery')">
           <n-icon size="20"><GridOutline /></n-icon>
         </n-button>
       </template>
@@ -172,15 +172,6 @@ const emit = defineEmits<{
         </n-button>
       </template>
       {{ t('canvas.leftToolbar.asset') }}
-    </n-tooltip>
-
-    <n-tooltip placement="right">
-      <template #trigger>
-        <n-button quaternary circle @click="emit('open-history-manager')">
-          <n-icon size="20"><TimeOutline /></n-icon>
-        </n-button>
-      </template>
-      {{ t('canvas.leftToolbar.history') }}
     </n-tooltip>
 
     <n-tooltip v-if="canvasFeatures.commentEntries" placement="right">

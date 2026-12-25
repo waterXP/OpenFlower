@@ -1,3 +1,5 @@
+import type { CanvasAgentMention } from '@/api/canvasAgent'
+
 /** Narrow, sequential canvas commands. Mutations belong to the existing UI/collaboration adapters. */
 export type CanvasAgentNodeType = 'text' | 'image' | 'video' | 'music' | 'note'
 type ActionBase = { id: string }
@@ -19,7 +21,7 @@ export type CanvasAgentToolResult = {
   data?: Record<string, unknown>
 }
 export type CanvasAgentScope = { userId: string; canvasId: string; runId: string }
-export type CanvasAgentExecutionOptions = CanvasAgentScope & { signal?: AbortSignal }
+export type CanvasAgentExecutionOptions = CanvasAgentScope & { signal?: AbortSignal; mentions?: CanvasAgentMention[] }
 export type CanvasAgentCommandContext = CanvasAgentExecutionOptions & {
   actionId: string
   /** Async adapters must call this immediately before each actual canvas write. */
@@ -396,7 +398,7 @@ export function createCanvasAgentExecutor(deps: CanvasAgentDependencies) {
     // Snapshot at call time; callers must not be able to change a queued instruction.
     let snapshot: unknown[]
     try { snapshot = JSON.parse(JSON.stringify(actions)) } catch { snapshot = [null] }
-    const scope = { ...options }
+    const scope = { ...options, mentions: options.mentions?.map(({ token, nodeId }) => ({ token, nodeId })) }
     const next = queue.then(() => executeBatch(snapshot, scope))
     queue = next.then(() => undefined, () => undefined)
     return next

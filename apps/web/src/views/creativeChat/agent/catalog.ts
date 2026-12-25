@@ -16,6 +16,7 @@ export function choosePlanner(choices: { value: string }[], current: string, km:
 export async function loadAgentCatalog(
   config: Record<string, any>,
   hasModelPreferences = false,
+  km = false,
 ): Promise<{ models: AgentModel[]; errors: string[] }> {
   const scenes = ['chat', 'image', 'video'] as const
   const responses = await Promise.allSettled([
@@ -78,7 +79,7 @@ export async function loadAgentCatalog(
       if (!disabledReason) preferred = false
     }
   })
-  if (hasModelPreferences) return { models, errors }
+  if (hasModelPreferences || km) return { models, errors }
   // These are the versioned adapters actually exposed by the site's existing workbenches.
   models.push({
     key: 'create_music:suno-v6',

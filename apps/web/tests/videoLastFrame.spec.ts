@@ -64,7 +64,7 @@ describe('returned video last frame', () => {
   it('shows the returned frame on the canvas without changing reference materials', () => {
     const wrapper = shallowMount(VideoNode, {
       props: { id: 'node', data: { content: 'https://example.com/video.mp4', lastFrameUrl: frame }, selected: true, editable: true },
-      global: { stubs: { SvgIcon: true } },
+      global: { renderStubDefaultSlot: true, stubs: { SvgIcon: true } },
     })
     wrappers.push(wrapper)
     expect(wrapper.get('a').attributes('href')).toBe(frame)

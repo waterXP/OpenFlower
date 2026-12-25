@@ -93,7 +93,7 @@ Deploy the API and Web together. The `SeedSeedream55ModelDisplayConfig1794700800
 - [Modelsell integration](docs/integrations/modelsell.md): optional SSO, site authorization, and user credentials.
 - [Brand migration](docs/migration/openflower-branding.md): compatibility of directories, configuration, and external interfaces for existing installations.
 
-The production API runs historical TypeORM migrations at startup. Existing installations must retain their migration records. **A new, empty production database cannot yet run this historical migration chain directly**; its initialization baseline must be established and verified separately. Production Compose files are deployment templates, not a complete one-command installer for an empty database. Upgrading Node / NestJS does not require upgrading MySQL at the same time; assess the database server version for each deployment.
+The production API runs TypeORM migrations at startup. Empty MySQL databases start with `FreshInstall1795686400001` to create the schema and seed defaults. Existing installations continue from their recorded migration history. Preserve the `migrations` table and [check the target and migration plan](docs/maintenance/database.md) before the first deployment. Evaluate MySQL upgrades separately from Node and NestJS upgrades.
 
 ## Contributing and security
 

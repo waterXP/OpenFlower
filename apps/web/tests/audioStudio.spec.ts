@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AudioStudio from '../src/views/audio/index.vue'
 
 const mocks = vi.hoisted(() => ({ fetchAudioModels: vi.fn(), fetchAudioGenerations: vi.fn(), fetchAudioGeneration: vi.fn(), fetchAudioVoices: vi.fn(), createAudioVoice: vi.fn(), createAudioGeneration: vi.fn(), createAudioTranscription: vi.fn(), createAudioChat: vi.fn(), deleteAudioGeneration: vi.fn(), deleteAudioVoice: vi.fn(), fetchAudioVoice: vi.fn(), updateAudioVoice: vi.fn(), syncAudioVoices: vi.fn() }))
+const auth = vi.hoisted(() => ({ userInfo: { km: null as object | null } }))
+vi.mock('@/store', () => ({ useAuthStore: () => auth }))
 const routerPush = vi.hoisted(() => vi.fn())
 const supplierSwitching = vi.hoisted(() => vi.fn())
 const modeState = vi.hoisted(() => ({ status: null as any }))
@@ -42,6 +44,7 @@ function createWrapper() {
 function modeButton(wrapper: ReturnType<typeof mount>, name: string) { return wrapper.findAll('.mode-grid button').find(button => button.text() === name)! }
 
 beforeEach(() => {
+  auth.userInfo.km = null
   vi.clearAllMocks()
   supplierSwitching.mockReturnValue(false)
   modeState.status.value = null
@@ -60,7 +63,7 @@ describe('audio studio interactions', () => {
         outputFormats: ['wav', 'mp3'], options: { speed: { type: 'number', default: 1 } } }), billingSource: 'ai_paas' },
       makeModel('asr', 'muse-voice-transcribe-1.0', { supportsAudioUrl: false, convertToMonoWav: true, maxDuration: 480 }),
     ] })
-    mocks.createAudioGeneration.mockRejectedValueOnce(new Error('KM 音频请求超时'))
+    mocks.createAudioGeneration.mockRejectedValueOnce(new Error('音频请求超时'))
     const wrapper = createWrapper(); await flushPromises()
     expect(wrapper.text()).toContain('Vivi · 女声')
     expect(wrapper.get('.generate-action').text()).toBe('生成音频')
@@ -197,4 +200,14 @@ describe('audio studio interactions', () => {
     const selectedVoice = wrapper.findAll('select').find(select => select.find('option[value="owned-reader"]').exists())!
     expect(selectedVoice.element.value).toBe('owned-reader')
   })
+})
+
+it('shows only KM speech and transcription controls without local voice or music actions', async () => {
+  auth.userInfo.km = {}
+  mocks.fetchAudioModels.mockResolvedValue({ data: [] })
+  const wrapper = createWrapper()
+  await flushPromises()
+  expect(wrapper.findAll('.mode-grid button').map(button => button.text())).toEqual(['文字转语音', '语音转文字'])
+  expect(wrapper.text()).not.toMatch(/我的音色|歌曲与音乐工具/)
+  expect(mocks.fetchAudioVoices).not.toHaveBeenCalled()
 })

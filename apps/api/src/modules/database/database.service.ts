@@ -31,9 +31,8 @@ export class DatabaseService implements OnModuleInit {
         Logger.warn('No super administrator exists. Set the OpenFlower administrator bootstrap variables to create one.', 'DatabaseService');
         return;
       }
-      const username = bootstrap.email.split('@')[0];
       const superUserinfo = {
-        username,
+        username: bootstrap.username,
         password: bcrypt.hashSync(bootstrap.password, 10),
         status: 1,
         email: bootstrap.email,

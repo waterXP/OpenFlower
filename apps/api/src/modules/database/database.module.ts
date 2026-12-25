@@ -3,9 +3,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import { DatabaseService } from './database.service';
+import { OpenFlowerDataSource } from './openflower-data-source';
 @Module({
   imports: [
     TypeOrmModule.forRootAsync({
+      dataSourceFactory: async (options) => new OpenFlowerDataSource(options),
       useFactory: (config: ConfigService) => {
         // console.log(`config.get('database')`, config.get('database'));
         return config.get('database');

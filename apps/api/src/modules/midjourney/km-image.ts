@@ -37,7 +37,7 @@ export async function buildKmImage(model: string, source: any, options: any, con
   const refs = Math.max(images?.length || 0, image?.length || 0);
   const is26 = model.startsWith('gpt-image-2.6-');
   const caps = kmDefinition('image', model)?.capabilities;
-  if (!caps) throw new BadRequestException('未配置当前 KM 图片模型');
+  if (!caps) throw new BadRequestException('未配置当前图片模型');
   const limit = caps.maxRefImages;
   if (refs > limit) throw new BadRequestException(limit ? `当前渠道最多支持 ${limit} 张参考图` : '当前千问接口仅支持文生图');
   if (model.startsWith('qwen-') && (images?.length || (image != null && !Array.isArray(image)))) {

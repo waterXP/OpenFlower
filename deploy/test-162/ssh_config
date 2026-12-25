@@ -3,7 +3,6 @@ Host openflower-test
     HostName 172.16.9.162
     Port 22
     User root
-    IdentityFile ~/.ssh/openflower-test-162
     IdentityFile ~/.ssh/id_rsa
     IdentitiesOnly yes
     PreferredAuthentications publickey

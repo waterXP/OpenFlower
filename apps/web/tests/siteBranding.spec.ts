@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { mount } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { renderHome } from '@openflower/ui/home'
+import { getHomeCopy, renderHome } from '@openflower/ui/home'
 import Loading from '@/components/base/Loading.vue'
 import CanvasHome from '@/views/liblib/CanvasHome.vue'
 
@@ -41,6 +41,25 @@ describe('site branding', () => {
     await page.get('[data-tool="chat"]').trigger('click')
     expect(page.get('#om-panel-chat').element.hasAttribute('hidden')).toBe(false)
     page.unmount()
+  })
+
+  it('describes creation tools in both initial and runtime metadata', () => {
+    for (const file of ['index.html', '../landing/index.html']) {
+      const html = new DOMParser().parseFromString(readFileSync(file, 'utf8'), 'text/html')
+      const description = html.querySelector<HTMLMetaElement>('meta[name="description"]')!.content
+      expect(description).toContain('无限画布')
+      expect(description).not.toContain('源码可用')
+      if (file === 'index.html') {
+        const keywords = html.querySelector<HTMLMetaElement>('meta[name="keywords"]')!.content
+        expect(keywords.split(',')).toContain('AI创作')
+        expect(keywords).not.toContain('源码可用')
+      }
+    }
+    for (const language of ['zh-CN', 'en-US'] as const) {
+      const { description } = getHomeCopy(language, auth.siteName)
+      expect(description).toContain(auth.siteName)
+      expect(description).not.toMatch(/源码可用|source-available/i)
+    }
   })
 
   it('keeps the standalone landing page default when no name is provided', () => {

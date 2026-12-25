@@ -125,3 +125,17 @@ it.each(['wav', 'mp3'])('does not save a JSON error body as %s audio', async for
   await expect(kmContext.run(scope, () => service.generate(req, { model: tts, text: 'hi', format }))).rejects.toThrow('未返回有效');
   expect(upload.uploadBufferByConfiguredStorage).not.toHaveBeenCalled();
 });
+
+it('keeps local voice and chat tools out of the KM catalog and rejects direct submissions', async () => {
+  const { service, scope, config, balance } = setup([{ model: 'local', mode: 'voice_clone', visible: 1, enabled: 1 }]);
+  await kmContext.run(scope, async () => {
+    expect((await service.list()).map(row => row.mode)).toEqual(expect.arrayContaining(['tts', 'asr']));
+    expect(await service.list()).toHaveLength(2);
+    expect(await service.list('voice_clone')).toEqual([]);
+    await expect(service.chat(req, {})).rejects.toMatchObject({ status: 403 });
+    await expect(service.createVoice(req, { mode: 'voice_design' })).rejects.toMatchObject({ status: 403 });
+    await expect(service.generate(req, { mode: 'voice_clone' })).rejects.toMatchObject({ status: 403 });
+    expect(config.getConfigs).not.toHaveBeenCalled();
+    expect(balance.validateBalanceForUser).not.toHaveBeenCalled();
+  });
+});

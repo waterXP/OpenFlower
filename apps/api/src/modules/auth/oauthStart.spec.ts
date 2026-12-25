@@ -29,6 +29,7 @@ describe('OAuth start routes', () => {
       GOOGLE_CLIENT_ID: 'google-client-fixture',
       GOOGLE_CLIENT_SECRET: 'google-secret-fixture',
       MODELSELL_SSO_BASE_URL: 'https://modelsell.example',
+      OPENFLOWER_TURNSTILE_ENABLED: 'true',
       OPENFLOWER_TURNSTILE_SITE_KEY: 'site-fixture',
       OPENFLOWER_TURNSTILE_SECRET_KEY: 'secret-fixture',
     };

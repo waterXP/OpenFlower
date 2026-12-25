@@ -84,10 +84,12 @@ export function isUndoProtectedNode(node: any) {
   const d = node?.data || {}
   const musicInfo = d.musicGenInfo || {}
   const hdInfo = d.videoHdInfo || {}
+  // Older canvases kept _pendingResume after a rejected image submission with no task to resume.
+  const rejectedImage = node?.type === 'image' && d.isLoading === false && d.error && !d.imgTaskId && !d.imgDbId
   return !!(
     d.isLoading ||
     d.uploading ||
-    d._pendingResume ||
+    (d._pendingResume && !rejectedImage) ||
     hasActiveStatus(d.status) ||
     hasActiveStatus(d.state) ||
     hasActiveStatus(d.segStatus) ||

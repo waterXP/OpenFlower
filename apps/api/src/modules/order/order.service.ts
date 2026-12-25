@@ -1,3 +1,4 @@
+import { assertPlatformToolAllowed } from '../auth/km-billing';
 import { UserEntity } from './../user/user.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
@@ -28,6 +29,7 @@ export class OrderService {
 
   /* 购买商品 */
   async buy(params: BuyDto, req: Request) {
+    assertPlatformToolAllowed(req);
     try {
       const { goodsId, count = 1, payType, payPlatform } = params;
       const { id: userId } = req.user;

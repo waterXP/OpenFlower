@@ -4,9 +4,21 @@
 
 The API uses MySQL through TypeORM, plus Redis for sessions, queues and collaboration. Updating Node.js or NestJS does not imply upgrading the database server. The development Compose template uses MySQL 8.4; existing MySQL 5.7.44 compatibility was checked in isolated tests during the runtime upgrade. Assess server upgrades independently against your own data and deployment.
 
-The development setup creates the current entity schema with `DB_SYNC=true`. Production forcibly disables synchronization and executes the historical TypeORM migration chain. That chain includes older Agent and other retired features, so running it against a completely empty production database is not currently a supported bootstrap path. Do not copy a development database into production, fabricate migration records or enable production synchronization to bypass this limitation. A first production installation needs a separately reviewed and tested schema/migration baseline.
+The development setup uses `DB_SYNC=true`. Production disables schema synchronization. The API and TypeORM CLI both use `OpenFlowerDataSource` to select the migration history for the connected database.
 
-Existing installations must preserve the `migrations` table and all recorded migration identities. Node upgrades and code cleanup do not require deleting historical migrations.
+- An empty database starts with `FreshInstall1795686400001`. This migration creates the reviewed MySQL schema and seeds canvas tags, image, video and audio catalogs, and disabled payment defaults. The migration does not create users. The API separately checks site settings and administrator bootstrap variables at startup.
+- Databases with that migration recorded load the baseline and later migrations. Older installations continue on the historical chain. Preserve the `migrations` table and every recorded identity. Never fabricate records or import development data.
+- Put new migrations in `apps/api/src/migrations` with timestamps greater than `1795686400001` so both paths receive them. Keep the baseline and the historical migrations it calls unchanged.
+
+### First production installation
+
+Use an empty, dedicated MySQL 8 database with `utf8mb4`. Confirm the target using `SELECT DATABASE(), CURRENT_USER()` and `SHOW TABLES` with the deployment credentials. Keep credentials outside the repository. Build the API for this release, then run the following commands from `apps/api` with the target database variables already set in the environment. Use one migration runner at a time.
+
+1. Run `NODE_ENV=production pnpm migration:show`. On a fresh install, expect the baseline and any later migrations. Stop if retired features or unrelated tables appear. TypeORM may create its history table during this check.
+2. Run `NODE_ENV=production pnpm migration:run` before switching application traffic. The production API also checks for pending migrations when it starts.
+3. Repeat `migration:show` and confirm no pending entries. Check the catalog rows and retain a backup before future upgrades. Releases predating this baseline cannot safely manage a database initialized with it.
+
+MySQL DDL can commit before a migration finishes. If initialization is interrupted, inspect the database and restore a verified backup or prepare a separate empty schema before retrying. The baseline refuses to overwrite existing tables and rejects automatic reversal. A nonempty schema with an empty migration history requires manual review.
 
 ## Inspecting retired tables
 

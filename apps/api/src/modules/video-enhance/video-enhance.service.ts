@@ -1,3 +1,4 @@
+import { assertPlatformToolAllowed } from '../auth/km-billing';
 import { CanvasService } from '@/modules/canvas/canvas.service';
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { downloadPublicMedia } from '@/common/utils/publicHttpTarget';
@@ -71,6 +72,7 @@ export class VideoEnhanceService {
   }
 
   async superResolve(req: Request, params: { video_url: string; resolution?: string; canvasId?: string }) {
+    assertPlatformToolAllowed(req);
     await this.userConcurrencyService.assertCanStartTask(req.user.id);
     const videoUrl = String(params?.video_url || '').trim();
     if (!videoUrl) throw new HttpException('video_url is required', HttpStatus.BAD_REQUEST);

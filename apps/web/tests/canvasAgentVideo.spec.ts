@@ -183,3 +183,14 @@ describe('canvas agent video requests', () => {
     expect(() => build('grok-imagine-video', { resetModelParameters: true, config: config('grok-imagine-video', { durations: [15] }) })).toThrow('没有可用的时长默认值')
   })
 })
+
+it('uses unconnected @ media, maps tokens to final indices, and refuses unsupported inputs', () => {
+  const mentioned = [
+    { token: '@视频1', type: 'video', content: video(1) },
+    { token: '@图片2', type: 'image', content: image(2) },
+    { token: '@音频1', type: 'music', content: audio(1) },
+  ]
+  const result = build('seedance-2.5', { mentioned, prompt: '让@图片2 跟着@音频1 模仿@视频1', nodeData: { videoGenInfo: { referenceImages: [image(1)] } } })
+  expect(result.body).toMatchObject({ images: [image(1), image(2)], reference_video_urls: [video(1)], reference_audio_urls: [audio(1)], user_prompt: '让@Image2 跟着@Audio1 模仿@Video1' })
+  expect(() => build('veo3.1', { mentioned })).toThrow('参考音频')
+})

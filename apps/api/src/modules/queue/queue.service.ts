@@ -1,3 +1,4 @@
+import { assertPlatformToolAllowed } from '../auth/km-billing';
 import { seedanceContent } from '../lumaVideo/common/seedanceRequest';
 import { kmSeedanceInput } from '../lumaVideo/common/km-seedance';
 import { withKmGeneratedImages } from './kmSeedanceImages';
@@ -454,6 +455,7 @@ export class QueueService implements OnApplicationBootstrap {
 
   /* 提交音乐任务 */
   async addSunoQueue(body: SunoDto, req: Request) {
+    assertPlatformToolAllowed(req);
     const suno_integral_type = await this.globalConfigService.getConfigs(['suno_integral_type']);
     /* 检测余额 */
     const { payer: sunoPayerUserId } = await this.resolveCanvasForTask(req, body);
@@ -1586,11 +1588,15 @@ export class QueueService implements OnApplicationBootstrap {
             }
           } catch (error) {
             const upstreamMsg = extractUpstreamErrorMessage(error);
-            // Model errors may echo the entire private reference URL or embedded image.
-            if (kmMediaContext.getStore() && (/X-Tos-|data:image\//i.test(upstreamMsg) ||
-                (/image_url/i.test(upstreamMsg) && /resource download failed/i.test(upstreamMsg)))) {
-              Logger.error('Seedance 参考图读取失败', 'QueueService');
-              throw new HttpException('视频模型无法读取参考图，请重新上传图片后再试', HttpStatus.BAD_REQUEST);
+            // Do not copy signed URLs or inline file content into canvas errors.
+            if (kmMediaContext.getStore()) {
+              const media = /data:(video|audio|image)\//i.exec(upstreamMsg)?.[1]
+                || (/resource download failed/i.test(upstreamMsg) ? /(video|audio|image)_url/i.exec(upstreamMsg)?.[1] : undefined);
+              if (media || /X-Tos-/i.test(upstreamMsg)) {
+                const label = { video: '视频', audio: '音频', image: '图' }[media?.toLowerCase() || 'image'];
+                Logger.error(`Seedance 参考${label}读取失败`, 'QueueService');
+                throw new HttpException(`视频模型无法读取参考${label}，请重新上传或更换素材后再试`, HttpStatus.BAD_REQUEST);
+              }
             }
             Logger.error('Seedance 创建视频失败', 'QueueService');
             throw new HttpException(upstreamMsg || UPSTREAM_BUSY_MSG, HttpStatus.BAD_REQUEST);
@@ -1975,6 +1981,7 @@ export class QueueService implements OnApplicationBootstrap {
    * @description:添加试衣任务
    */
   async addEcommerce(params: EcommerceddDto, @Req() req: Request) {
+    assertPlatformToolAllowed(req);
     await this.userConcurrencyService.assertCanStartTask(req.user.id);
     const { face_image, commerce_image } = params;
     // 判断状态是否打开
@@ -2052,6 +2059,7 @@ export class QueueService implements OnApplicationBootstrap {
    * @description:添加背景扩图任务
    */
   async addRealisticoutpainter(params: ReplicateDto, @Req() req: Request) {
+    assertPlatformToolAllowed(req);
     await this.userConcurrencyService.assertCanStartTask(req.user.id);
     const replicate_integral_type = await this.globalConfigService.getConfigs(['replicate_integral_type']);
     const { image, prompt } = params;
@@ -2131,6 +2139,7 @@ export class QueueService implements OnApplicationBootstrap {
    * @description:添加背景替换任务
    */
   async addRealistic(params: ReplicateDto, @Req() req: Request) {
+    assertPlatformToolAllowed(req);
     await this.userConcurrencyService.assertCanStartTask(req.user.id);
     const { image, prompt } = params;
     const replicate_integral_type = await this.globalConfigService.getConfigs(['replicate_integral_type']);
@@ -2208,6 +2217,7 @@ export class QueueService implements OnApplicationBootstrap {
   }
 
   async addModelingTask(body: addModelingDto, req: Request) {
+    assertPlatformToolAllowed(req);
     const { mode, type, prompt, fileList = [], viewMode, pbr } = body;
     if (mode !== 'tripo3d') throw new HttpException('不支持的建模模式', HttpStatus.BAD_REQUEST);
     if (type === 'text_to_model' && (!prompt?.trim() || fileList.length)) {

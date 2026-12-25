@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import UserInfo from './UserInfo.vue'
 import OpenFlowerTopNav from './OpenFlowerTopNav.vue'
 import { useAppStore, useAuthStore } from '@/store'
-import { ROUTE_PATHS } from '@/router/paths'
+import { isPlatformPath, ROUTE_PATHS } from '@/router/paths'
 import { useBasicLayout } from '@/hooks/useBasicLayout'
 import lightDarkLogo from '@/components/lightDarkLogo.vue'
 import { setLocale } from '@/locales'
@@ -23,15 +23,18 @@ const { isMobile } = useBasicLayout()
 
 const showLangDropdown = ref(false)
 const mobileMenuOpen = ref(false)
-const navigationItems = ref<OpenFlowerTopNavItem[]>([])
+const allItems = ref<OpenFlowerTopNavItem[]>([])
+const navigationItems = computed(() => authStore.userInfo?.km
+  ? allItems.value.filter(item => !isPlatformPath(item.href))
+  : allItems.value)
 let menuRequest = 0
 async function loadNavigation() {
   const request = ++menuRequest
   try {
     const response = await fetchQueryMenuAPI({ menuPlatform: 2 })
-    if (request === menuRequest) navigationItems.value = resolveOpenFlowerTopNavItems(response.data)
+    if (request === menuRequest) allItems.value = resolveOpenFlowerTopNavItems(response.data)
   } catch {
-    if (request === menuRequest) navigationItems.value = []
+    if (request === menuRequest) allItems.value = []
   }
 }
 onMounted(loadNavigation)

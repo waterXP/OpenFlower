@@ -27,6 +27,36 @@ describe('DatabaseService', () => {
     expect(service).toBeDefined();
   });
 
+  it.each([
+    ['operator', 'operator'],
+    ['', 'owner'],
+  ])('uses the configured bootstrap username %j or the email prefix', async (configured, expected) => {
+    const original = process.env;
+    process.env = {
+      ...original,
+      OPENFLOWER_ADMIN_EMAIL: 'owner@example.com',
+      OPENFLOWER_ADMIN_USERNAME: configured,
+      OPENFLOWER_ADMIN_PASSWORD: 'fixture-admin-password',
+    };
+    try {
+      connection.query.mockResolvedValueOnce([]);
+      const create = jest.spyOn(service, 'createDefaultUser').mockResolvedValue(undefined);
+      await service.checkSuperAdmin();
+      expect(create).toHaveBeenCalledWith(expect.objectContaining({
+        username: expected, email: 'owner@example.com', role: 'super',
+      }));
+    } finally {
+      process.env = original;
+    }
+  });
+
+  it('leaves an existing administrator untouched', async () => {
+    connection.query.mockResolvedValueOnce([{ role: 'super' }]);
+    await service.checkSuperAdmin();
+    expect(connection.query).toHaveBeenCalledTimes(1);
+    expect(connection.query.mock.calls[0][0]).toMatch(/^SELECT/);
+  });
+
   it('initializes a new site without third-party tracking or remote avatar defaults', async () => {
     await service.createBaseSiteConfig();
     const [sql, parameters] = connection.query.mock.calls[0];

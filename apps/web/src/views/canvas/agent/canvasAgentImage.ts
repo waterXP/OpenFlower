@@ -1,3 +1,4 @@
+import { resolveMentionPrompt, type MentionedMaterial } from './canvasAgentMentions'
 import { createGptImage26Options, isGptImage26Model, isGptImage26ReferenceUrl, validateGptImage26Options } from '../../image/gptImage26Options'
 import { getDefaultSizeForMode } from '../composables/useCanvasImageRefs'
 import { compileReferencePrompt } from '../composables/useReferenceMentions'
@@ -16,11 +17,17 @@ function mediaUrls(value: unknown, allowDataUri = false): string[] {
   }))]
 }
 
-export function buildCanvasAgentImageRequest(input: { nodeId: string; model: string; prompt: string; nodeData: Record<string, any>; imageRefs: string[] }) {
-  const { nodeData: data, prompt, model } = input
+export function buildCanvasAgentImageRequest(input: { nodeId: string; model: string; prompt: string; nodeData: Record<string, any>; imageRefs: string[]; mentioned?: MentionedMaterial[]; maxRefImages?: number }) {
+  const { nodeData: data, model, mentioned = [] } = input
+  if (mentioned.some(ref => ref.type === 'video' || ref.type === 'music')) throw new Error('生成图片不支持参考视频或音频，请调整引用后重试')
   const info = data.imgGenInfo || {}
+  const images = mentioned.filter(ref => ref.type === 'image').map(ref => ref.content)
+  const references = mediaUrls([...(info.referenceImages || []), ...input.imageRefs, ...images], isGptImage26Model(model))
+  if (images.length && input.maxRefImages !== undefined && references.length > input.maxRefImages) {
+    throw new Error(input.maxRefImages ? `当前模型最多支持 ${input.maxRefImages} 张参考图，请减少引用` : '当前模型不支持参考图，请更换模型')
+  }
+  const prompt = resolveMentionPrompt(input.prompt, mentioned, references)
   if (data.inpaintState?.area || data.focusRefs?.length || info.focusRefs?.length || prompt.includes('⟪chip:')) throw new Error('该节点包含局部重绘或焦点选区，请在图片节点面板中生成')
-  const references = mediaUrls([...(info.referenceImages || []), ...input.imageRefs], isGptImage26Model(model))
   const seedreamOptions = createSeedreamImageOptions(model, isSeedream55(info.mode) ? undefined : info)
   const referenceError = validateLatestImageReferences(model, references, seedreamOptions)
   if (referenceError) throw new Error(referenceError)

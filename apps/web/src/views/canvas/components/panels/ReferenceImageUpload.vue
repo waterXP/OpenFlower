@@ -10,8 +10,13 @@ const props = defineProps<{
   busy?: boolean
 }>()
 const emit = defineEmits<{ (e: 'upload', selection: ReferenceUpload): void }>()
+const accept = computed(() => {
+  if (props.target === 'video') return 'video/mp4,video/quicktime,.mp4,.mov'
+  if (props.target === 'audio') return 'audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav'
+  return 'image/*'
+})
 const input = ref<HTMLInputElement>()
-const label = computed(() => ({ ref: '上传参考图', head: '上传首帧', tail: '上传尾帧' })[props.target])
+const label = computed(() => ({ ref: '上传参考图', head: '上传首帧', tail: '上传尾帧', video: '上传参考视频', audio: '上传参考音频' })[props.target])
 
 function selectFiles(event: Event) {
   const el = event.target as HTMLInputElement
@@ -34,6 +39,15 @@ function selectFiles(event: Event) {
         stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path v-if="busy" d="M21 12a9 9 0 1 1-9-9" />
         <path v-else-if="count" d="M12 5v14M5 12h14" />
+        <g v-else-if="target === 'video'">
+          <rect x="2" y="5" width="13" height="14" rx="3" />
+          <path d="m15 10 7-4v12l-7-4" />
+        </g>
+        <g v-else-if="target === 'audio'">
+          <path d="M9 18V6l11-3v12M9 10l11-3" />
+          <ellipse cx="6" cy="18" rx="3" ry="2.5" />
+          <ellipse cx="17" cy="15" rx="3" ry="2.5" />
+        </g>
         <g v-else>
           <rect x="3" y="3" width="18" height="18" rx="4" />
           <circle cx="9" cy="9" r="1.6" />
@@ -41,7 +55,7 @@ function selectFiles(event: Event) {
         </g>
       </svg>
     </button>
-    <input ref="input" type="file" accept="image/*" hidden :multiple="limit - (count || 0) > 1"
+    <input ref="input" type="file" :accept="accept" hidden :multiple="limit - (count || 0) > 1"
       :disabled="disabled || busy" @change="selectFiles" />
   </div>
 </template>

@@ -89,10 +89,10 @@ function selectModels(subject: string, catalog: Session['models']) {
   try {
     profiles = JSON.parse(raw);
   } catch {
-    throw new ServiceUnavailableException('KM 模型偏好配置无效');
+    throw new ServiceUnavailableException('模型偏好配置无效');
   }
   if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles)) {
-    throw new ServiceUnavailableException('KM 模型偏好配置无效');
+    throw new ServiceUnavailableException('模型偏好配置无效');
   }
   const saved = profiles[subject];
   if (saved === undefined) return defaults;
@@ -101,7 +101,7 @@ function selectModels(subject: string, catalog: Session['models']) {
   for (const type of ['chat', 'image', 'video']) {
     const ids = saved?.[type];
     if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string' && id.trim())) {
-      throw new ServiceUnavailableException('KM 模型偏好配置无效');
+      throw new ServiceUnavailableException('模型偏好配置无效');
     }
     for (const id of new Set(ids)) {
       const entry = byId.get(type + ':' + id);
@@ -113,7 +113,7 @@ function selectModels(subject: string, catalog: Session['models']) {
   if (saved.audio === undefined) models.push(...audio);
   else {
     if (!Array.isArray(saved.audio) || !saved.audio.every(id => typeof id === 'string' && id.trim())) {
-      throw new ServiceUnavailableException('KM 音频模型偏好配置无效');
+      throw new ServiceUnavailableException('音频模型偏好配置无效');
     }
     for (const id of new Set(saved.audio)) {
       const entry = audio.find(item => item.id === id);

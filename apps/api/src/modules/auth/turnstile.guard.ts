@@ -1,4 +1,5 @@
 import { DEFAULT_SITE_NAME } from '@/common/constants/site.constant';
+import { turnstileEnabled } from '@/config/runtime-security';
 import {
   applyDecorators, CanActivate, ExecutionContext, ForbiddenException, Injectable,
   ServiceUnavailableException, SetMetadata, Type, UseGuards,
@@ -33,6 +34,7 @@ function widgetCredentials() {
 }
 
 export function publicTurnstileConfig() {
+  if (!turnstileEnabled()) return { enabled: false };
   return { siteKey: widgetCredentials().siteKey };
 }
 
@@ -58,6 +60,11 @@ export class TurnstileGuard implements CanActivate {
     // These form POSTs continue a challenged OAuth GET. They must always prove
     // completion, including when the originating counter has since expired.
     const oauthContinuation = action === 'sso_google' || action === 'sso_modelsell';
+    if (!turnstileEnabled()) {
+      // These POST endpoints only exist to continue a verification form.
+      if (oauthContinuation) throw new ForbiddenException('请重新发起登录');
+      return true;
+    }
     if (!challenged && !oauthContinuation && token === undefined) return true;
     const res = http.getResponse<Response>();
     if (typeof token !== 'string' || token.length === 0 || token.length > 2048) deny(res);

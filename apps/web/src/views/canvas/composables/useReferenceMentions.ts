@@ -1,3 +1,5 @@
+import { plainMentionText } from '../utils/mentionText'
+
 export type MediaMentionType = 'image' | 'video' | 'audio'
 
 export type MediaMentionOption = {
@@ -99,19 +101,25 @@ export function buildAudioMentionOptions(urls: string[], titles?: string[]): Med
   }))
 }
 
+// A removed chip may leave its numeric separator next to another chip that still needs it.
+function cleanRewrittenPrompt(text: string) {
+  return text
+    .replace(/(@(?:图|视频|音频)\d+)?\u2060/g, (raw, token) => token ? raw : '')
+    .replace(/[ \t]{2,}/g, ' ')
+}
+
 export function rewriteReferenceTokensAfterRemoval(prompt: string, kind: ReferenceTokenKind, removedIndex: number) {
   const removed = Number(removedIndex)
   if (!Number.isFinite(removed) || removed < 1) return String(prompt || '')
   const pattern = new RegExp(`@${kind}(\\d+)`, 'g')
-  return String(prompt || '')
-    .replace(pattern, (raw, numRaw) => {
-      const index = Number(numRaw)
-      if (!Number.isFinite(index) || index < 1) return raw
-      if (index === removed) return ''
-      if (index > removed) return `@${kind}${index - 1}`
-      return raw
-    })
-    .replace(/[ \t]{2,}/g, ' ')
+  const rewritten = String(prompt || '').replace(pattern, (raw, numRaw) => {
+    const index = Number(numRaw)
+    if (!Number.isFinite(index) || index < 1) return raw
+    if (index === removed) return ''
+    if (index > removed) return `@${kind}${index - 1}`
+    return raw
+  })
+  return cleanRewrittenPrompt(rewritten)
 }
 
 export function rewriteReferenceTokensAfterReorder(input: {
@@ -149,16 +157,15 @@ export function rewriteReferenceTokensForQueueChange(input: {
   if (!before.length) return String(input.prompt || '')
   const urlToNewIndex = new Map(after.map((url, i) => [url, i + 1]))
   const pattern = new RegExp(`@${input.kind}(\\d+)`, 'g')
-  return String(input.prompt || '')
-    .replace(pattern, (raw, numRaw) => {
-      const index = Number(numRaw)
-      if (!Number.isFinite(index) || index < 1) return raw
-      const oldUrl = before[index - 1]
-      if (!oldUrl) return raw
-      const nextIndex = urlToNewIndex.get(oldUrl)
-      return nextIndex ? `@${input.kind}${nextIndex}` : ''
-    })
-    .replace(/[ \t]{2,}/g, ' ')
+  const rewritten = String(input.prompt || '').replace(pattern, (raw, numRaw) => {
+    const index = Number(numRaw)
+    if (!Number.isFinite(index) || index < 1) return raw
+    const oldUrl = before[index - 1]
+    if (!oldUrl) return raw
+    const nextIndex = urlToNewIndex.get(oldUrl)
+    return nextIndex ? `@${input.kind}${nextIndex}` : ''
+  })
+  return cleanRewrittenPrompt(rewritten)
 }
 
 export function compileReferencePrompt(input: {
@@ -175,7 +182,7 @@ export function compileReferencePrompt(input: {
   const referenceMap: Record<string, string> = {}
   let hasMediaRefs = false
 
-  const prompt = String(input.prompt || '').replace(/@(图|视频|音频)(\d+)/g, (raw, kind, numRaw) => {
+  const prompt = plainMentionText(String(input.prompt || '')).replace(/@(图|视频|音频)(\d+)/g, (raw, kind, numRaw) => {
     const index = Number(numRaw)
     if (!Number.isFinite(index) || index < 1) {
       invalidTokens.push(raw)

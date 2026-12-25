@@ -2,6 +2,7 @@ import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, UpdateDateCol
 import { UserEntity } from '../user/user.entity';
 
 @Entity({ name: 'canvas' })
+@Index('IDX_canvas_category', ['category'])
 @Index(['userId', 'projectId', 'canvasId'], { unique: true })
 export class CanvasEntity {
   @PrimaryGeneratedColumn()

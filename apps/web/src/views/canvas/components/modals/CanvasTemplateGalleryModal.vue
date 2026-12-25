@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { t } from '@/locales'
 
 import type { CanvasTemplateItem as TemplateItem } from '@/api/canvasTemplate'
@@ -8,7 +8,7 @@ import type { CanvasTemplateItem as TemplateItem } from '@/api/canvasTemplate'
 const props = defineProps<{
   show: boolean
   templates: TemplateItem[]
-  loading: boolean
+  loading?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -16,20 +16,20 @@ const emit = defineEmits<{
   (e: 'select-template', tpl: TemplateItem): void
 }>()
 
-const CATEGORY_TABS = [
-  { key: 'all', value: 'all' },
-  { key: 'text', value: 'text' },
-  { key: 'image', value: 'image' },
-  { key: 'video', value: 'video' },
-  { key: 'music', value: 'music' },
-]
-
+const CATEGORIES = ['text', 'image', 'video', 'music', 'workflow']
+const categoryTabs = computed(() => {
+  if (!props.templates.length) return []
+  const available = new Set(props.templates.map(tpl => tpl.category))
+  return ['all', ...CATEGORIES.filter(category => available.has(category))]
+})
 const activeCategory = ref('all')
+watch(categoryTabs, tabs => {
+  if (!tabs.includes(activeCategory.value)) activeCategory.value = 'all'
+})
 
 const filteredTemplates = computed(() => {
-  const list = props.templates || []
-  if (activeCategory.value === 'all') return list
-  return list.filter((tpl) => String(tpl.category || '') === activeCategory.value)
+  if (activeCategory.value === 'all') return props.templates
+  return props.templates.filter(tpl => tpl.category === activeCategory.value)
 })
 </script>
 
@@ -48,13 +48,13 @@ const filteredTemplates = computed(() => {
 
     <div class="flex items-center gap-2 mb-4 overflow-x-auto no-scrollbar">
       <button
-        v-for="c in CATEGORY_TABS"
-        :key="c.value"
+        v-for="category in categoryTabs"
+        :key="category"
         class="h-9 px-4 rounded-full text-sm font-medium transition-all whitespace-nowrap border shrink-0"
-        :class="activeCategory === c.value ? 'bg-white text-black border-white' : 'bg-white/5 text-gray-400 border-transparent hover:bg-white/10 hover:text-white'"
-        @click="activeCategory = c.value"
+        :class="activeCategory === category ? 'bg-white text-black border-white' : 'bg-white/5 text-gray-400 border-transparent hover:bg-white/10 hover:text-white'"
+        @click="activeCategory = category"
       >
-        {{ t(`canvas.categories.${c.key}`) }}
+        {{ t(`canvas.categories.${category}`) }}
       </button>
     </div>
 

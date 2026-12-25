@@ -1,7 +1,8 @@
-import { Column, Entity } from 'typeorm';
+import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from 'src/common/entity/baseEntity';
 
 @Entity({ name: 'balance_log' })
+@Index('idx_balance_log_canvasId', ['canvasId'])
 export class BalanceLogEntity extends BaseEntity {
   @Column({ comment: '用户ID' })
   userId: number;

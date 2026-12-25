@@ -45,3 +45,11 @@ describe('canvas agent image request', () => {
     expect(() => buildCanvasAgentImageRequest({ ...base, prompt: '参考 @图9' })).toThrow('不存在')
   })
 })
+
+it('resolves @ image ids even with existing references and checks catalog limits before submission', () => {
+  const url = 'https://example.org/new.png'
+  const input = { nodeId: 'target', model: 'nano-banana', prompt: '参考@图片1', nodeData: { imgGenInfo: { referenceImages: ['https://example.org/old.png'] } }, imageRefs: [url], mentioned: [{ type: 'image', token: '@图片1', content: url }] }
+  expect(buildCanvasAgentImageRequest(input)).toMatchObject({ prompt: '参考@Image2', referenceImages: ['https://example.org/old.png', url] })
+  expect(() => buildCanvasAgentImageRequest({ ...input, maxRefImages: 1 })).toThrow('最多支持')
+  expect(() => buildCanvasAgentImageRequest({ ...input, mentioned: [{ type: 'video', token: '@视频1', content: 'https://example.org/a.mp4' }] })).toThrow('视频')
+})

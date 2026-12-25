@@ -2,9 +2,126 @@ import { promises as dns } from 'dns';
 import axios from 'axios';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import * as ALIOSS from 'ali-oss';
+import { GlobalConfigService } from '../globalConfig/globalConfig.service';
 import { UploadService } from './upload.service';
 
 jest.mock('@aws-sdk/s3-request-presigner', () => ({ getSignedUrl: jest.fn() }));
+
+describe('deployment-managed OSS', () => {
+  const original = process.env;
+  let config: GlobalConfigService;
+  let repository: { find: jest.Mock; save: jest.Mock; findOne: jest.Mock };
+
+  beforeEach(() => {
+    process.env = {
+      ...original,
+      OPENFLOWER_OSS_ENABLED: 'true',
+      OPENFLOWER_OSS_INTERNAL: 'false',
+      OPENFLOWER_OSS_ORIGIN: '',
+      OPENFLOWER_OSS_REGION: 'oss-cn-hangzhou',
+      OPENFLOWER_OSS_BUCKET: 'test-media',
+      OPENFLOWER_OSS_ACCESS_KEY_ID: 'fixture-id',
+      OPENFLOWER_OSS_ACCESS_KEY_SECRET: 'fixture-secret',
+      OPENFLOWER_CDN_ORIGIN: 'https://cdn.example.com',
+    };
+    repository = {
+      find: jest.fn().mockResolvedValue([
+        { configKey: 'storageStatus', configVal: '0' },
+        { configKey: 'storageType', configVal: 'local' },
+        { configKey: 'aliOssAcceleratedDomain', configVal: 'https://old.example.com' },
+      ]),
+      findOne: jest.fn(), save: jest.fn(),
+    };
+    config = new GlobalConfigService(repository as any, {} as any, { find: async () => [] } as any, {} as any, { current: jest.fn() } as any);
+    jest.spyOn(config, 'initBaiduSensitive').mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    process.env = original;
+    jest.restoreAllMocks();
+  });
+
+  it('uploads directly to OSS and exposes only the CDN origin in public config', async () => {
+    await config.initGetAllConfig();
+    const service = new UploadService(config);
+    const session = await service.getDirectUploadSession({ filename: 'photo.png', contentType: 'image/png', size: 100 });
+    expect(session.uploadUrl).toBe('https://test-media.oss-cn-hangzhou.aliyuncs.com');
+    expect(session.publicUrl).toBe('https://cdn.example.com/' + session.fields.key);
+    expect(session.fields['x-oss-signature-version']).toBe('OSS4-HMAC-SHA256');
+    expect(session.fields['x-oss-signature']).toMatch(/^[a-f0-9]{64}$/);
+    const policy = JSON.parse(Buffer.from(session.fields.policy, 'base64').toString());
+    expect(policy.conditions).toEqual(expect.arrayContaining([['eq', '$key', session.fields.key], ['content-length-range', 100, 100]]));
+    const front = await config.queryFrontConfig({}, {} as any);
+    expect(front).toMatchObject({ aliOssAcceleratedDomain: 'https://cdn.example.com' });
+    expect(JSON.stringify([front, repository.save.mock.calls])).not.toContain('fixture-');
+    expect(JSON.stringify(session)).not.toContain('fixture-secret');
+    expect(await config.getConfigs(['aliOssAccessKeySecret'])).toBeUndefined();
+  });
+
+  it('keeps bucket ACLs on server uploads and can run without a CDN', async () => {
+    delete process.env.OPENFLOWER_CDN_ORIGIN;
+    await config.initGetAllConfig();
+    const put = jest.spyOn(ALIOSS.prototype, 'put').mockResolvedValue({ url: 'https://test-media.oss-cn-hangzhou.aliyuncs.com/aigc/photo.png' });
+    const result = await new UploadService(config).uploadBufferByConfiguredStorage({ filename: 'photo.png', buffer: Buffer.from('test') });
+    expect(result).toEqual({ storageType: 'ali', url: 'https://test-media.oss-cn-hangzhou.aliyuncs.com/aigc/photo.png' });
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(put.mock.calls)).not.toContain('public-read');
+  });
+
+  it('uses the OSS custom domain for both upload paths, keeping the CDN for reads', async () => {
+    process.env.OPENFLOWER_OSS_ORIGIN = 'https://upload.example.com/';
+    await config.initGetAllConfig();
+    const service = new UploadService(config);
+    const session = await service.getDirectUploadSession({ filename: 'photo.png', contentType: 'image/png', size: 100 });
+    expect(session.uploadUrl).toBe('https://upload.example.com');
+    expect(session.publicUrl).toBe('https://cdn.example.com/' + session.fields.key);
+    const put = jest.spyOn(ALIOSS.prototype, 'put').mockResolvedValue({ url: 'https://upload.example.com/aigc/photo.png' });
+    const result = await service.uploadBufferByConfiguredStorage({ filename: 'photo.png', buffer: Buffer.from('test') });
+    expect((put.mock.contexts[0] as any).options).toMatchObject({ cname: true, endpoint: { hostname: 'upload.example.com' } });
+    expect(result.url).toBe('https://cdn.example.com/aigc/photo.png');
+  });
+
+  it('uses internal HTTPS for server uploads while browsers use the upload domain and CDN', async () => {
+    process.env.OPENFLOWER_OSS_INTERNAL = 'true';
+    process.env.OPENFLOWER_OSS_ORIGIN = 'https://upload.example.com';
+    await config.initGetAllConfig();
+    const service = new UploadService(config);
+    const session = await service.getDirectUploadSession({ filename: 'photo.png', size: 100 });
+    expect(session.uploadUrl).toBe('https://upload.example.com');
+    expect(session.publicUrl).toBe('https://cdn.example.com/' + session.fields.key);
+    const put = jest.spyOn(ALIOSS.prototype, 'put').mockResolvedValue({
+      url: 'https://test-media.oss-cn-hangzhou-internal.aliyuncs.com/aigc/photo.png',
+    });
+    const result = await service.uploadBufferByConfiguredStorage({ filename: 'photo.png', buffer: Buffer.from('test') });
+    expect((put.mock.contexts[0] as any).options).toMatchObject({
+      authorizationV4: true, cname: false, endpoint: { hostname: 'oss-cn-hangzhou-internal.aliyuncs.com', protocol: 'https:' },
+    });
+    expect(result.url).toBe('https://cdn.example.com/aigc/photo.png');
+  });
+
+  it('keeps internal OSS URLs out of imported media links even without a CDN', async () => {
+    process.env.OPENFLOWER_OSS_INTERNAL = 'true';
+    delete process.env.OPENFLOWER_CDN_ORIGIN;
+    await config.initGetAllConfig();
+    const service = new UploadService(config);
+    jest.spyOn(service, 'getBufferFromUrl').mockResolvedValue(Buffer.from('test'));
+    const put = jest.spyOn(ALIOSS.prototype, 'put').mockResolvedValue({
+      url: 'https://test-media.oss-cn-hangzhou-internal.aliyuncs.com/aigc/photo%201.png',
+    });
+    const url = await service.uploadFileByAliOssFromUrl({ filename: 'photo 1.png', url: 'https://example.com/image', dir: 'aigc' });
+    expect(url).toBe('https://test-media.oss-cn-hangzhou.aliyuncs.com/aigc/photo%201.png');
+    expect((put.mock.contexts[0] as any).options.endpoint.hostname).toBe('oss-cn-hangzhou-internal.aliyuncs.com');
+  });
+
+  it('retains database settings when the override is disabled', async () => {
+    process.env.OPENFLOWER_OSS_ENABLED = 'false';
+    await config.initGetAllConfig();
+    expect(await config.getConfigs(['storageType', 'storageStatus', 'aliOssAcceleratedDomain'])).toEqual({
+      storageType: 'local', storageStatus: '0', aliOssAcceleratedDomain: 'https://old.example.com',
+    });
+  });
+});
 
 describe('UploadService Cloudflare R2 storage', () => {
   const configs = {

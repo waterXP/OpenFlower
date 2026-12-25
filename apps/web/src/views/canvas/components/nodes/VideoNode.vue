@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { NodeResizer } from '@vue-flow/node-resizer'
+import CanvasNodeToolbar from '../toolbar/CanvasNodeToolbar.vue'
 import { Handle, Position } from '@vue-flow/core'
 import { computed, ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { NPopover, NTooltip } from 'naive-ui'
+import { canvasFeatures } from '@/constants/canvasFeatures'
 import { t } from '@/locales'
 import { uploadFileDirect } from '@/api/directUpload'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { normalizeVideoLastFrameUrl } from '@/views/video/videoLastFrame'
 import { getCanvasSeedanceDraftEligibility, getCanvasSeedanceFinalEligibility } from '../../composables/utils/seedanceDraftCanvas'
-const props = defineProps<{ id: string; data: any; selected: boolean; selectedCount?: number; editable: boolean; hidden?: boolean; currentUserId?: string; registerNodeEl?: (id: string, el: Element | null) => void; setVideoEl?: (el: HTMLVideoElement | null) => void }>()
+const props = defineProps<{ id: string; data: any; platformTools?: boolean; toolPending?: boolean; selected: boolean; editable: boolean; hidden?: boolean; currentUserId?: string; registerNodeEl?: (id: string, el: Element | null) => void; setVideoEl?: (el: HTMLVideoElement | null) => void }>()
+const showVideoEnhance = computed(() => canvasFeatures.videoEnhance && props.platformTools && !localUploading.value && !props.toolPending && !props.data?.isLoading &&
+  !props.data?.uploading && !!String(props.data?.content || '').trim())
 const emit = defineEmits<{ (e: 'start-edit-title'): void; (e: 'commit-edit-title', ev: FocusEvent): void; (e: 'upload-video', ev: Event): void; (e: 'loadedmetadata', ev?: Event): void; (e: 'mouseenter'): void; (e: 'mouseleave'): void; (e: 'click', ev: MouseEvent): void; (e: 'preview-video', payload: string | { id: string; url: string }): void; (e: 'connect-start'): void; (e: 'connect-start-left'): void; (e: 'add-to-assets'): void; (e: 'video-hd', resolution: '720P'|'1080P'): void; (e: 'seedance-final'): void; (e: 'seedance-final-retry'): void; (e: 'node-patch', patch: any): void; (e: 'delete-node'): void }>()
 const rootEl = ref<HTMLElement | null>(null)
 const inView = ref(false)
@@ -30,7 +34,6 @@ const progressLabel = computed(() => {
   if ((props.data||{}).uploading) return t('canvas.nodes.uploading')
   return typeof progressPercent.value === 'number' ? t('canvas.nodes.generatingPercent', { n: progressPercent.value }) : t('canvas.nodes.generating')
 })
-const showSelectedToolbar = computed(() => props.selectedCount == null || props.selectedCount <= 1)
 const lastFrameUrl = computed(() => previewMediaUrl(normalizeVideoLastFrameUrl(props.data?.lastFrameUrl)))
 const coverUrl = computed(() => String((props.data || {}).coverUrl || (props.data || {}).cover_url || '').trim())
 const videoThumb = computed(() => previewMediaUrl(coverUrl.value))
@@ -212,8 +215,7 @@ onBeforeUnmount(() => { try { io && io.disconnect() } catch {} ; io = null })
   <div class="group node-card relative w-full min-h-[40px] h-full box-border bg-white dark:bg-[#181818] border rounded-lg shadow-md hover:shadow-lg p-0 flex flex-col gap-0 transition-shadow duration-200"
     :class="[selected ? 'border-[#666666] shadow-[0_0_10px_rgba(102,102,102,0.3)]' : 'border-[#e5e7eb] dark:border-[#333]']"
     :ref="el => registerNodeEl && registerNodeEl(id, el as any)">
-    <div v-if="selected && showSelectedToolbar" class="absolute -top-16 left-0 w-full flex items-center justify-center pointer-events-none z-50">
-      <div class="pointer-events-auto flex flex-nowrap items-center gap-1 px-2 py-1 bg-white dark:bg-[#181818] text-gray-700 dark:text-gray-200 border border-[#e5e7eb] dark:border-[#333] rounded-lg shadow-xl whitespace-nowrap animate-slide-up">
+    <CanvasNodeToolbar v-if="selected">
         <NTooltip trigger="hover" placement="bottom">
           <template #trigger>
             <button class="px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 hover:text-[#edcf83] transition-colors cursor-pointer flex items-center gap-1" @click.stop="emit('preview-video', (data || {}).content)">
@@ -241,17 +243,17 @@ onBeforeUnmount(() => { try { io && io.disconnect() } catch {} ; io = null })
         <a v-if="lastFrameUrl" :href="lastFrameUrl" target="_blank" rel="noopener noreferrer" title="查看尾帧（上游链接有效期 24 小时，请及时保存）" class="px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer text-xs" @click.stop>查看尾帧</a>
         <button v-if="isDraftResult && editable" data-seedance-final :disabled="!draftEligibility.allowed" :title="draftEligibility.reason || '从草稿生成独立的 1080p 正式视频，草稿保留。草稿与正式视频分别计费。'" class="px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 disabled:opacity-40 text-xs" @click.stop="emit('seedance-final')">生成正式视频 · 1080p</button>
         <button v-if="isFinalResult && editable" data-seedance-final-retry :disabled="!finalEligibility.allowed" :title="finalEligibility.reason || '使用原草稿重新生成 1080p 正式视频，每次提交单独计费'" class="px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 disabled:opacity-40 text-xs" @click.stop="emit('seedance-final-retry')">重新生成正式视频 · 1080p</button>
-        <div class="w-[1px] h-4 bg-gray-200 dark:bg-gray-700 mx-0.5"></div>
-        <NPopover trigger="hover" placement="bottom" :show-arrow="false" style="padding: 0; background: transparent; border: none; box-shadow: none;">
+        <div v-if="showVideoEnhance" class="w-[1px] h-4 bg-gray-200 dark:bg-gray-700 mx-0.5"></div>
+        <NPopover v-if="showVideoEnhance" trigger="hover" placement="bottom" :show-arrow="false" style="padding: 0; background: transparent; border: none; box-shadow: none;">
           <template #trigger>
             <NTooltip trigger="hover" placement="bottom">
               <template #trigger>
                 <button class="px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-1">
                   <SvgIcon icon="mdi:hd" class="w-4 h-4" />
-                  <span class="text-xs">{{ t('canvas.nodes.hd') }}</span>
+                  <span class="text-xs">{{ t('canvas.nodes.videoEnhance') }}</span>
                 </button>
               </template>
-              {{ t('canvas.nodes.hd') }}
+              {{ t('canvas.nodes.videoEnhanceHint') }}
             </NTooltip>
           </template>
           <div class="flex flex-col p-1 bg-white dark:bg-[#1f2430] border border-[#e5e7eb] dark:border-[#353944] rounded-lg shadow-xl">
@@ -278,8 +280,7 @@ onBeforeUnmount(() => { try { io && io.disconnect() } catch {} ; io = null })
           </template>
           {{ t('canvas.nodes.delete') }}
         </NTooltip>
-      </div>
-    </div>
+    </CanvasNodeToolbar>
     <NodeResizer v-if="selected" class="node-resizer" :min-width="160" :min-height="40" />
     <Handle type="target" :position="Position.Left" @mousedown="emit('connect-start-left')" />
     <div
@@ -321,9 +322,9 @@ onBeforeUnmount(() => { try { io && io.disconnect() } catch {} ; io = null })
         <SvgIcon icon="tabler:video" class="w-20 h-20 opacity-20 text-gray-400 dark:text-gray-300" />
       </div>
 
-      <div v-if="(data || {}).isLoading" class="glass-gradient">
+      <div v-if="(data || {}).isLoading || toolPending" class="glass-gradient">
         <div class="absolute inset-0 flex items-center justify-center">
-          <div class="text-white text-[18px] font-semibold">{{ progressLabel }}</div>
+          <div class="text-white text-[18px] font-semibold">{{ toolPending ? t('canvas.nodes.generating') : progressLabel }}</div>
         </div>
         <div class="beam-loading"></div>
       </div>

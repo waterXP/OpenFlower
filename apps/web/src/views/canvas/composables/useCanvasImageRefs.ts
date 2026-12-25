@@ -1,9 +1,8 @@
 import { createGptImage26Options, isGptImage26Model } from '../../image/gptImage26Options'
 import { ref, type Ref, watch } from 'vue'
-import { createSeedreamImageOptions, getLatestImageReferenceLimit, isDolaSeedreamModel, isSeedream55, isSeedreamImageModel } from '../../image/imageModelCatalog'
+import { createSeedreamImageOptions, DEFAULT_IMAGE_MODEL as DEFAULT_CANVAS_IMAGE_MODEL, getLatestImageReferenceLimit, isDolaSeedreamModel, isSeedream55, isSeedreamImageModel } from '../../image/imageModelCatalog'
 
-// KM maps doubao-seedream-5-0-pro-260628 to this canvas model ID.
-export const DEFAULT_CANVAS_IMAGE_MODEL = 'dola-seedream-5-0-pro-260628'
+export { DEFAULT_CANVAS_IMAGE_MODEL }
 
 /** 根据模型返回合理的 size 默认值 */
 export function getDefaultSizeForMode(mode: string): string {

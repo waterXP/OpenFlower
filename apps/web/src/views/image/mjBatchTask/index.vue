@@ -376,6 +376,7 @@
 </template>
 
 <script setup lang="ts">
+import { showErrorOnce } from '@/utils/request/feedback'
 import { ref, computed, watch, onMounted } from 'vue'
 import { useMessage } from 'naive-ui'
 import type { FormInst } from 'naive-ui'
@@ -778,7 +779,7 @@ async function handleSubmit() {
     }
   }
   catch (error: any) {
-    message.error(error.message || '创建失败')
+    showErrorOnce(error.message || '创建失败', message)
   }
   finally {
     loading.value = false
@@ -822,7 +823,7 @@ async function fetchTaskList() {
   }
   catch (error: any) {
     console.error('获取列表错误:', error)
-    message.error(error.message || '获取任务列表失败')
+    showErrorOnce(error.message || '获取任务列表失败', message)
   }
   finally {
     tableLoading.value = false
@@ -854,7 +855,7 @@ async function handleViewDetails(row: MjBatchTaskItem) {
   }
   catch (error: any) {
     console.error('获取详情失败:', error)
-    message.error(error.message || '获取详情失败')
+    showErrorOnce(error.message || '获取详情失败', message)
   }
   finally {
     detailLoading.value = false
@@ -881,7 +882,7 @@ async function handleDownload(row: MjBatchTaskItem) {
     link.click()
   }
   catch (error: any) {
-    message.error(error.message || '下载失败')
+    showErrorOnce(error.message || '下载失败', message)
   }
 }
 
@@ -934,7 +935,7 @@ async function refreshDetail() {
     }
   }
   catch (error: any) {
-    message.error(error.message || '刷新失败')
+    showErrorOnce(error.message || '刷新失败', message)
   }
   finally {
     detailLoading.value = false
@@ -962,7 +963,7 @@ async function handleRefreshTask(row: MjBatchTaskItem) {
     }
   }
   catch (error: any) {
-    message.error(error.message || '刷新失败')
+    showErrorOnce(error.message || '刷新失败', message)
   }
 }
 
@@ -1016,7 +1017,7 @@ async function handleProcessImages() {
     await refreshDetail()
   }
   catch (error: any) {
-    message.error(error.message || '处理图片失败')
+    showErrorOnce(error.message || '处理图片失败', message)
   }
   finally {
     processingImages.value = false

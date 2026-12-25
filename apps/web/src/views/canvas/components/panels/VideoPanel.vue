@@ -9,7 +9,9 @@ import PromptPresetSelect from '@/components/prompt/PromptPresetSelect.vue'
 import FocusPromptInput from './../prompt/FocusPromptInput.vue'
 import { useAuthStore } from '@/store'
 import { t } from '@/locales'
-import { useFocusEdit, type FocusChip } from '../../composables/useFocusEdit'
+import type { FocusChip } from '../../composables/useFocusEdit'
+import { useReferenceFileDrop, type ReferenceDropTarget } from '../../composables/useReferenceFileDrop'
+import { usePanelFocusEdit } from '../../composables/usePanelFocusEdit'
 import { fetchModelDisplayConfig, type ModelDisplayConfig } from '@/api/modelDisplayConfig'
 import { pastePlainText } from '../../utils/pastePlainText'
 import { formatAudioDuration, formatAudioSize, normalizeSeedanceReferenceAudioMetas, type SeedanceReferenceAudioMeta } from '../../composables/utils/seedanceReferenceAudio'
@@ -23,25 +25,26 @@ type SubjectOption = { id: string; name: string; desc?: string; voice_id?: strin
 type MediaMentionOption = { token: string; label: string; mediaType: 'image' | 'video' | 'audio'; url: string; index: number; sourceNodeId?: string; title?: string }
 
 const props = defineProps<{ uploadingSlot?: ReferenceUpload['slot']; activeId: string | null; pos: { x: number; y: number } | null; headImage: string | null; tailImage: string | null; refImages: string[]; refVideos?: string[]; referenceAudioMetas?: SeedanceReferenceAudioMeta[]; textRefs?: Array<{ id: string; label: string; content: string }>; prompt: string; mode: string; aspect: string; seconds: number; resolution?: string; wanShotType?: 'single'|'multi'; wanPromptExtend?: boolean; wanAudioUrl?: string; modelOptions?: ModelOption[]; isLoading: boolean; soraVersion?: 'sora-2'|'sora-2-pro'; soraHd?: boolean; readonly?: boolean; embedded?: boolean; subjectOptions?: SubjectOption[]; focusRefs?: FocusChip[]; videoInputType?: 'head-tail' | 'reference'; seedanceGenerateAudio?: boolean; seedanceOptions?: Seedance25CanvasOptions; seedanceAdvancedEnabled?: boolean; mediaMentionOptions?: MediaMentionOption[]; referencedImageIndices?: number[]; referencedVideoIndices?: number[]; canvasId?: string; refreshBalance?: () => void | Promise<void> }>()
-const emit = defineEmits<{ (e: 'upload-images', selection: ReferenceUpload): void; (e: 'drop-head'): void; (e: 'drop-tail'): void; (e: 'drop-refs', i?: number): void; (e: 'drag-start', type: 'head'|'tail'|'refs', i: number | null, url: string): void; (e: 'reorder-refs', urls: string[]): void; (e: 'remove-ref', payload: { type: 'image' | 'video'; url: string; slot?: 'head' | 'tail' }): void; (e: 'refs-reordered', mediaType: 'image' | 'video' | 'audio'): void; (e: 'update:prompt', v: string): void; (e: 'update:mode', v: string): void; (e: 'update:aspect', v: string): void; (e: 'update:seconds', v: number): void; (e: 'update:resolution', v: string): void; (e: 'update:wanShotType', v: 'single'|'multi'): void; (e: 'update:wanPromptExtend', v: boolean): void; (e: 'update:wanAudioUrl', v: string): void; (e: 'update:refVideos', v: string[]): void; (e: 'update:referenceAudioMetas', v: SeedanceReferenceAudioMeta[]): void; (e: 'update:soraVersion', v: 'sora-2'|'sora-2-pro'): void; (e: 'update:soraHd', v: boolean): void; (e: 'send', payload?: any): void; (e: 'stop'): void; (e: 'preview', url: string): void; (e: 'prompt-blur'): void; (e: 'text-drag-start', i: number): void; (e: 'text-drop', i: number): void; (e: 'update:focusRefs', v: FocusChip[]): void; (e: 'enter-focus-pick'): void; (e: 'update:videoInputType', v: 'head-tail' | 'reference'): void; (e: 'update:seedanceGenerateAudio', v: boolean): void; (e: 'update:seedanceOptions', v: Seedance25CanvasOptions): void; (e: 'update:seedanceAdvancedEnabled', v: boolean): void; (e: 'media-mention', option: MediaMentionOption): void }>()
+const emit = defineEmits<{ (e: 'upload-images', selection: ReferenceUpload): void; (e: 'upload-media', selection: ReferenceUpload): void; (e: 'preview-video', url: string): void; (e: 'drop-head'): void; (e: 'drop-tail'): void; (e: 'drop-refs', i?: number): void; (e: 'drag-start', type: 'head'|'tail'|'refs', i: number | null, url: string): void; (e: 'reorder-refs', urls: string[]): void; (e: 'remove-ref', payload: { type: 'image' | 'video'; url: string; slot?: 'head' | 'tail' }): void; (e: 'refs-reordered', mediaType: 'image' | 'video' | 'audio'): void; (e: 'update:prompt', v: string): void; (e: 'update:mode', v: string): void; (e: 'update:aspect', v: string): void; (e: 'update:seconds', v: number): void; (e: 'update:resolution', v: string): void; (e: 'update:wanShotType', v: 'single'|'multi'): void; (e: 'update:wanPromptExtend', v: boolean): void; (e: 'update:wanAudioUrl', v: string): void; (e: 'update:refVideos', v: string[]): void; (e: 'update:referenceAudioMetas', v: SeedanceReferenceAudioMeta[]): void; (e: 'update:soraVersion', v: 'sora-2'|'sora-2-pro'): void; (e: 'update:soraHd', v: boolean): void; (e: 'send', payload?: any): void; (e: 'stop'): void; (e: 'preview', url: string): void; (e: 'prompt-blur'): void; (e: 'text-drag-start', i: number): void; (e: 'text-drop', i: number): void; (e: 'update:focusRefs', v: FocusChip[]): void; (e: 'enter-focus-pick'): void; (e: 'update:videoInputType', v: 'head-tail' | 'reference'): void; (e: 'update:seedanceGenerateAudio', v: boolean): void; (e: 'update:seedanceOptions', v: Seedance25CanvasOptions): void; (e: 'update:seedanceAdvancedEnabled', v: boolean): void; (e: 'media-mention', option: MediaMentionOption): void }>()
 
 // ── 焦点编辑 ──
-const { isPickingMode, removeChip, exitPickingMode } = useFocusEdit()
 const EMPTY_CHIPS: FocusChip[] = []
 const focusPromptInputRef = ref<InstanceType<typeof FocusPromptInput> | null>(null)
+const mentionTarget = ref<HTMLElement | null>(null)
 
 // ── 输入模式：首尾帧 vs 参考图 ──
 const inputType = ref<'head-tail' | 'reference'>(props.videoInputType || 'reference')
 const isSeedance25Mode = computed(() => isSeedance25CanvasMode(props.mode))
 
-// 当前模型是否同时支持首尾帧和参考图
-const isDualSupport = computed(() => !!ui.value.supportHead && !!ui.value.supportRefs)
+// 参考素材也可以只支持视频或音频。
+const hasReferenceInput = computed(() => ui.value.supportRefs || maxRefVideos.value > 0 || maxRefAudios.value > 0)
+const isDualSupport = computed(() => !!ui.value.supportHead && hasReferenceInput.value)
 // 当前模型仅支持首尾帧（无参考图能力）
-const isHeadTailOnly = computed(() => !!ui.value.supportHead && !ui.value.supportRefs)
+const isHeadTailOnly = computed(() => !!ui.value.supportHead && !hasReferenceInput.value)
 // 当前模型仅支持参考图（无首尾帧能力）
-const isRefOnly = computed(() => !ui.value.supportHead && !!ui.value.supportRefs)
+const isRefOnly = computed(() => !ui.value.supportHead && hasReferenceInput.value)
 // 当前模型不支持任何图片输入
-const isNoImageSupport = computed(() => !ui.value.supportHead && !ui.value.supportRefs)
+const isNoImageSupport = computed(() => !ui.value.supportHead && !hasReferenceInput.value)
 
 // 生效的输入模式（结合模型能力自动锁定）
 const effectiveInputType = computed(() => {
@@ -106,7 +109,7 @@ watch(() => props.mode, () => {
 const inputTypeOptions = computed(() => {
   const opts: Array<{ label: string; value: string; disabled: boolean }> = [
     { label: '首尾帧', value: 'head-tail', disabled: !ui.value.supportHead },
-    { label: isSeedance25Mode.value ? '参考素材' : '参考图', value: 'reference', disabled: !ui.value.supportRefs },
+    { label: isSeedance25Mode.value || maxRefVideos.value || maxRefAudios.value ? '参考素材' : '参考图', value: 'reference', disabled: !hasReferenceInput.value },
   ]
   // Seedance 2.0 / Fast 额外提供"全能模式"（多参考图/视频/音频）
   if (['seedance-2.0', 'seedance-2.0-fast'].includes(String(props.mode || ''))) {
@@ -414,7 +417,7 @@ const showEmbeddedMediaArea = computed(() =>
   props.refImages.length > 0 ||
   ((ui.value.supportHead || ui.value.supportTail || ui.value.supportRefs || subjectImages.value.length) &&
     (!!effectiveHeadImage.value || !!effectiveTailImage.value || subjectImages.value.length > 0 || isDualSupport.value || isHeadTailOnly.value || isRefOnly.value)) ||
-  (supportsRefVideo.value && !!props.refVideos?.length)
+  showVideoRefs.value || showAudioRefs.value
 )
 const filteredSubjectOptions = computed(() => {
   const q = String(subjectQuery.value || '').trim().toLowerCase()
@@ -599,8 +602,23 @@ const selectedModel = computed<ModelOption | null>(() => modelOptionsResolved.va
 const kmMissing = computed(() => !!authStore.userInfo.km && !selectedModel.value)
 const kmModelHint = computed(() => authStore.userInfo.km?.unavailable ? '模型目录暂不可查' : modelOptionsResolved.value.length ? '请选择可用模型' : '暂无可用模型')
 const selectedCapabilities = computed<Record<string, any>>(() => ({ ...(isSeedance25Mode.value ? seedance25VideoCapabilities : {}), ...selectedModel.value?.capabilities }))
-const supportsRefVideo = computed(() => selectedCapabilities.value.supportsRefVideo === true)
-const maxRefVideos = computed(() => Math.max(1, Number(selectedCapabilities.value.maxRefVideos || 1)))
+const maxRefVideos = computed(() => {
+  const caps = selectedCapabilities.value
+  if (kmMissing.value) return 0
+  if (!(caps.supportsRefVideo ?? (isSeedance20Mode.value && seedance20AdvancedEnabled.value))) return 0
+  return Math.max(0, Number(caps.maxRefVideos ?? (isSeedance20Mode.value ? 3 : 1)))
+})
+const maxRefAudios = computed(() => {
+  const caps = selectedCapabilities.value
+  if (kmMissing.value || (isSeedance20Mode.value && !seedance20AdvancedEnabled.value)) return 0
+  if (!(caps.supportsAudio ?? isSeedance20Mode.value)) return 0
+  if (!isSeedance25Mode.value && !isSeedance20Mode.value && caps.inputSchema !== 'generic-video') return 0
+  return Math.max(0, Number(caps.maxRefAudios ?? (isSeedance20Mode.value ? 3 : 1)))
+})
+const showVideoRefs = computed(() => effectiveInputType.value !== 'head-tail' && (maxRefVideos.value > 0 || (isSeedance25Mode.value && !!props.refVideos?.length)))
+const showAudioRefs = computed(() => effectiveInputType.value !== 'head-tail' && (maxRefAudios.value > 0 || (isSeedance25Mode.value && !!props.referenceAudioMetas?.length)))
+const overVideoLimit = computed(() => showVideoRefs.value && sortedRefVideos.value.length > maxRefVideos.value)
+const overAudioLimit = computed(() => showAudioRefs.value && sortedReferenceAudioMetas.value.length > maxRefAudios.value)
 const showModelList = ref(false)
 function selectModel(value: string) { if (props.readonly) { showModelList.value = false; return } ; if (value === props.mode) { showModelList.value = false; return } ; emit('update:mode', value); showModelList.value = false }
 
@@ -665,6 +683,7 @@ const ui = computed(() => {
   }
 })
 
+const { isPickingMode, removeChip, exitPickingMode, supportsFocusEdit } = usePanelFocusEdit(props, selectedCapabilities, () => ui.value.supportRefs && ui.value.refsLimit > 0)
 const isViduMode = computed(() => String(props.mode || '').startsWith('viduq2') || String(props.mode || '').startsWith('viduq3'))
 const allowSubjectWithRefs = computed(() => isViduMode.value)
 const viduAudio = ref(true)
@@ -758,7 +777,7 @@ const activeSortUrl = computed(() => refPointerSort.value?.url || '')
 const sortingMediaType = computed(() => refPointerSort.value?.mediaType || null)
 const sortedRefImages = computed(() => refImageSortOrder.value || props.refImages || [])
 const sortedRefVideos = computed(() => refVideoSortOrder.value || props.refVideos || [])
-const referenceAudioMetas = computed(() => normalizeSeedanceReferenceAudioMetas(props.referenceAudioMetas || [], isSeedance25Mode.value ? 10 : 3))
+const referenceAudioMetas = computed(() => normalizeSeedanceReferenceAudioMetas(props.referenceAudioMetas, Infinity))
 const sortedReferenceAudioMetas = computed(() => {
   const metas = referenceAudioMetas.value
   const order = refAudioSortOrder.value
@@ -904,6 +923,25 @@ const frameSlots = computed(() => [
   { slot: 'head' as const, label: t('canvas.videoPanel.headFrame'), url: effectiveHeadImage.value, enabled: ui.value.supportHead },
   { slot: 'tail' as const, label: t('canvas.videoPanel.tailFrame'), url: effectiveTailImage.value, enabled: ui.value.supportTail },
 ].filter(frame => frame.enabled))
+const canUploadRefImage = computed(() => ui.value.supportRefs && (!subjectImages.value.length || allowSubjectWithRefs.value)
+  && props.refImages.length < ui.value.refsLimit)
+const { draggingRefFiles, onReferenceFileDrag, onReferenceDragLeave } = useReferenceFileDrop(event => {
+  if (props.readonly || props.isLoading || props.uploadingSlot || kmMissing.value) return []
+  if (effectiveInputType.value === 'head-tail') {
+    const slot = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-frame-slot]')?.dataset.frameSlot : undefined
+    const frame = frameSlots.value.find(item => !item.url && (!slot || item.slot === slot))
+    return frame ? [{ slot: frame.slot, limit: 1, count: 0 }] : []
+  }
+  const targets: ReferenceDropTarget[] = []
+  if (canUploadRefImage.value) targets.push({ slot: 'ref', limit: ui.value.refsLimit, count: props.refImages.length })
+  if (showVideoRefs.value) targets.push({ slot: 'video', limit: maxRefVideos.value, count: sortedRefVideos.value.length })
+  if (showAudioRefs.value) targets.push({ slot: 'audio', limit: maxRefAudios.value, count: sortedReferenceAudioMetas.value.length })
+  return targets
+}, selection => {
+  if (selection.slot === 'video' || selection.slot === 'audio') emit('upload-media', selection)
+  else emit('upload-images', selection)
+})
+
 const overImageLimit = computed(() => effectiveInputType.value !== 'head-tail'
   && props.refImages.length > (ui.value.supportRefs ? ui.value.refsLimit : 0))
 
@@ -1013,7 +1051,7 @@ function buildRequest() {
     }
     if (grokRefs.length) body.images = grokRefs.slice(0, Number(selectedCapabilities.value.maxRefImages || 1))
     const grokVideos = Array.isArray(props.refVideos) ? props.refVideos.map(url => String(url || '').trim()).filter(Boolean) : []
-    if (grokVideos.length) body.reference_video_urls = grokVideos.slice(0, maxRefVideos.value)
+    if (grokVideos.length) body.reference_video_urls = grokVideos.slice(0, maxRefVideos.value || 1)
     return { mode: 'grokModel', body }
   }
 
@@ -1269,7 +1307,7 @@ function buildRequest() {
 }
 
 function sendIfValid() {
-  if (kmMissing.value) return
+  if (kmMissing.value || props.uploadingSlot || overVideoLimit.value || overAudioLimit.value) return
   const p = String(props.prompt || '').trim()
   if (isSeedance25Mode.value || selectedCapabilities.value.inputSchema === 'generic-video') {
     const error = validateGenericVideoForm(genericCapabilities.value, currentGenericVideoForm(), p)
@@ -1282,7 +1320,9 @@ function sendIfValid() {
 
 // 暴露给父组件（index.vue）的命令式接口
 defineExpose({
+  supportsFocusEdit,
   buildRequest: () => {
+    if (props.uploadingSlot || overVideoLimit.value || overAudioLimit.value) return null
     if (isSeedance25Mode.value || selectedCapabilities.value.inputSchema === 'generic-video') {
       const error = validateGenericVideoForm(genericCapabilities.value, currentGenericVideoForm(), String(props.prompt || ''))
       if (error) { (window as any).$message?.warning(error); return null }
@@ -1303,7 +1343,15 @@ defineExpose({
     class="prompt-panel-root relative w-[600px] flex flex-col gap-3 p-1"
     :class="{ 'prompt-panel-root--expanded': isPromptExpanded }"
     :data-prompt-expanded="isPromptExpanded ? 'true' : 'false'"
+    @dragenter.capture="onReferenceFileDrag"
+    @dragover.capture="onReferenceFileDrag"
+    @dragleave.capture="onReferenceDragLeave"
+    @drop.capture="onReferenceFileDrag"
   >
+    <div v-if="draggingRefFiles"
+      class="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-xl border border-dashed border-[#edcf83] bg-[#181818]/90">
+      <span class="text-sm font-medium text-[#edcf83]">{{ draggingRefFiles }}</span>
+    </div>
     <button
       class="prompt-expand-toggle"
       :class="{ active: isPromptExpanded }"
@@ -1313,10 +1361,9 @@ defineExpose({
       <SvgIcon :icon="isPromptExpanded ? 'tabler:arrows-diagonal-minimize-2' : 'tabler:arrows-diagonal'" class="w-4 h-4" />
     </button>
 
-    <!-- Image Upload Area (Above Input) -->
+    <!-- 参考素材上传区 -->
     <div v-if="showEmbeddedMediaArea" class="flex items-start gap-3 min-h-[40px] flex-wrap">
-        <!-- 焦点编辑按钮：固定首位展示 -->
-        <div class="flex flex-col items-center gap-1 justify-end">
+        <div v-if="supportsFocusEdit" class="flex flex-col items-center gap-1 justify-end">
           <span class="text-[10px] text-transparent select-none">占位</span>
           <template v-if="focusDisabled">
             <NTooltip trigger="hover" placement="top">
@@ -1336,6 +1383,7 @@ defineExpose({
           <template v-else>
             <button
               class="focus-pick-btn shrink-0"
+              :disabled="readonly"
               :class="{ active: isPickingMode }"
               :title="isPickingMode ? '焦点编辑' : '点击开启焦点编辑'"
               @click.stop="isPickingMode ? exitPickingMode() : emit('enter-focus-pick')"
@@ -1348,7 +1396,7 @@ defineExpose({
         </div>
         <!-- ── 首尾帧模式：仅显示首帧/尾帧槽 ── -->
         <template v-if="effectiveInputType === 'head-tail'">
-          <div v-for="frame in frameSlots" :key="frame.slot" class="flex flex-col items-center gap-1 group">
+          <div v-for="frame in frameSlots" :key="frame.slot" :data-frame-slot="frame.slot" class="flex flex-col items-center gap-1 group">
             <span class="text-[10px] text-gray-400">{{ frame.label }}</span>
             <div class="relative" @dragover.prevent.stop @drop.prevent.stop="frame.slot === 'head' ? emit('drop-head') : emit('drop-tail')">
               <template v-if="frame.url">
@@ -1365,7 +1413,7 @@ defineExpose({
             </div>
           </div>
         </template>
-        <!-- ── 参考图模式：仅显示参考图槽 ── -->
+        <!-- 参考素材 -->
         <template v-else>
           <div v-if="overImageLimit || (ui.supportRefs && (!subjectImages.length || allowSubjectWithRefs))" class="flex flex-col items-start gap-1">
               <span class="text-[10px] text-gray-400">{{ refsLimitLabel }}</span>
@@ -1379,25 +1427,26 @@ defineExpose({
                   </button>
                 </div>
                 <ReferenceImageUpload
-                  v-if="ui.supportRefs && refImages.length < ui.refsLimit" target="ref" :limit="ui.refsLimit" :count="refImages.length"
-                  :disabled="readonly || isLoading" :busy="!!uploadingSlot" @upload="emit('upload-images', $event)"
+                  v-if="canUploadRefImage" target="ref" :limit="ui.refsLimit" :count="refImages.length"
+                  :disabled="readonly || isLoading || !!uploadingSlot" :busy="uploadingSlot === 'ref'" @upload="emit('upload-images', $event)"
                 />
               </div>
           </div>
         </template>
         <p v-if="overImageLimit && (!ui.supportRefs || !ui.refsLimit)" class="text-xs text-red-400">当前模型不支持参考图，请移除图片或切换模型。</p>
         <p v-else-if="overImageLimit" class="text-xs text-red-400">当前有 {{ refImages.length }} 张参考图，最多支持 {{ ui.refsLimit }} 张。请移除多余素材后再生成。</p>
-        <!-- ── 后台能力配置开启后的参考视频展示区 ── -->
-        <div v-if="supportsRefVideo && refVideos && refVideos.length && (!isSeedance25Mode || effectiveInputType !== 'head-tail')" class="flex flex-col items-start gap-1">
-          <span class="text-[10px] text-gray-400">参考视频 ({{ sortedRefVideos.length }}/{{ maxRefVideos }})</span>
+        <!-- 参考视频 -->
+        <div v-if="showVideoRefs" class="flex flex-col items-start gap-1">
+          <span class="text-[10px] text-gray-400">参考视频（{{ sortedRefVideos.length ? sortedRefVideos.length + '/' + maxRefVideos : '最多' + maxRefVideos + '段' }}）</span>
           <div class="flex items-center gap-1 flex-wrap" data-ref-sort-list="video-video">
             <div
-              v-for="(vid, i) in sortedRefVideos.slice(0, maxRefVideos)"
+              v-for="(vid, i) in sortedRefVideos"
               :key="vid"
               class="ref-sort-item relative group w-10 h-10 rounded-lg border bg-black transition-all nodrag nopan"
               :class="[refVideoThumbClass(i), { 'ref-sort-item--editing': sortingMediaType === 'video', 'ref-sort-item--active': activeSortUrl === vid }]"
-              :title="`视频${i + 1} · 拖拽排序`"
+              :title="`视频${i + 1} · 拖拽排序 · 双击预览`"
               data-ref-sort-item="true"
+              @dblclick.stop="emit('preview-video', previewMediaUrl(vid) || vid)"
               @pointerdown="(e:PointerEvent)=>onRefItemPointerDown(e, 'video', i, vid)"
               @dragstart.prevent
             >
@@ -1417,18 +1466,23 @@ defineExpose({
                 </div>
               </div>
               <span class="absolute left-0 bottom-0 rounded-tr bg-black/70 px-1 text-[9px] leading-4 text-white pointer-events-none">视频{{ i + 1 }}</span>
-              <button class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10" title="移除参考" @mousedown.stop @click.stop.prevent="emit('remove-ref', { type: 'video', url: vid })">
+              <button v-if="!readonly" type="button" class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity z-10" title="移除参考" @mousedown.stop @click.stop.prevent="emit('remove-ref', { type: 'video', url: vid })">
                 <SvgIcon icon="mingcute:close-line" class="w-3 h-3" />
               </button>
             </div>
+            <ReferenceImageUpload
+              v-if="sortedRefVideos.length < maxRefVideos" target="video" :limit="maxRefVideos" :count="sortedRefVideos.length"
+              :disabled="readonly || isLoading || !!uploadingSlot" :busy="uploadingSlot === 'video'" @upload="emit('upload-media', $event)"
+            />
           </div>
+          <p v-if="overVideoLimit" class="text-xs text-red-400">{{ maxRefVideos ? '参考视频最多支持 ' + maxRefVideos + ' 段' : '当前模型不支持参考视频' }}，请移除多余素材或切换模型。</p>
         </div>
-        <!-- ── Seedance 2.0 全能模式参考音频展示区 ── -->
-        <div v-if="(isSeedance25Mode || (isSeedance20Mode && seedance20AdvancedEnabled)) && effectiveInputType !== 'head-tail' && sortedReferenceAudioMetas.length" class="flex flex-col items-start gap-1">
-          <span class="text-[10px] text-gray-400">参考音频 ({{ sortedReferenceAudioMetas.length }}/{{ isSeedance25Mode ? 10 : 3 }})</span>
+        <!-- 参考音频 -->
+        <div v-if="showAudioRefs" class="flex flex-col items-start gap-1">
+          <span class="text-[10px] text-gray-400">参考音频（{{ sortedReferenceAudioMetas.length ? sortedReferenceAudioMetas.length + '/' + maxRefAudios : '最多' + maxRefAudios + '段' }}）</span>
           <div class="flex items-center gap-1 flex-wrap" data-ref-sort-list="video-audio">
             <div
-              v-for="(audio, i) in sortedReferenceAudioMetas.slice(0, isSeedance25Mode ? 10 : 3)"
+              v-for="(audio, i) in sortedReferenceAudioMetas"
               :key="audio.url"
               class="ref-sort-item relative group w-[132px] h-10 rounded-lg border border-emerald-400/40 bg-black/30 px-2 py-1 nodrag nopan flex items-center gap-1 transition-all"
               :class="{ 'ref-sort-item--editing': sortingMediaType === 'audio', 'ref-sort-item--active': activeSortUrl === audio.url }"
@@ -1443,11 +1497,16 @@ defineExpose({
                 <div class="text-[9px] leading-3 text-gray-400 truncate">{{ formatAudioDuration(audio.duration) }} · {{ formatAudioSize(audio.size) }}</div>
               </div>
               <audio :src="previewMediaUrl(audio.url)" controls class="absolute left-0 right-0 bottom-[-34px] z-20 h-7 w-[160px] max-w-[160px] opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity" @pointerdown.stop @click.stop />
-              <button class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity z-10" title="移除参考音频" @mousedown.stop @click.stop.prevent="removeReferenceAudio(audio.url)">
+              <button v-if="!readonly" type="button" class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity z-10" title="移除参考音频" @mousedown.stop @click.stop.prevent="removeReferenceAudio(audio.url)">
                 <SvgIcon icon="mingcute:close-line" class="w-3 h-3" />
               </button>
             </div>
+            <ReferenceImageUpload
+              v-if="sortedReferenceAudioMetas.length < maxRefAudios" target="audio" :limit="maxRefAudios" :count="sortedReferenceAudioMetas.length"
+              :disabled="readonly || isLoading || !!uploadingSlot" :busy="uploadingSlot === 'audio'" @upload="emit('upload-media', $event)"
+            />
           </div>
+          <p v-if="overAudioLimit" class="text-xs text-red-400">{{ maxRefAudios ? '参考音频最多支持 ' + maxRefAudios + ' 段' : '当前模型不支持参考音频' }}，请移除多余素材或切换模型。</p>
         </div>
         <!-- Subject Images (始终显示) -->
         <div v-if="subjectImages.length" class="flex flex-col items-start gap-1">
@@ -1492,9 +1551,10 @@ defineExpose({
 
     <div v-if="!(textRefs && textRefs.length > 1)" class="relative w-full preset-input-video mr-[5px]">
       <!-- 当上方参考图区域不可见时，焦点按钮独占一行 -->
-      <div v-if="!showEmbeddedMediaArea" class="flex items-center gap-1.5 mb-1 text-white/90">
+      <div v-if="supportsFocusEdit && !showEmbeddedMediaArea" class="flex items-center gap-1.5 mb-1 text-white/90">
         <button
           class="focus-pick-btn"
+          :disabled="readonly"
           :class="{ active: isPickingMode }"
           :title="isPickingMode ? '焦点编辑' : '点击开启焦点编辑'"
           @click.stop="isPickingMode ? exitPickingMode() : emit('enter-focus-pick')"
@@ -1506,6 +1566,7 @@ defineExpose({
       </div>
       <!-- 统一输入组件：始终渲染，同时支持焦点芯片 + @主体 -->
       <FocusPromptInput
+        :key="activeId"
         ref="focusPromptInputRef"
         class="prompt-input-control w-full !bg-transparent !text-white text-lg border-none focus:!border-none no-ring"
         :class="{ 'prompt-input-control--expanded': isPromptExpanded }"
@@ -1513,6 +1574,9 @@ defineExpose({
         @update:value="(v:string)=>emit('update:prompt', v)"
         :chips="props.focusRefs || EMPTY_CHIPS"
         :activeMode="isPickingMode"
+        :readonly="readonly"
+        :supports-mentions="hasReferenceInput && effectiveInputType !== 'head-tail'"
+        :mention-target="mentionTarget"
         :subjectOptions="subjectOptionsResolved"
         :mediaMentionOptions="props.mediaMentionOptions || []"
         @update:chips="(v:FocusChip[])=>{
@@ -1693,14 +1757,18 @@ defineExpose({
             </div>
          </NPopover>
 
-         <PromptPresetSelect :prompt="prompt" node-type="video" :canvas-id="canvasId" :readonly="readonly" :refresh-balance="refreshBalance" :protected-prompt-tokens="videoProtectedPromptTokens" @select="applyPromptSelect" />
+         <PromptPresetSelect :prompt="prompt" node-type="video" :canvas-id="canvasId" :readonly="readonly" :refresh-balance="refreshBalance" :protected-prompt-tokens="videoProtectedPromptTokens" @select="applyPromptSelect">
+           <template #before-optimize>
+             <div ref="mentionTarget" class="relative shrink-0 empty:hidden" />
+           </template>
+         </PromptPresetSelect>
       </div>
 
       <!-- Right: Send Button -->
       <div class="flex shrink-0 items-center">
           <button
               class="w-8 h-8 rounded-full bg-[#edcf83] hover:bg-[#edcf83]/80 flex items-center justify-center transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-lg"
-              :disabled="readonly || (!isLoading && (kmMissing || !!uploadingSlot || overImageLimit))"
+              :disabled="readonly || (!isLoading && (kmMissing || !!uploadingSlot || overImageLimit || overVideoLimit || overAudioLimit))"
               @click="isLoading ? emit('stop') : sendIfValid()"
           >
               <SvgIcon v-if="!isLoading" icon="line-md:arrow-small-up" class="text-black text-xl" />

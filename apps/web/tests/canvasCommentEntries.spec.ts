@@ -6,7 +6,8 @@ import CanvasTopBar from '@/views/canvas/components/toolbar/CanvasTopBar.vue'
 import CanvasTopRightBar from '@/views/canvas/components/toolbar/CanvasTopRightBar.vue'
 
 vi.mock('@/locales', () => ({ t: (key: string) => key }))
-vi.mock('@/store', () => ({ useAuthStore: () => ({}) }))
+const auth = vi.hoisted(() => ({ userInfo: { km: null as object | null } }))
+vi.mock('@/store', () => ({ useAuthStore: () => auth }))
 vi.mock('@/components/common', () => ({ SvgIcon: {} }))
 vi.mock('@/components/lightDarkLogo.vue', () => ({ default: {} }))
 vi.mock('@/layout/components/UserInfo.vue', () => ({ default: {} }))
@@ -43,21 +44,24 @@ it('keeps personal power but hides sharing and unresolved comments in both heade
   }
 })
 
-it('hides the team balance, tooltip and share button while keeping the canvas assistant', async () => {
+it('hides the team balance, tooltip and share button while keeping history beside the canvas assistant', async () => {
   const [top, right] = mountHeaders({ sumDrawMjCount: 42 })
   for (const bar of [top, right])
     expect(bar.text()).not.toMatch(/team|42|power|share/i)
 
   const actions = top.get('.canvas-topbar-right')
-  expect(actions.text()).toBe('画布助手')
+  const buttons = actions.findAll('button')
+  expect(buttons.map(button => button.text())).toEqual(['canvas.leftToolbar.history', '画布助手'])
   expect(actions.find('.canvas-account-control').exists()).toBe(false)
-  await actions.get('button').trigger('click')
+  await buttons[0].trigger('click')
+  expect(top.emitted('open-history-manager')).toHaveLength(1)
+  await buttons[1].trigger('click')
   expect(top.emitted('toggle-agent')).toHaveLength(1)
 })
 
-it('keeps the history control but hides the comment tool', () => {
+it('omits the relocated history control and hides the comment tool', () => {
   const bar = shallowMount(CanvasSideToolbar, { global, props: { isPanMode: false, spacePressed: false } })
-  expect(bar.text()).toContain('canvas.leftToolbar.history')
+  expect(bar.text()).not.toContain('canvas.leftToolbar.history')
   expect(bar.text()).not.toContain('canvas.leftToolbar.comments')
 })
 
@@ -69,4 +73,14 @@ it('keeps notes but omits add-comment in the canvas context menu', () => {
   } })
   expect(menu.text()).toContain('canvas.leftToolbar.newNote')
   expect(menu.text()).not.toContain('canvas.leftToolbar.addComment')
+})
+
+it('omits local credits for KM in both canvas headers', () => {
+  auth.userInfo.km = { corpId: 'km' }
+  try {
+    for (const bar of mountHeaders()) {
+      expect(bar.text()).not.toContain('power')
+      bar.unmount()
+    }
+  } finally { auth.userInfo.km = null }
 })

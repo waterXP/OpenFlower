@@ -1,3 +1,5 @@
+import { ModelsellExecutionContext } from '../modelsell/modelsell-context';
+import { kmContext, kmMediaContext } from '../auth/km-models';
 import { AccountLogEntity } from './accountLog.entity';
 import { BalanceLogEntity } from './balanceLog.entity';
 import { UserBalanceEntity } from './userBalance.entity';
@@ -333,4 +335,43 @@ describe('UserBalanceService accounting', () => {
     expect(balance.state.model3Count).toBe(100);
     expect(balanceLogRepo.save).not.toHaveBeenCalled();
   });
+});
+
+it('reports local credit failures without marketing and distinguishes missing billing settings', async () => {
+  const { repo } = createBalanceRepo({ userId: 7, packageId: 0, drawMjCount: 5 });
+  const service = createService(repo, createRepo());
+  await expect(service.validateBalanceForUser(7, 'mjDraw', 6)).rejects.toMatchObject({ status: 402, message: '可用积分不足' });
+  await expect(service.validateBalance({ user: { id: 7 } }, 'mjDraw', 6)).rejects.toMatchObject({ status: 402, message: '可用积分不足' });
+  await expect(service.validateBalanceForUser(7, '', 1)).rejects.toMatchObject({ status: 400 });
+});
+
+it('does not load or initialize local credits when reading a KM session', async () => {
+  const { repo } = createBalanceRepo({ userId: 7, packageId: 0, drawMjCount: 15 });
+  const service = createService(repo, createRepo());
+  await kmContext.run({ owner: 7 } as any, async () => {
+    expect(await service.queryUserBalance(7)).toEqual({});
+    expect(repo.findOne).not.toHaveBeenCalled();
+    await expect(service.validateBalanceForUser(7, 'mjDraw', 1)).rejects.toMatchObject({ status: 403 });
+    await expect(service.deductFromBalance(7, 'mjDraw', 1)).rejects.toMatchObject({ status: 403 });
+    await service.refundToBalance(7, 'mjDraw', 1);
+    expect(await service.refundByRelatedId(7, 'video_12')).toBe(0);
+    await service.settleTokenBilling(7, 'video_12', 3);
+    expect(repo.findOne).not.toHaveBeenCalled();
+    expect(repo.update).not.toHaveBeenCalled();
+  });
+});
+
+it('keeps an authorized KM media job off local billing and rejects mismatched owners', async () => {
+  const { repo } = createBalanceRepo({ userId: 7, drawMjCount: 0 });
+  const context = new ModelsellExecutionContext();
+  const service = createService(repo, createRepo(), createRepo(), { context });
+  const credential = { ownerUserId: 7, binding: 'job' } as any;
+  await kmMediaContext.run(credential, () => context.run(credential, async () => {
+    expect(await service.prepareBillingOwner(7)).toBe(true);
+    await service.validateBalanceForUser(7, 'mjDraw', 1);
+    await service.deductFromBalance(7, 'mjDraw', 1);
+    await expect(service.prepareBillingOwner(8)).rejects.toMatchObject({ status: 403 });
+  }));
+  expect(repo.findOne).not.toHaveBeenCalled();
+  expect(repo.update).not.toHaveBeenCalled();
 });

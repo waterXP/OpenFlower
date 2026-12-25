@@ -34,10 +34,11 @@ defineProps<{
 type MenuItem = Tp.MenuItem
 const menuList = ref<MenuItem[]>([])
 
+watch(() => !!authStore.userInfo?.km, queryMenu)
 async function queryMenu() {
 	const res = await newFetchQueryMenuAPI<{ rows: MenuItem[] }>({})
 	if (!res.success) return
-	const rows = res.data.rows.map(item => ({ ...item, menus: normalizeMenuItems(item.menus) }))
+	const rows = res.data.rows.map(item => ({ ...item, menus: normalizeMenuItems(item.menus, !!authStore.userInfo?.km) }))
 	globalMenus.value = rows.flatMap(item => item.menus)
 	menuList.value = handleRouterData(rows).masterList
 	await nextTick()

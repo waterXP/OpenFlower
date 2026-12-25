@@ -25,7 +25,7 @@ describe('OpenFlower Turnstile authorization', () => {
   }
 
   beforeEach(() => {
-    process.env = { ...env, OPENFLOWER_TURNSTILE_SITE_KEY: 'openflower-site', OPENFLOWER_TURNSTILE_SECRET_KEY: 'test-private' };
+    process.env = { ...env, OPENFLOWER_TURNSTILE_ENABLED: 'true', OPENFLOWER_TURNSTILE_SITE_KEY: 'openflower-site', OPENFLOWER_TURNSTILE_SECRET_KEY: 'test-private' };
     set = jest.fn().mockResolvedValue('OK');
     assess = jest.fn().mockResolvedValue(false);
     setHeader = jest.fn();
@@ -57,6 +57,24 @@ describe('OpenFlower Turnstile authorization', () => {
     expect(options.body.get('secret')).toBe('test-private');
     expect(options.body.get('response')).toBe(token);
     expect(set).toHaveBeenCalledWith('turnstile:used:' + createHash('sha256').update(token).digest('hex'), '1', { NX: true, EX: 300 });
+  });
+
+  it('keeps the limiter but makes no Cloudflare requests when disabled, even with stale keys and tokens', async () => {
+    delete process.env.OPENFLOWER_TURNSTILE_ENABLED;
+    expect(publicTurnstileConfig()).toEqual({ enabled: false });
+    await expect(guard.canActivate(context('loginKm', { turnstileToken: token }))).resolves.toBe(true);
+    expect(assess).toHaveBeenCalledTimes(1);
+    assess.mockRejectedValue(new HttpException('登录尝试过多，请在 5 秒后重试', 429));
+    await expect(guard.canActivate(context('login', { turnstileToken: token }))).rejects.toMatchObject({ status: 429 });
+    expect(verify).not.toHaveBeenCalled();
+    expect(setHeader).not.toHaveBeenCalled();
+  });
+
+  it('does not accept unchecked OAuth continuation POSTs or send a challenge when disabled', async () => {
+    process.env.OPENFLOWER_TURNSTILE_ENABLED = 'false';
+    await expect(guard.canActivate(context('googleAuth', {}))).rejects.toThrow(ForbiddenException);
+    expect(setHeader).not.toHaveBeenCalled();
+    expect(verify).not.toHaveBeenCalled();
   });
 
   it('requires an exact configured hostname for KM login', async () => {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { useAuthStore } from '@/store'
 import { useRouter } from 'vue-router'
 import { isModelsellSupplierSwitching } from '@/composables/useModelsellSuppliers'
 import { useMessage, type UploadCustomRequestOptions } from 'naive-ui'
@@ -15,6 +16,8 @@ import { accountFeatures } from '@/constants/accountFeatures'
 import { allowedSampleRates, audioAccept, buildAudioPayload, createAudioForm, createsReusableVoice, matchingVoices, normalizeAudioDataUrl, reconcileAudioSettings, stringOptions, supportsAudioBitRate, validateAudioFile, validateAudioForm } from './audioForm'
 import { transcriptionWave } from './transcriptionWave'
 
+const auth = useAuthStore()
+const km = computed(() => !!auth.userInfo?.km)
 const message = useMessage()
 const router = useRouter()
 const { status: modelsellStatus } = useModelsellMode()
@@ -58,6 +61,7 @@ const modes: Array<{ label: string; value: AudioMode; icon: string }> = [
   { label: '音色设计', value: 'voice_design', icon: 'tabler:adjustments-horizontal' },
   { label: '音频对话', value: 'audio_chat', icon: 'tabler:messages' },
 ]
+const visibleModes = computed(() => km.value ? modes.filter(item => ['tts', 'asr'].includes(item.value)) : modes)
 const models = computed(() => allModels.value.filter(item => item.mode === mode.value))
 const currentModel = computed(() => models.value.find(item => item.model === model.value))
 const capabilities = computed(() => currentModel.value?.capabilities || {})
@@ -114,6 +118,7 @@ async function loadModels() {
   } finally { if (requestId === modelsRequest) loading.value = false }
 }
 async function loadVoices() {
+  if (km.value) return
   try { const response = await fetchAudioVoices(); if (!disposed) voices.value = Array.isArray(response.data) ? response.data : [] } catch { /* The model form remains usable when no personal voice inventory is available. */ }
 }
 async function loadGenerations() {
@@ -284,7 +289,7 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
     <template #slider>
       <section class="audio-section audio-modes">
         <div class="section-heading"><label>操作</label></div>
-        <div class="mode-grid"><button v-for="item in modes" :key="item.value" type="button" :class="{ 'is-active': mode === item.value }" :disabled="generating" @click="mode = item.value"><SvgIcon :icon="item.icon" />{{ item.label }}</button></div>
+        <div class="mode-grid"><button v-for="item in visibleModes" :key="item.value" type="button" :class="{ 'is-active': mode === item.value }" :disabled="generating" @click="mode = item.value"><SvgIcon :icon="item.icon" />{{ item.label }}</button></div>
       </section>
       <section class="audio-section">
         <div class="section-heading"><label>模型</label><span>{{ loading ? '加载中' : `${models.length} 个模型` }}</span></div>
@@ -340,7 +345,7 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
         <label v-if="capabilities.supportsInstruction" class="field settings-grid__wide"><span>风格指令</span><n-input v-model:value="form.instruction" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" placeholder="例如：缓慢而温柔地说话（可选）" /></label>
         <label v-for="control in extraControls" :key="`${model}:${control.key}`" class="field" :class="{ 'settings-grid__wide': control.type === 'json' || control.type === 'string' }"><span>{{ control.label }}</span><n-switch v-if="control.type === 'boolean'" v-model:value="form.values[control.key]" /><n-select v-else-if="control.values?.length" v-model:value="form.values[control.key]" :options="control.values.map((value: any) => ({ label: String(value), value }))" :multiple="control.multiple" clearable /><n-input-number v-else-if="control.type === 'number'" v-model:value="form.values[control.key]" :min="control.min" :max="control.max" :step="control.step || 0.1" clearable /><n-input v-else v-model:value="form.values[control.key]" :type="control.type === 'json' ? 'textarea' : 'text'" :placeholder="control.description || '可选'" /><small v-if="control.description" class="field-help">{{ control.description }}</small></label>
       </section>
-      <section class="audio-section"><button type="button" class="music-entry" @click="router.push('/music')"><SvgIcon icon="tabler:music" /><span><b>歌曲与音乐工具</b><small>查看歌曲创作与已开放音乐工具</small></span><SvgIcon icon="tabler:arrow-right" /></button></section>
+      <section v-if="!km" class="audio-section"><button type="button" class="music-entry" @click="router.push('/music')"><SvgIcon icon="tabler:music" /><span><b>歌曲与音乐工具</b><small>查看歌曲创作与已开放音乐工具</small></span><SvgIcon icon="tabler:arrow-right" /></button></section>
     </template>
     <template #action>
       <button type="button" class="generate-action" :disabled="generating || readingAudio || !currentModel || !Number(currentModel.enabled)" @click="generate">
@@ -351,7 +356,7 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
     </template>
     <template #content>
       <div v-if="activeWorkspace === 'generations'" class="audio-workspace">
-        <div class="result-tabs"><button type="button" :class="{ 'is-active': resultView === 'audio' }" @click="resultView = 'audio'">音频与识别记录</button><button type="button" :class="{ 'is-active': resultView === 'voices' }" @click="resultView = 'voices'; loadVoices()">我的音色 · {{ voices.length }}</button><button type="button" class="refresh-results" aria-label="刷新音频记录" @click="loadGenerations(); loadVoices()"><SvgIcon icon="tabler:refresh" /></button></div>
+        <div class="result-tabs"><button type="button" :class="{ 'is-active': resultView === 'audio' }" @click="resultView = 'audio'">音频与识别记录</button><button v-if="!km" type="button" :class="{ 'is-active': resultView === 'voices' }" @click="resultView = 'voices'; loadVoices()">我的音色 · {{ voices.length }}</button><button type="button" class="refresh-results" aria-label="刷新音频记录" @click="loadGenerations(); loadVoices()"><SvgIcon icon="tabler:refresh" /></button></div>
         <div v-if="resultView === 'voices'"><div v-if="voiceSyncOptions.length" class="voice-sync"><n-select v-model:value="voiceSyncModel" :options="voiceSyncOptions" placeholder="音色管理服务" /><n-input v-model:value="voiceSyncPrefix" placeholder="音色前缀（可选）" maxlength="10" /><button type="button" class="reuse-voice" :disabled="syncingVoices" @click="syncVoices">{{ syncingVoices ? '同步中...' : '同步供应商音色' }}</button></div><div class="audio-results">
           <article v-for="item in voices" :key="item.id" class="audio-result-card"><div class="audio-result-card__top"><span>{{ item.name }}</span><n-popconfirm positive-text="删除" negative-text="取消" @positive-click="removeVoice(item.id)"><template #trigger><button type="button" class="voice-delete" aria-label="删除音色" :disabled="deletingVoiceId === item.id"><SvgIcon icon="tabler:trash" /></button></template>删除后无法再使用此音色或预设，确认删除？</n-popconfirm></div><p>{{ item.targetModel }}</p><button v-if="supportsVoiceAction(item, 'query') || supportsVoiceAction(item, 'update')" type="button" class="text-link" @click="inspectVoice(item)">查看与管理音色</button><small class="voice-id">{{ item.localPreset ? '本地声音预设' : item.upstreamVoiceId }}</small><audio v-if="item.sampleUrl" class="audio-result-card__player" controls preload="metadata" :src="item.sampleUrl" /><button type="button" class="reuse-voice" @click="reuseVoice(item)">{{ item.localPreset ? '使用此声音预设' : '使用此音色' }}</button></article>
           <p v-if="!voices.length" class="voice-empty">还没有可复用音色。选择音色克隆或音色设计后创建。</p>
@@ -366,7 +371,7 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
           </article>
         </div>
       </div>
-      <div v-else class="audio-examples"><article v-for="item in modes" :key="item.value" class="operation-card" @click="mode = item.value; activeWorkspace = 'generations'"><div class="example-icon"><SvgIcon :icon="item.icon" /></div><div><h3>{{ item.label }}</h3><p>{{ allModels.filter(model => model.mode === item.value && Number(model.enabled)).length }} 个可用模型</p></div></article><article class="operation-card" @click="router.push('/music')"><div class="example-icon"><SvgIcon icon="tabler:music" /></div><div><h3>音乐工作室</h3><p>歌曲创作与音乐工具</p></div></article></div>
+      <div v-else class="audio-examples"><article v-for="item in visibleModes" :key="item.value" class="operation-card" @click="mode = item.value; activeWorkspace = 'generations'"><div class="example-icon"><SvgIcon :icon="item.icon" /></div><div><h3>{{ item.label }}</h3><p>{{ allModels.filter(model => model.mode === item.value && Number(model.enabled)).length }} 个可用模型</p></div></article><article v-if="!km" class="operation-card" @click="router.push('/music')"><div class="example-icon"><SvgIcon icon="tabler:music" /></div><div><h3>音乐工作室</h3><p>歌曲创作与音乐工具</p></div></article></div>
     </template>
   </CreationStudioShell>
   <n-modal v-model:show="voiceDialog" preset="card" title="音色详情" class="voice-dialog" style="width:min(560px,calc(100vw - 32px));background:#1b1b1b;color:#ddd">

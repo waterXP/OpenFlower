@@ -16,6 +16,7 @@
     "check": "node scripts/check-runtime.mjs && node scripts/check-repository.mjs && node scripts/sync-license.mjs --check",
     "security:check": "node scripts/check-repository.mjs --security",
     "deploy": "bash scripts/deploy-openflower.sh --full",
+    "deploy:test": "bash scripts/deploy-test.sh",
     "deploy:build": "bash scripts/deploy-openflower.sh --build-only",
     "deploy:upload": "bash scripts/deploy-openflower.sh --upload-only",
     "deploy:config": "bash scripts/deploy-openflower.sh --config-only",

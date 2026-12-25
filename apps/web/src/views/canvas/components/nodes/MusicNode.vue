@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Handle, Position } from '@vue-flow/core'
 import { NodeResizer } from '@vue-flow/node-resizer'
+import CanvasNodeToolbar from '../toolbar/CanvasNodeToolbar.vue'
 import { NTooltip } from 'naive-ui'
 import { ref, computed } from 'vue'
 import { t } from '@/locales'
@@ -38,8 +39,7 @@ function triggerAudioUpload() { fileInput.value?.click() }
   <div class="group node-card relative w-full min-h-[120px] h-full box-border bg-white dark:bg-[#181818] border rounded-lg shadow-md hover:shadow-lg p-0 flex flex-col gap-0 transition-shadow duration-200"
     :class="[selected ? 'border-[#666666] shadow-[0_0_10px_rgba(102,102,102,0.3)]' : 'border-[#e5e7eb] dark:border-[#333]']">
     <input ref="fileInput" type="file" accept="audio/*" class="hidden" @change="(e)=>emit('upload-audio', e)" />
-    <div v-if="selected" class="absolute -top-12 left-0 w-full flex items-center justify-center pointer-events-none z-50">
-      <div class="pointer-events-auto flex flex-nowrap items-center gap-1 px-2 py-1 bg-white dark:bg-[#181818] text-gray-700 dark:text-gray-200 border border-[#e5e7eb] dark:border-[#333] rounded-lg shadow-xl whitespace-nowrap animate-slide-up">
+    <CanvasNodeToolbar v-if="selected">
         <NTooltip trigger="hover" placement="bottom">
           <template #trigger>
             <button class="px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer" @click.stop="triggerAudioUpload">
@@ -56,8 +56,7 @@ function triggerAudioUpload() { fileInput.value?.click() }
           </template>
           {{ t('canvas.nodes.delete') }}
         </NTooltip>
-      </div>
-    </div>
+    </CanvasNodeToolbar>
     <NodeResizer v-if="selected" class="node-resizer" :min-width="160" :min-height="60" />
     <Handle type="target" :position="Position.Left" @mousedown="emit('connect-start-left')" />
     <div

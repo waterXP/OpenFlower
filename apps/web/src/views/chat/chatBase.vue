@@ -591,8 +591,8 @@ async function onConversation(msg?: string) {
 			error?.message.includes('余额不足') ||
 			error?.message.includes('免费额度已经使用完毕')
 		) {
-			if (isLogin.value) useGlobalStore.updateGoodsDialog(true)
-			else authStore.setLoginDialog(true)
+			if (!isLogin.value) authStore.setLoginDialog(true)
+			else if (!authStore.userInfo?.km) useGlobalStore.updateGoodsDialog(true)
 		}
 
 		let errorMessage = error?.message ?? t('common.wrong')

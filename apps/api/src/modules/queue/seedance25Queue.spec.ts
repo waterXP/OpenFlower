@@ -77,6 +77,19 @@ describe('Seedance 2.5 queued generation', () => {
     });
 
     test.each([
+      ['The parameter content[1].video_url.url specified in the request is not valid: resource download failed', '视频'],
+      ['video_url: data:video/mp4;base64,secret', '视频'],
+      ['audio_url: data:audio/mpeg;base64,secret', '音频'],
+    ])('sanitizes rejected video and audio references without retrying (%#)', async (message, label) => {
+      const { service, upstream } = fixture();
+      const log = jest.spyOn(Logger, 'error').mockImplementation(() => {});
+      upstream.mockRejectedValue(new Error(message));
+      await expect(submit(service)).rejects.toThrow(`视频模型无法读取参考${label}，请重新上传或更换素材后再试`);
+      expect(upstream).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(log.mock.calls)).not.toContain('base64');
+    });
+
+    test.each([
       original.replace('86400', '600'),
       original.replace('86400', '1262'),
       original + '&X-Tos-Expires=86400',

@@ -54,6 +54,7 @@ export const useAuthStore = defineStore("auth-store", {
     },
 
     async getUserBalance() {
+      if (this.userInfo.km) return
       const res = await fetchGetBalanceQueryAPI<UserBalance>()
       const { success, data } = res
       if (success) this.userBalance = data
@@ -96,10 +97,11 @@ export const useAuthStore = defineStore("auth-store", {
     },
 
     removeToken() {
+      // Another tab may already have signed in and replaced the shared token.
+      if (getToken() === this.token) removeToken()
       this.userInfo = {}
       this.userBalance = {}
       this.token = undefined
-      removeToken()
     },
 
     setLoginDialog(bool: boolean) {

@@ -1,3 +1,4 @@
+import { assertPlatformToolAllowed } from '../auth/km-billing';
 import { approvedCredentialTarget } from '@/common/utils/approvedCredentialTarget';
 import { HttpException, HttpStatus, Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -52,6 +53,7 @@ export class AudioMusicService implements OnModuleInit, OnModuleDestroy {
   }
 
   async submit(req: Request, body: any) {
+    assertPlatformToolAllowed(req);
     const request = buildAudioMusicRequest(body);
     const tool = AUDIO_MUSIC_TOOLS.find(item => item.operation === request.operation);
     if (!tool?.enabled) throw new HttpException(tool && 'disabledReason' in tool ? tool.disabledReason : '当前音乐工具暂未开放', HttpStatus.BAD_REQUEST);

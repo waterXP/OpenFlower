@@ -5,6 +5,7 @@ import { canvasFeatures } from '@/constants/canvasFeatures'
 import { t } from '@/locales'
 
 const props = defineProps<{
+  platformTools?: boolean
   menuVisible: boolean
   menuPos: { x: number; y: number } | null
   nodeMenuVisible: boolean
@@ -261,7 +262,7 @@ onBeforeUnmount(hideNodes)
     <div class="menu-item px-3 py-2 cursor-pointer hover:bg-[#f5f5f5] dark:text-[#e5e7eb] dark:hover:bg-[#262626]" @click.stop="emit('paste-node')">{{ t('canvas.leftToolbar.paste') }}</div>
     <div class="menu-item px-3 py-2 cursor-pointer hover:bg-[#f5f5f5] dark:text-[#e5e7eb] dark:hover:bg-[#262626]" @click.stop="emit('duplicate-node')">{{ t('canvas.leftToolbar.duplicate') }}</div>
     <div class="menu-item px-3 py-2 cursor-pointer hover:bg-[#f5f5f5] dark:text-[#e5e7eb] dark:hover:bg-[#262626]" @click.stop="emit('select-from-asset')">{{ t('canvas.leftToolbar.selectFromAsset') }}</div>
-    <div v-if="props.nodeMenuNodeType === 'image'" class="menu-item px-3 py-2 cursor-pointer hover:bg-[#f5f5f5] dark:text-[#e5e7eb] dark:hover:bg-[#262626]" @click.stop="emit('open-image-angle')">{{ t('canvas.nodes.multiAngleAdjust') }}</div>
+    <div v-if="platformTools && props.nodeMenuNodeType === 'image'" class="menu-item px-3 py-2 cursor-pointer hover:bg-[#f5f5f5] dark:text-[#e5e7eb] dark:hover:bg-[#262626]" @click.stop="emit('open-image-angle')">{{ t('canvas.nodes.multiAngleAdjust') }}</div>
     <div v-if="props.nodeMenuNodeType === 'image'" class="menu-item px-3 py-2 cursor-pointer hover:bg-[#f5f5f5] dark:text-[#e5e7eb] dark:hover:bg-[#262626]" @click.stop="emit('set-as-cover')">{{ t('canvas.nodes.setAsCover') }}</div>
     <div class="menu-item px-3 py-2 cursor-pointer hover:bg-[#f5f5f5] dark:text-[#e5e7eb] dark:hover:bg-[#262626]" @click.stop="emit('delete-node')">{{ t('canvas.leftToolbar.delete') }}</div>
   </div>

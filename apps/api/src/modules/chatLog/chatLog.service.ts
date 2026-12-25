@@ -18,6 +18,17 @@ import { DelDto } from './dto/del.dto';
 import { DelByGroupDto } from './dto/delByGroup.dto';
 import { QueryByAppIdDto } from './dto/queryByAppId.dto';
 
+function readAttachments(value: string | null): string | string[] | null {
+  if (!value?.startsWith('[')) return value;
+  try {
+    const urls: unknown = JSON.parse(value);
+    if (Array.isArray(urls) && urls.every(url => typeof url === 'string')) return urls;
+  } catch {
+    // Older entries store a single URL or plain text.
+  }
+  return value;
+}
+
 @Injectable()
 export class ChatLogService {
   constructor(
@@ -237,7 +248,7 @@ export class ChatLogService {
         conversationOptions: parseConversationOptions,
         requestOptions: parseRequestOptions,
         fileType,
-        fileContent,
+        fileContent: readAttachments(fileContent),
         reasoningContent: parseRequestOptions?.reasoningContent || parseRequestOptions?.options?.reasoningContent,
       };
     });

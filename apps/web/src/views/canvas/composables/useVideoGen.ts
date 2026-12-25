@@ -457,9 +457,24 @@ export function useVideoGen(deps: { currentCanvasId?: { value: string | null }; 
     sendIfCurrent(id, 'node_update', { id, patch: { data: { isLoading: false, _pendingResume: false } } })
   }
 
+  // Both paths submit to the same queue. Keep unrelated nodes and sessions independent.
+  const pending = new Set<string>()
+  function guardSubmission<Args extends unknown[]>(submit: (id: string, ...args: Args) => Promise<void>) {
+    return async (id: string, ...args: Args) => {
+      const key = JSON.stringify([deps.getUserId?.(), deps.currentCanvasId?.value, id])
+      if (pending.has(key)) return
+      pending.add(key)
+      try {
+        await submit(id, ...args)
+      } finally {
+        pending.delete(key)
+      }
+    }
+  }
+
   return {
-    send,
-    sendBuilt,
+    send: guardSubmission(send),
+    sendBuilt: guardSubmission(sendBuilt),
     stop,
     settle,
     resume: (nodeId: string, dbId: string) => {

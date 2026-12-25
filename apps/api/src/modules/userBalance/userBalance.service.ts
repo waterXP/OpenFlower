@@ -1,3 +1,5 @@
+import { hasKmBillingContext } from '../auth/km-billing';
+import { kmContext, kmMediaContext } from '../auth/km-models';
 import { SalesRecordsEntity } from '../sales/salesRecords.entity';
 import { OrderEntity } from '../order/order.entity';
 import Decimal from 'decimal.js';
@@ -122,7 +124,7 @@ export class UserBalanceService {
     if (balance.packageId) {
       const totalAvailable = memberBalance + baseBalance;
       if (totalAvailable < cost) {
-        throw new HttpException('账户余额不足，无法完成扣费！', HttpStatus.PAYMENT_REQUIRED);
+        throw new HttpException('可用积分不足', HttpStatus.PAYMENT_REQUIRED);
       }
       const memberAmount = Math.min(memberBalance, cost);
       const baseAmount = cost - memberAmount;
@@ -132,7 +134,7 @@ export class UserBalanceService {
       ].filter(Boolean) as BalanceChange[];
     }
     if (baseBalance < cost) {
-      throw new HttpException('账户余额不足，无法完成扣费！', HttpStatus.PAYMENT_REQUIRED);
+      throw new HttpException('可用积分不足', HttpStatus.PAYMENT_REQUIRED);
     }
     return [{ balanceType: baseKey, amount: cost }];
   }
@@ -304,65 +306,17 @@ export class UserBalanceService {
 
   /* 检查余额 */
   async validateBalance(req, type, amount) {
-    Logger.debug(`当前扣费类型: ${type}  扣费数量: ${amount}`, '余额检查 validateBalance');
-    const { id: userId } = req.user;
-    await this.activateModelsellOwner(Number(userId));
-    if (this.modelsellContext.shouldSkipPlatformBilling(Number(userId))) return { billingSource: 'modelsell_byok', skipped: true } as any;
-    let b = await this.userBalanceEntity.findOne({ where: { userId } });
-    if (!b) {
-      b = await this.createBaseUserBalance(userId);
-    }
-    const res: ConfigEntity = await this.configEntity.findOne({ where: { configKey: 'vxNumber' } });
-    const vxNumber = res ? res.configVal : '---';
-    /* 会员扣费key */
-    const memberKey =
-      type === 'model3' ? 'memberModel3Count' : type === 'model4' ? 'memberModel4Count' : type === 'mjDraw' ? 'memberDrawMjCount' : null;
-    /* 非会员扣费key */
-    const baseKey = type === 'model3' ? 'model3Count' : type === 'model4' ? 'model4Count' : type === 'mjDraw' ? 'drawMjCount' : null;
-
-    // 确保余额字段有默认值
-    b[memberKey] = b[memberKey] || 0;
-    b[baseKey] = b[baseKey] || 0;
-
-    /* 如果是会员 */
-    Logger.debug(`当前用户余额信息: ${JSON.stringify(b)}`);
-    if (b.packageId) {
-      // 会员优先使用会员余额，如果会员余额不足则检查基础余额
-      const totalAvailable = b[memberKey] + b[baseKey];
-      if (totalAvailable < amount) {
-        throw new HttpException(`您的账户余额不足,如果想继续体验服务,请联系管理员 <VX: ${vxNumber}> 或购买专属套餐 ！`, HttpStatus.PAYMENT_REQUIRED);
-      }
-    } else {
-      /* 如果不是会员，只检查基础余额 */
-      if (b[baseKey] < amount) {
-        throw new HttpException(`您的账户余额不足,如果想继续体验服务,请联系管理员 <VX: ${vxNumber}> 或购买专属套餐 ！`, HttpStatus.PAYMENT_REQUIRED);
-      }
-    }
-    return b;
+    return this.validateBalanceForUser(Number(req.user.id), type, amount);
   }
 
   async validateBalanceForUser(userId: number, type: string, amount: number) {
     await this.activateModelsellOwner(userId);
     if (this.modelsellContext.shouldSkipPlatformBilling(userId)) return { billingSource: 'modelsell_byok', skipped: true } as any;
-    const b = await this.userBalanceEntity.findOne({ where: { userId } });
-    if (!b) {
-      const created = await this.createBaseUserBalance(userId);
-      if (!created) throw new HttpException('查询当前用户余额失败！', HttpStatus.BAD_REQUEST);
-    }
-    const res: ConfigEntity = await this.configEntity.findOne({ where: { configKey: 'vxNumber' } });
-    const vxNumber = res ? res.configVal : '---';
-    const memberKey =
-      type === 'model3' ? 'memberModel3Count' : type === 'model4' ? 'memberModel4Count' : type === 'mjDraw' ? 'memberDrawMjCount' : null;
-    const baseKey = type === 'model3' ? 'model3Count' : type === 'model4' ? 'model4Count' : type === 'mjDraw' ? 'drawMjCount' : null;
-    const info = await this.userBalanceEntity.findOne({ where: { userId } });
-    info[memberKey] = info[memberKey] || 0;
-    info[baseKey] = info[baseKey] || 0;
-    if (info.packageId) {
-      const total = info[memberKey] + info[baseKey];
-      if (total < amount) throw new HttpException(`账户余额不足，请联系管理员 <VX: ${vxNumber}> 或购买套餐！`, HttpStatus.PAYMENT_REQUIRED);
-    } else {
-      if (info[baseKey] < amount) throw new HttpException(`账户余额不足，请联系管理员 <VX: ${vxNumber}> 或购买套餐！`, HttpStatus.PAYMENT_REQUIRED);
-    }
+    const { memberKey, baseKey } = this.getBalanceKeys(type);
+    const info = await this.userBalanceEntity.findOne({ where: { userId } }) || await this.createBaseUserBalance(userId);
+    if (!info) throw new HttpException('查询当前用户余额失败！', HttpStatus.BAD_REQUEST);
+    const available = Number(info[baseKey] || 0) + (info.packageId ? Number(info[memberKey] || 0) : 0);
+    if (available < amount) throw new HttpException('可用积分不足', HttpStatus.PAYMENT_REQUIRED);
     return info;
   }
 
@@ -440,6 +394,7 @@ export class UserBalanceService {
 
   /* 查询用户余额 */
   async queryUserBalance(userId: number) {
+    if (hasKmBillingContext()) return {};
     try {
       const res: any = await this.userBalanceEntity.findOne({
         where: { userId },
@@ -668,7 +623,7 @@ export class UserBalanceService {
 
   //退费接口
   async refundToBalance(userId, deductionType, amount, UseAmount = 0) {
-    if (this.modelsellContext.shouldSkipPlatformBilling(Number(userId))) return;
+    if (hasKmBillingContext() || this.modelsellContext.shouldSkipPlatformBilling(Number(userId))) return;
     this.getBalanceKeys(deductionType);
     if (!Number.isSafeInteger(Number(amount)) || Number(amount) <= 0) throw new HttpException('退费金额异常', HttpStatus.BAD_REQUEST);
     await this.userBalanceEntity.manager.transaction(async manager => {
@@ -733,7 +688,7 @@ export class UserBalanceService {
   }
 
   async refundByRelatedId(userId: number, relatedId: string | number): Promise<number> {
-    if (this.modelsellContext.shouldSkipPlatformBilling(userId)) return 0;
+    if (hasKmBillingContext() || this.modelsellContext.shouldSkipPlatformBilling(userId)) return 0;
     const rid = String(relatedId);
     const payer = await this.relatedPayer(userId, rid);
     if (!payer) return 0;
@@ -753,7 +708,7 @@ export class UserBalanceService {
   }
 
   async settleTokenBilling(userId: number, relatedId: string, realCost: number): Promise<void> {
-    if (this.modelsellContext.shouldSkipPlatformBilling(userId)) return;
+    if (hasKmBillingContext() || this.modelsellContext.shouldSkipPlatformBilling(userId)) return;
     if (!Number.isSafeInteger(realCost) || realCost < 0 || realCost > 2147483647) throw new HttpException('实耗无效', HttpStatus.BAD_REQUEST);
     const payer = await this.relatedPayer(userId, relatedId);
     if (!payer) return;
@@ -793,8 +748,17 @@ export class UserBalanceService {
   }
 
   private async activateModelsellOwner(userId: number): Promise<void> {
-    if (!Number.isFinite(userId) || userId <= 0) return;
+    const session = kmContext.getStore();
+    const media = kmMediaContext.getStore();
     const current = this.modelsellContext.current();
+    // KM media jobs keep their authorized billing owner even after leaving the HTTP request.
+    if (session || media) {
+      if (media?.ownerUserId !== userId || current?.ownerUserId !== userId || (session && session.owner !== userId)) {
+        throw new HttpException('当前任务缺少有效的计费凭证', HttpStatus.FORBIDDEN);
+      }
+      return;
+    }
+    if (!Number.isFinite(userId) || userId <= 0) return;
     if (current?.ownerUserId === userId) return;
     this.modelsellContext.enter(await this.modelsellCredentialService.resolveEnabled(userId));
   }

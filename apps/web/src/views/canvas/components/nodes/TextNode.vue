@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { sanitizeHtml } from '@openflower/ui/safe-html'
 import { NodeResizer } from '@vue-flow/node-resizer'
+import CanvasNodeToolbar from '../toolbar/CanvasNodeToolbar.vue'
 import { Handle, Position } from '@vue-flow/core'
 import { NModal, NTooltip } from 'naive-ui'
 import { computed, onMounted, watch, nextTick, ref } from 'vue'
@@ -11,7 +12,7 @@ import hljs from 'highlight.js'
 import { useVueFlow } from '@vue-flow/core'
 import { t } from '@/locales'
 defineOptions({ inheritAttrs: false })
-const props = defineProps<{ id: string; data: any; selected: boolean; selectedCount?: number; editable: boolean; isLocked: boolean; rows: number; registerNodeEl?: (id: string, el: Element | null) => void }>()
+const props = defineProps<{ id: string; data: any; selected: boolean; editable: boolean; isLocked: boolean; rows: number; registerNodeEl?: (id: string, el: Element | null) => void }>()
 const emit = defineEmits<{ (e: 'update:content', v: string): void; (e: 'focus'): void; (e: 'blur'): void; (e: 'start-edit-title'): void; (e: 'commit-edit-title', ev: FocusEvent): void; (e: 'connect-start'): void; (e: 'connect-start-left'): void; (e: 'updateNodeInternals'): void }>()
 
 const mdi = new MarkdownIt({
@@ -36,7 +37,6 @@ const editRef = ref<HTMLElement | null>(null)
 const fullscreenRef = ref<HTMLElement | null>(null)
 const editableHtml = ref('')
 const fullscreenVisible = ref(false)
-const showSelectedToolbar = computed(() => props.selectedCount == null || props.selectedCount <= 1)
 
 function startEdit() {
   if (props.isLocked) return
@@ -233,8 +233,7 @@ watch(() => props.selected, (v) => {
     :ref="el => registerNodeEl && registerNodeEl(id, el as Element | null)"
     @dblclick.stop="startEdit"
   >
-    <div v-if="selected && showSelectedToolbar" class="absolute -top-16 left-0 w-full flex items-center justify-center pointer-events-none z-50">
-      <div class="pointer-events-auto flex flex-nowrap items-center gap-1 px-2 py-1 bg-white dark:bg-[#181818] text-gray-700 dark:text-gray-200 border border-[#e5e7eb] dark:border-[#333] rounded-lg shadow-xl whitespace-nowrap animate-slide-up">
+    <CanvasNodeToolbar v-if="selected">
         <NTooltip trigger="hover" placement="bottom">
           <template #trigger>
             <button class="px-2 py-1.5 rounded text-sm hover:bg-gray-100 dark:hover:bg-white/10 hover:text-[#edcf83] transition-colors" @click.stop="applyHeading(1)">
@@ -332,8 +331,7 @@ watch(() => props.selected, (v) => {
           </template>
           {{ t('canvas.nodes.textToolbar.fullscreen') }}
         </NTooltip>
-      </div>
-    </div>
+    </CanvasNodeToolbar>
     <NodeResizer v-if="selected" class="node-resizer" :min-width="160" :min-height="60" />
     <Handle type="target" :position="Position.Left" @mousedown="emit('connect-start-left')" />
     <div

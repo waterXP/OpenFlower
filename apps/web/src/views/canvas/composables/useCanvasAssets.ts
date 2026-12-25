@@ -1,16 +1,22 @@
-import type { Ref } from 'vue'
+import { ref, shallowReactive, type Ref } from 'vue'
+import { canvasFeatures } from '@/constants/canvasFeatures'
+import { showErrorOnce } from '@/utils/request/feedback'
 import type { Edge, Node } from '@vue-flow/core'
 import { uploadFileDirect } from '@/api/directUpload'
 import ImgActionsApi from '@/api/imgActions'
 import VideoEnhanceApi from '@/api/videoEnhance'
 import { cleanUrl } from './utils/cleanUrl'
 import { isLocalNetworkAbnormal } from './utils/network'
+import type { resolveImageExpansion } from './useCanvasImageModels'
 import { t } from '@/locales'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 
 const uploadFile = uploadFileDirect
 
 type UseCanvasAssetsOptions = {
   currentCanvasId: Ref<string | null>
+  canUsePlatformTools: () => boolean
+  getImageExpansion: () => ReturnType<typeof resolveImageExpansion>
   route: any
   nodes: Ref<Node[]>
   edges: Ref<Edge[]>
@@ -33,55 +39,65 @@ type UseCanvasAssetsOptions = {
   ms: any
 }
 
-export async function readAudioDuration(file: File): Promise<number | undefined> {
-  if (typeof URL === 'undefined' || typeof Audio === 'undefined') return undefined
+export async function readMediaDuration(file: File): Promise<number | undefined> {
+  if (typeof URL === 'undefined' || !URL.createObjectURL || typeof Audio === 'undefined') return undefined
   const objectUrl = URL.createObjectURL(file)
   try {
-    const audio = new Audio()
-    audio.preload = 'metadata'
-    await new Promise<void>((resolve, reject) => {
-      audio.onloadedmetadata = () => resolve()
-      audio.onerror = () => reject(new Error('音频时长读取失败'))
-      audio.src = objectUrl
-    })
-    const duration = Number(audio.duration)
-    return Number.isFinite(duration) && duration > 0 ? duration : undefined
-  } catch {
-    return undefined
+    const video = file.type.startsWith('video/') || /\.(mp4|mov)$/i.test(file.name)
+    return await readMediaDurationFromUrl(objectUrl, video)
   } finally {
     try { URL.revokeObjectURL(objectUrl) } catch {}
   }
 }
 
-// 按音频 URL（公网直链）探测时长，纯前端、不写库；用于全能模式参考音频缺时长时回填
-export async function readAudioDurationFromUrl(url: string): Promise<number | undefined> {
+// Reuse the player's URL handling; uploaded loopback files must load on the page origin.
+export function readAudioDurationFromUrl(url: string) {
+  return readMediaDurationFromUrl(url, false)
+}
+
+async function readMediaDurationFromUrl(url: string, video: boolean): Promise<number | undefined> {
   const src = String(url || '').replace(/`/g, '').trim()
   if (!src || typeof Audio === 'undefined') return undefined
   try {
-    const audio = new Audio()
-    audio.preload = 'metadata'
-    // 不设置 crossOrigin：仅读 metadata 不需要 CORS；设置反而会导致无 CORS 头的 CDN 探测失败
-    await new Promise<void>((resolve, reject) => {
-      audio.onloadedmetadata = () => resolve()
-      audio.onerror = () => reject(new Error('音频时长读取失败'))
-      audio.src = src
+    const media = video ? document.createElement('video') : new Audio()
+    media.preload = 'metadata'
+    return await new Promise<number | undefined>((resolve) => {
+      let finished = false
+      const finish = (duration?: number) => {
+        if (finished) return
+        finished = true
+        clearTimeout(timer)
+        media.onloadedmetadata = null
+        media.ondurationchange = null
+        media.onerror = null
+        try { media.pause(); media.removeAttribute('src'); media.load() } catch {}
+        resolve(duration)
+      }
+      const readDuration = () => {
+        const duration = Number(media.duration)
+        if (Number.isFinite(duration) && duration > 0) finish(duration)
+      }
+      const timer = setTimeout(() => finish(), 10000)
+      media.onloadedmetadata = readDuration
+      media.ondurationchange = readDuration
+      media.onerror = () => finish()
+      try { media.src = previewMediaUrl(src) || src } catch { finish() }
     })
-    const duration = Number(audio.duration)
-    return Number.isFinite(duration) && duration > 0 ? duration : undefined
   } catch {
     return undefined
   }
 }
 
 export function useCanvasAssets(options: UseCanvasAssetsOptions) {
-  const segPollingTimers: Record<string, any> = {}
-  const upscalePollingTimers: Record<string, any> = {}
-  const videoHdPollingTimers: Record<string, any> = {}
+  const pendingToolIds = ref(new Set<string>())
+  const polls = shallowReactive(new Map<string, ReturnType<typeof setTimeout>>())
+  let generation = 0
 
   function cleanupPollingTimers() {
-    try { for (const k in segPollingTimers) { clearInterval(segPollingTimers[k]); delete segPollingTimers[k] } } catch {}
-    try { for (const k in upscalePollingTimers) { clearInterval(upscalePollingTimers[k]); delete upscalePollingTimers[k] } } catch {}
-    try { for (const k in videoHdPollingTimers) { clearInterval(videoHdPollingTimers[k]); delete videoHdPollingTimers[k] } } catch {}
+    generation++
+    pendingToolIds.value.clear()
+    for (const timer of polls.values()) clearTimeout(timer)
+    polls.clear()
   }
 
   function isCurrentCanvas(canvasId: string) {
@@ -131,7 +147,7 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
       offset += offsetStep
       try {
         const canvasIdRaw = options.currentCanvasId.value || String(options.route.query.canvasId || '') || 'unknown'
-        const audioDuration = isAudio ? await readAudioDuration(file) : undefined
+        const audioDuration = isAudio ? await readMediaDuration(file) : undefined
         const serverUrl = await uploadBlobToConfiguredStorage(file, file.name || (isImage ? 'image.png' : isVideo ? 'video.mp4' : 'audio.mp3'), String(canvasIdRaw || 'unknown'))
         if (!isCurrentCanvas(startedCanvasId)) return
         const nodeId = options.createNodeAt(type, { title: file.name, content: serverUrl }, flowPos ? { flowPos } : { screenPos })
@@ -176,125 +192,115 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
   }
 
   async function onImageSegment(id: string) {
-    try {
-      const startedCanvasId = String(options.currentCanvasId.value || '')
-      const node = options.findNode(id) as any
-      const src = String((node?.data || {}).content || '')
-      if (!src) { try { options.ms.warning('当前节点没有图片') } catch {} ; return }
-      const rect = options.getNodeRect(id)
-      const base = rect ? { x: rect.left + rect.width + 36, y: rect.top + 12 } : { x: window.innerWidth / 2 + 180, y: window.innerHeight / 2 }
-      const newId = options.createNodeAt('image', { title: '抠图结果', content: '' }, { screenPos: base })
-      options.updateNodeData(newId, { isLoading: true, progress: null } as any)
-      try { options.updateNodeInternals([newId]) } catch {}
-      try { options.safeSendCanvasCollabEvent('node_update', { id: newId, patch: { data: { isLoading: true, progress: null } } }) } catch {}
-      try { options.onConnect({ source: id, target: newId } as any) } catch {}
-      let taskId = ''
-      try {
-        const rsp: any = await ImgActionsApi.add(src, String(options.currentCanvasId.value || ''))
-        taskId = String(
-          rsp?.data?.task_id || rsp?.data?.taskId || rsp?.task_id || rsp?.taskId || ''
-        )
-        if (!isCurrentCanvas(startedCanvasId)) return
-        if (taskId) {
-          options.updateNodeData(newId, { segTaskId: taskId, segStatus: 'processing', originalImageUrl: src } as any)
-          try { options.safeSendCanvasCollabEvent('node_update', { id: newId, patch: { data: { segTaskId: taskId, segStatus: 'processing', originalImageUrl: src } } }) } catch {}
-        }
-      } catch (e: any) {
-        options.updateNodeData(newId, { isLoading: false } as any)
-        try { options.updateNodeData(newId, { segStatus: 'error', segError: String(e?.message || '抠图任务创建失败') } as any) } catch {}
-        try { options.ms.error(String(e?.message || '抠图任务创建失败')) } catch {}
-        return
-      }
-      if (!taskId) {
-        options.updateNodeData(newId, { isLoading: false } as any)
-        try { options.updateNodeData(newId, { segStatus: 'error', segError: '抠图任务创建失败' } as any) } catch {}
-        try { options.ms.error('抠图任务创建失败') } catch {}
-        return
-      }
-      segPollingTimers[newId] = setInterval(async () => {
-        if (!isCurrentCanvas(startedCanvasId)) { clearInterval(segPollingTimers[newId]); delete segPollingTimers[newId]; return }
-        try {
-          const infoRsp: any = await ImgActionsApi.info(taskId)
-          const data: any = infoRsp?.data ?? infoRsp
-          const state = Number(data?.state ?? data?.status ?? 0)
-          const url = data?.image || data?.modifyImageUrl || (data?.data && data?.data.image)
-          if (url && (state === 1 || !('state' in data))) {
-            commitNodeData(newId, { content: url, isLoading: false, progress: null, segStatus: 'done', segResponse: data }, 'segment-result')
-            try { options.updateNodeInternals([newId]) } catch {}
-            try { options.ms.success('抠图完成') } catch {}
-            clearInterval(segPollingTimers[newId])
-            delete segPollingTimers[newId]
-          }
-        } catch (err: any) {
-          if (isLocalNetworkAbnormal(err)) return
-          try { options.ms.error(String(err?.message || '抠图失败')) } catch {}
-          options.updateNodeData(newId, { isLoading: false, segStatus: 'error', segError: String(err?.message || '抠图失败') } as any)
-          clearInterval(segPollingTimers[newId])
-          delete segPollingTimers[newId]
-        }
-      }, 2000)
-    } catch {}
+    return processImage(id)
   }
 
   async function onImageUpscale(id: string, factor: 2 | 4) {
+    return processImage(id, factor)
+  }
+
+  // Keep the busy indicator local. A rejected request must never create a
+  // persistent node, edge, undo entry or collaboration event.
+  async function runMediaTool<T>(sourceId: string, kind: 'image' | 'video', action: (tool: {
+    src: string
+    canvasId: string
+    current: () => boolean
+    addResult: (title: string, content?: string) => string | undefined
+  }) => Promise<T>, allowed = options.canUsePlatformTools) {
+    if (!allowed() || pendingToolIds.value.has(sourceId) || polls.has(sourceId)) return
+    const source = options.findNode(sourceId)
+    if (!source || (source.type && source.type !== kind)) return
+    const data = source.data
+    const images = kind === 'image' && Array.isArray(data?.contentImages) ? data.contentImages : []
+    const src = String(data?.content || images[data?.primaryIndex] || images[0] || '').trim()
+    if (!src || data?.isLoading || data?.uploading) return
+    const canvasId = String(options.currentCanvasId.value || '')
+    const epoch = generation
+    const current = () => epoch === generation && isCurrentCanvas(canvasId) && allowed()
+    const addResult = (title: string, content = '') => {
+      if (!current() || !options.findNode(sourceId)) return
+      const rect = options.getNodeRect(sourceId)
+      const screenPos = rect ? { x: rect.left + rect.width + 36, y: rect.top + 12 }
+        : { x: window.innerWidth / 2 + 180, y: window.innerHeight / 2 }
+      const id = options.createNodeAt(kind, { title, content }, { screenPos })
+      if (!id) return
+      options.onConnect({ source: sourceId, target: id })
+      return id
+    }
+    pendingToolIds.value.add(sourceId)
     try {
-      const startedCanvasId = String(options.currentCanvasId.value || '')
-      const node = options.findNode(id) as any
-      const src = String((node?.data || {}).content || '')
-      if (!src) { try { options.ms.warning('当前节点没有图片') } catch {} ; return }
-      const rect = options.getNodeRect(id)
-      const base = rect ? { x: rect.left + rect.width + 36, y: rect.top + 12 } : { x: window.innerWidth / 2 + 180, y: window.innerHeight / 2 }
-      const newId = options.createNodeAt('image', { title: `高清放大${factor}倍`, content: '' }, { screenPos: base })
-      options.updateNodeData(newId, { isLoading: true, progress: null } as any)
-      try { options.updateNodeInternals([newId]) } catch {}
-      try { options.safeSendCanvasCollabEvent('node_update', { id: newId, patch: { data: { isLoading: true, progress: null } } }) } catch {}
-      try { options.onConnect({ source: id, target: newId } as any) } catch {}
-      let taskId = ''
+      return await action({ src, canvasId, current, addResult })
+    } catch (err: any) {
+      if (current()) showErrorOnce(String(err?.message || '任务创建失败'), options.ms)
+    } finally {
+      if (epoch === generation) pendingToolIds.value.delete(sourceId)
+    }
+  }
+
+  // Schedule the next poll only after the previous response has been handled.
+  function pollTool(sourceId: string, resultId: string, delay: number, current: () => boolean,
+    query: () => Promise<any>, apply: (data: any) => boolean, failure: (message: string) => object) {
+    const active = () => current() && !!options.findNode(resultId)
+    const tick = async () => {
+      let received = false
       try {
-        const rsp: any = await ImgActionsApi.addScale(src, factor, String(options.currentCanvasId.value || ''))
-        taskId = String(
-          rsp?.data?.task_id || rsp?.data?.taskId || rsp?.task_id || rsp?.taskId || ''
-        )
-        if (!isCurrentCanvas(startedCanvasId)) return
-        if (taskId) {
-          options.updateNodeData(newId, { upscaleTaskId: taskId, upscaleStatus: 'processing', originalImageUrl: src, upscaleFactor: factor } as any)
-          try { options.safeSendCanvasCollabEvent('node_update', { id: newId, patch: { data: { upscaleTaskId: taskId, upscaleStatus: 'processing', originalImageUrl: src, upscaleFactor: factor } } }) } catch {}
+        if (!active()) return
+        const rsp = await query()
+        received = true
+        if (!active() || apply(rsp?.data ?? rsp)) return
+      } catch (err: any) {
+        if (!active()) return
+        if (received || !isLocalNetworkAbnormal(err)) {
+          const message = String(err?.message || '处理失败')
+          commitNodeData(resultId, { isLoading: false, error: { message }, ...failure(message) }, 'media-tool-error')
+          showErrorOnce(message, options.ms)
+          return
         }
-      } catch (e: any) {
-        options.updateNodeData(newId, { isLoading: false } as any)
-        try { options.updateNodeData(newId, { upscaleStatus: 'error', upscaleError: String(e?.message || '高清放大任务创建失败') } as any) } catch {}
-        try { options.ms.error(String(e?.message || '高清放大任务创建失败')) } catch {}
-        return
+      } finally {
+        if (polls.get(sourceId) === timer) polls.delete(sourceId)
       }
-      if (!taskId) {
-        options.updateNodeData(newId, { isLoading: false } as any)
-        try { options.updateNodeData(newId, { upscaleStatus: 'error', upscaleError: '高清放大任务创建失败' } as any) } catch {}
-        try { options.ms.error('高清放大任务创建失败') } catch {}
-        return
+      if (active()) schedule()
+    }
+    let timer: ReturnType<typeof setTimeout>
+    function schedule() {
+      timer = setTimeout(tick, delay)
+      polls.set(sourceId, timer)
+    }
+    schedule()
+  }
+
+  function processImage(id: string, factor?: 2 | 4) {
+    return runMediaTool(id, 'image', async ({ src, canvasId, current, addResult }) => {
+      const label = factor ? '高清放大' : '抠图'
+      const title = factor ? `高清放大${factor}倍` : '抠图结果'
+      const rsp: any = factor ? await ImgActionsApi.addScale(src, factor, canvasId) : await ImgActionsApi.add(src, canvasId)
+      const data = rsp?.data ?? rsp
+      const taskId = String(data?.task_id || data?.taskId || '')
+      const url = String(data?.imageURL || data?.modifyImageUrl || data?.url || '')
+      if (!taskId && !url) throw new Error(label + '任务创建失败')
+      const newId = addResult(title, url)
+      if (!newId) return
+      const info = factor ? { upscaleTaskId: taskId, upscaleFactor: factor } : { segTaskId: taskId }
+      const status = factor ? 'upscaleStatus' : 'segStatus'
+      const complete = (content: string, response: any) => {
+        commitNodeData(newId, { ...info, originalImageUrl: src, content, isLoading: false, progress: null,
+          [status]: 'done', [factor ? 'upscaleResponse' : 'segResponse']: response }, factor ? 'upscale-result' : 'segment-result')
+        options.updateNodeInternals([newId])
+        options.ms.success(label + '完成')
       }
-      upscalePollingTimers[newId] = setInterval(async () => {
-        if (!isCurrentCanvas(startedCanvasId)) { clearInterval(upscalePollingTimers[newId]); delete upscalePollingTimers[newId]; return }
-        try {
-          const infoRsp: any = await ImgActionsApi.info(taskId)
-          const data: any = infoRsp?.data ?? infoRsp
-          const state = Number(data?.state ?? data?.status ?? 0)
-          const url = data?.image || data?.modifyImageUrl || (data?.data && data?.data.image)
-          if (url && (state === 1 || !('state' in data))) {
-            commitNodeData(newId, { content: url, isLoading: false, progress: null, upscaleStatus: 'done', upscaleResponse: data }, 'upscale-result')
-            try { options.updateNodeInternals([newId]) } catch {}
-            try { options.ms.success('高清放大完成') } catch {}
-            clearInterval(upscalePollingTimers[newId])
-            delete upscalePollingTimers[newId]
-          }
-        } catch (err: any) {
-          if (isLocalNetworkAbnormal(err)) return
-          try { options.ms.error(String(err?.message || '高清放大失败')) } catch {}
-          options.updateNodeData(newId, { isLoading: false, upscaleStatus: 'error', upscaleError: String(err?.message || '高清放大失败') } as any)
-          clearInterval(upscalePollingTimers[newId])
-          delete upscalePollingTimers[newId]
+      if (url) return complete(url, data)
+      commitNodeData(newId, { ...info, originalImageUrl: src, isLoading: true, progress: null, [status]: 'processing' }, 'image-tool-start')
+      pollTool(id, newId, 2000, current, () => ImgActionsApi.info(taskId), result => {
+        const state = result?.state ?? result?.status
+        const content = result?.image || result?.modifyImageUrl || result?.imageURL || result?.data?.image
+        if (content && (Number(state) === 1 || state == null)) {
+          complete(content, result)
+          return true
         }
-      }, 2000)
-    } catch {}
+        if (['FAILED', 'ERROR', '-1'].includes(String(state).toUpperCase())) throw new Error(result?.message || label + '失败')
+        return false
+      }, message => ({ [status]: 'error', [factor ? 'upscaleError' : 'segError']: message }))
+    })
   }
 
   async function uploadBlobToConfiguredStorage(blob: Blob, filename: string, canvasId?: string) {
@@ -364,175 +370,82 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
   }
 
   async function onImageExpand(id: string, blob: Blob, expandInfo?: Record<string, any>) {
-    try {
-      const startedCanvasId = String(options.currentCanvasId.value || '')
-      const node = options.findNode(id) as any
-      if (!node) return
-      if (!blob) { try { options.ms.warning(t('canvas.cropper.cropFailed')) } catch {} ; return }
-      const src = String((node?.data || {}).content || '')
-      const rect = options.getNodeRect(id)
-      const base = rect ? { x: rect.left + rect.width + 36, y: rect.top + 12 } : { x: window.innerWidth / 2 + 180, y: window.innerHeight / 2 }
-      const baseTitle = String((node?.data || {}).title || '').trim()
-      const nextTitle = t('canvas.nodes.expand')
-      const newId = options.createNodeAt('image', { title: nextTitle, content: '' }, { screenPos: base })
-      options.updateNodeData(newId, { isLoading: true, uploading: true, progress: null } as any)
-      try { options.updateNodeInternals([newId]) } catch {}
-      try { options.safeSendCanvasCollabEvent('node_update', { id: newId, patch: { data: { isLoading: true, uploading: true, progress: null } } }) } catch {}
-      try { options.onConnect({ source: id, target: newId } as any) } catch {}
-
+    const expansion = options.getImageExpansion()
+    const quality = String(expandInfo?.expandQuality || '')
+    const ratio = String(expandInfo?.ratio || '')
+    if (!expansion || !expansion.qualities.includes(quality) || !expansion.ratios.includes(ratio) || !blob) return
+    return runMediaTool(id, 'image', async ({ src, canvasId, addResult }) => {
       const outputType = String(expandInfo?.outputType || 'png').toLowerCase()
       const ext = outputType === 'jpeg' ? 'jpg' : outputType
-      const safeTitle = baseTitle ? baseTitle.replace(/[^a-zA-Z0-9-_]/g, '_') : 'expand'
-      const filename = `${safeTitle || 'expand'}.${ext}`
-      let url = ''
-      try {
-        url = await uploadBlobToConfiguredStorage(blob, filename, String(options.currentCanvasId.value || ''))
-      } catch (err: any) {
-        try { options.ms.warning(t('canvas.cropper.uploadFailed')) } catch {}
-      }
-
-      if (!isCurrentCanvas(startedCanvasId)) return
-      const payload: any = {
-        isLoading: false,
-        uploading: false,
-        progress: null,
+      const title = String(options.findNode(id)?.data?.title || '').trim().replace(/[^a-zA-Z0-9-_]/g, '_')
+      const refUrl = await uploadBlobToConfiguredStorage(blob, `${title || 'expand'}.${ext}`, canvasId)
+      if (!/^https?:\/\//i.test(refUrl)) throw new Error('上传失败，未保存到画布')
+      const newId = addResult(t('canvas.nodes.expand'), refUrl)
+      if (!newId) return
+      const saved = commitNodeData(newId, {
         expandInfo: {
           sourceId: id,
           sourceUrl: src,
-          ratio: expandInfo?.ratio || '',
+          ratio,
           ratioMode: expandInfo?.ratioMode || '',
-          outputType: expandInfo?.outputType || outputType,
+          outputType,
           outputQuality: expandInfo?.outputQuality,
           width: expandInfo?.width,
           height: expandInfo?.height,
           background: '#ffffff',
           time: Date.now(),
         },
-      }
-      let refUrl = ''
-      if (url) {
-        payload.content = url
-        payload.isObjectUrl = false
-        refUrl = url
-      } else {
-        const localUrl = URL.createObjectURL(blob)
-        payload.content = localUrl
-        payload.isObjectUrl = true
-        refUrl = localUrl
-      }
-      commitNodeData(newId, payload, 'expand-result')
-      try { options.updateNodeInternals([newId]) } catch {}
-      return { id: newId, refUrl }
-    } catch {}
+      }, 'expand-result')
+      if (!saved) return
+      options.updateNodeInternals([newId])
+      return { id: newId, refUrl, quality, ratio, expansion }
+    }, () => options.getImageExpansion() === expansion)
   }
 
   async function onVideoHd(id: string, resolution: '720P' | '1080P') {
-    try {
-      await startVideoHdTask(id, resolution)
-    } catch {}
-  }
-
-  async function startVideoHdTask(sourceId: string, resolution: '720P' | '1080P', targetId?: string) {
-    const startedCanvasId = String(options.currentCanvasId.value || '')
-    const node = options.findNode(sourceId) as any
-    const src = String((node?.data || {}).content || '')
-    if (!src) { try { options.ms.warning('当前节点没有视频') } catch {} ; return }
-    if (resolution === '720P') {
-      const meta = await getVideoMeta(src, 5000)
-      if (meta && (meta.height >= 1080 || meta.width >= 1920)) {
-        try { options.ms.warning('不支持该尺寸高清') } catch {}
-        return
-      }
-    }
-
-    let newId = targetId
-    if (!newId) {
-      const rect = options.getNodeRect(sourceId)
-      const base = rect ? { x: rect.left + rect.width + 36, y: rect.top + 12 } : { x: window.innerWidth / 2 + 180, y: window.innerHeight / 2 }
-      newId = String(options.createNodeAt('video', { title: `视频高清${resolution}`, content: '' }, { screenPos: base }) as any)
-      try { options.onConnect({ source: sourceId, target: newId } as any) } catch {}
-    } else {
-      try {
-        const existing = (options.edges.value as any[]).some((e: any) => String(e?.source || '') === String(sourceId) && String(e?.target || '') === String(newId))
-        if (!existing) { try { options.onConnect({ source: sourceId, target: newId } as any) } catch {} }
-      } catch {}
-    }
-    if (!newId) return
-    const resultId = newId
-
-    if (videoHdPollingTimers[resultId]) {
-      try { clearInterval(videoHdPollingTimers[resultId]) } catch {}
-      delete videoHdPollingTimers[resultId]
-    }
-
-    const hdInfo = { sourceUrl: src, resolution, status: 'processing', sourceNodeId: sourceId }
-    options.updateNodeData(resultId, { isLoading: true, progress: null, error: null, videoHdInfo: hdInfo } as any)
-    try { options.updateNodeInternals([resultId]) } catch {}
-    try { options.safeSendCanvasCollabEvent('node_update', { id: resultId, patch: { data: { isLoading: true, progress: null, error: null, videoHdInfo: hdInfo } } }) } catch {}
-
-    let jobId = ''
-    try {
-      const rsp: any = await VideoEnhanceApi.superResolve(src, resolution, String(options.currentCanvasId.value || ''))
-      jobId = String(rsp?.data?.job_id || rsp?.data?.jobId || rsp?.job_id || rsp?.jobId || rsp?.data?.request_id || rsp?.request_id || '')
-      if (!isCurrentCanvas(startedCanvasId)) return
-      if (jobId) {
-        options.updateNodeData(resultId, { videoHdInfo: { ...hdInfo, jobId } } as any)
-        try { options.safeSendCanvasCollabEvent('node_update', { id: resultId, patch: { data: { videoHdInfo: { ...hdInfo, jobId } } } }) } catch {}
-      }
-    } catch (e: any) {
-      options.updateNodeData(resultId, { isLoading: false } as any)
-      try { options.updateNodeData(resultId, { error: { message: String(e?.message || '视频高清任务创建失败') }, videoHdInfo: { ...hdInfo, status: 'error' } } as any) } catch {}
-      try { options.ms.error(String(e?.message || '视频高清任务创建失败')) } catch {}
-      return
-    }
-    if (!jobId) {
-      options.updateNodeData(resultId, { isLoading: false } as any)
-      try { options.updateNodeData(resultId, { error: { message: '视频高清任务创建失败' }, videoHdInfo: { ...hdInfo, status: 'error' } } as any) } catch {}
-      try { options.ms.error('视频高清任务创建失败') } catch {}
-      return
-    }
-
-    videoHdPollingTimers[resultId] = setInterval(async () => {
-      if (!isCurrentCanvas(startedCanvasId)) { clearInterval(videoHdPollingTimers[resultId]); delete videoHdPollingTimers[resultId]; return }
-      try {
-        const infoRsp: any = await VideoEnhanceApi.result(jobId)
-        const data: any = infoRsp?.data ?? infoRsp
-        const state = String(data?.state || data?.status || '').toUpperCase()
-        const progressRaw = data?.progress
-        const progress = typeof progressRaw === 'number' ? progressRaw : (typeof progressRaw === 'string' ? parseInt(String(progressRaw).replace('%','')) : undefined)
-        if (state === 'SUCCEEDED' || state === 'SUCCESS' || state === 'FINISHED') {
-          const url = String(data?.video_url || data?.videoUrl || '').trim()
-          const coverUrl = String(data?.cover_url || data?.coverUrl || '').trim()
-          if (url) {
-            commitNodeData(resultId, { title: '高清视频', content: url, coverUrl: coverUrl || undefined, isObjectUrl: false, isLoading: false, progress: 100, error: null, videoHdInfo: { ...hdInfo, jobId, status: 'done', progress: 100 } }, 'video-hd-result')
-            try { options.updateNodeInternals([resultId]) } catch {}
-            try { options.ms.success('视频高清完成') } catch {}
-            clearInterval(videoHdPollingTimers[resultId])
-            delete videoHdPollingTimers[resultId]
-          }
+    if (!canvasFeatures.videoEnhance) return
+    return runMediaTool(id, 'video', async ({ src, canvasId, current, addResult }) => {
+      if (resolution === '720P') {
+        const meta = await getVideoMeta(src, 5000)
+        const data = options.findNode(id)?.data
+        if (!current() || data?.isLoading || data?.uploading || String(data?.content || '').trim() !== src) return
+        if (meta && (meta.height >= 1080 || meta.width >= 1920)) {
+          options.ms.warning('不支持该尺寸高清')
           return
         }
-        if (state === 'FAILED' || state === 'FAIL' || state === 'ERROR' || state === 'PROCESS_FAILED') {
-          const msg = String(data?.message || data?.errorMessage || data?.error_code || data?.errorCode || '视频高清失败')
-          options.updateNodeData(resultId, { isLoading: false, error: { message: msg }, videoHdInfo: { ...hdInfo, jobId, status: 'error', progress } } as any)
-          try { options.safeSendCanvasCollabEvent('node_update', { id: resultId, patch: { data: { isLoading: false, error: { message: msg }, videoHdInfo: { ...hdInfo, jobId, status: 'error', progress } } } }) } catch {}
-          try { options.ms.error(msg) } catch {}
-          clearInterval(videoHdPollingTimers[resultId])
-          delete videoHdPollingTimers[resultId]
-          return
-        }
-        if (typeof progress === 'number') {
-          options.updateNodeData(resultId, { progress } as any)
-          try { options.safeSendCanvasCollabEvent('node_update', { id: resultId, patch: { data: { progress } } }) } catch {}
-        }
-      } catch (err: any) {
-        if (isLocalNetworkAbnormal(err)) return
-        try { options.ms.error(String(err?.message || '视频高清失败')) } catch {}
-        options.updateNodeData(resultId, { isLoading: false, error: { message: String(err?.message || '视频高清失败') }, videoHdInfo: { ...hdInfo, jobId, status: 'error' } } as any)
-        clearInterval(videoHdPollingTimers[resultId])
-        delete videoHdPollingTimers[resultId]
       }
-    }, 3000)
+      const rsp: any = await VideoEnhanceApi.superResolve(src, resolution, canvasId)
+      const data = rsp?.data ?? rsp
+      const jobId = String(data?.job_id || data?.jobId || data?.request_id || '')
+      if (!jobId) throw new Error('视频高清任务创建失败')
+      const resultId = addResult(`视频高清${resolution}`)
+      if (!resultId) return
+      const hdInfo = { sourceUrl: src, resolution, status: 'processing', sourceNodeId: id, jobId }
+      commitNodeData(resultId, { isLoading: true, progress: null, error: null, videoHdInfo: hdInfo }, 'video-hd-start')
+      options.updateNodeInternals([resultId])
+      pollTool(id, resultId, 3000, current, () => VideoEnhanceApi.result(jobId), result => {
+        const state = String(result?.state || result?.status || '').toUpperCase()
+        if (['SUCCEEDED', 'SUCCESS', 'FINISHED'].includes(state)) {
+          const url = String(result?.video_url || result?.videoUrl || '').trim()
+          if (!url) throw new Error('视频高清未返回视频地址')
+          const coverUrl = String(result?.cover_url || result?.coverUrl || '').trim()
+          commitNodeData(resultId, { title: '高清视频', content: url, coverUrl: coverUrl || undefined, isObjectUrl: false,
+            isLoading: false, progress: 100, error: null, videoHdInfo: { ...hdInfo, status: 'done', progress: 100 } }, 'video-hd-result')
+          options.updateNodeInternals([resultId])
+          options.ms.success('视频高清完成')
+          return true
+        }
+        if (['FAILED', 'FAIL', 'ERROR', 'PROCESS_FAILED'].includes(state)) {
+          throw new Error(result?.message || result?.errorMessage || result?.error_code || result?.errorCode || '视频高清失败')
+        }
+        const progress = parseInt(String(result?.progress), 10)
+        if (Number.isFinite(progress)) {
+          options.updateNodeData(resultId, { progress })
+          options.safeSendCanvasCollabEvent('node_update', { id: resultId, patch: { data: { progress } } })
+        }
+        return false
+      }, () => ({ videoHdInfo: { ...hdInfo, status: 'error' } }))
+    })
   }
 
   async function getVideoMeta(url: string, timeoutMs = 5000): Promise<{ width: number; height: number } | null> {
@@ -597,7 +510,7 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
     const file = input.files && input.files[0]
     if (!file) { options.updateNodeData(id, { isLoading: false, uploading: false } as any); return }
     let serverUrl = ''
-    const audioDuration = await readAudioDuration(file)
+    const audioDuration = await readMediaDuration(file)
     try {
       const rsp: any = await uploadFile(file)
       serverUrl = extractStableUploadUrl(rsp)
@@ -619,6 +532,11 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
   }
 
   return {
+    runMediaTool,
+    getMediaToolState: (id: string) => ({
+      platformTools: options.canUsePlatformTools() && !polls.has(id),
+      toolPending: pendingToolIds.value.has(id),
+    }),
     onDrop,
     onUploadImage,
     onImageSegment,

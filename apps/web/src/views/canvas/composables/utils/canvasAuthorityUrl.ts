@@ -40,7 +40,7 @@ function inspectValue(value: any, path: string): TemporaryCanvasUrlHit | null {
 function inspectKnownUrlFields(data: any, prefix: string): TemporaryCanvasUrlHit | null {
   if (!data || typeof data !== 'object') return null
 
-  const directFields = ['contentImages', 'coverUrl', 'resultUrl', 'uploadedReferenceImages']
+  const directFields = ['contentImages', 'coverUrl', 'resultUrl', 'uploadedReferenceImages', 'uploadedReferenceVideos', 'uploadedReferenceAudios']
   for (const field of directFields) {
     if (field in data) {
       const hit = inspectValue(data[field], `${prefix}.${field}`)
@@ -60,7 +60,7 @@ function inspectKnownUrlFields(data: any, prefix: string): TemporaryCanvasUrlHit
 
   const videoGenInfo = data.videoGenInfo
   if (videoGenInfo && typeof videoGenInfo === 'object') {
-    for (const field of ['headImage', 'tailImage', 'referenceImages', 'referenceVideos', 'audioUrl', 'sourceVideoUrl', 'sourceAudioUrl']) {
+    for (const field of ['headImage', 'tailImage', 'referenceImages', 'referenceVideos', 'referenceVideoMetas', 'referenceAudioUrls', 'referenceAudioMetas', 'audioUrl', 'sourceVideoUrl', 'sourceAudioUrl']) {
       if (field in videoGenInfo) {
         const hit = inspectValue(videoGenInfo[field], `${prefix}.videoGenInfo.${field}`)
         if (hit) return hit

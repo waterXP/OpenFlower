@@ -9,16 +9,25 @@ describe('database bootstrap', () => {
   afterEach(() => { process.env = original; });
 
   it('awaits initialization and closes the connection', async () => {
-    const connection = { execute: jest.fn().mockResolvedValue([[]]), query: jest.fn().mockResolvedValue([]), end: jest.fn() };
+    const connection = { query: jest.fn().mockResolvedValue([[]]), end: jest.fn() };
     (mysql.createConnection as jest.Mock).mockResolvedValue(connection);
     await initDatabase();
-    expect(connection.execute).toHaveBeenCalledWith(expect.stringContaining('SCHEMA_NAME = ?'), ['openflower_test']);
-    expect(connection.query).toHaveBeenCalledWith('CREATE DATABASE IF NOT EXISTS `openflower_test`');
+    expect(connection.query).toHaveBeenNthCalledWith(1, expect.stringContaining('SCHEMA_NAME = ?'), ['openflower_test']);
+    expect(connection.query).toHaveBeenNthCalledWith(2, 'CREATE DATABASE IF NOT EXISTS `openflower_test`');
+    expect(connection.end).toHaveBeenCalledTimes(1);
+  });
+
+  it('only queries metadata when the named database already exists', async () => {
+    const connection = { query: jest.fn().mockResolvedValue([[{ SCHEMA_NAME: 'openflower_test' }]]), end: jest.fn() };
+    (mysql.createConnection as jest.Mock).mockResolvedValue(connection);
+    await initDatabase();
+    expect(connection.query).toHaveBeenCalledTimes(1);
+    expect(connection.query).toHaveBeenCalledWith(expect.stringContaining('SCHEMA_NAME = ?'), ['openflower_test']);
     expect(connection.end).toHaveBeenCalledTimes(1);
   });
 
   it('fails startup and closes the connection on SQL errors', async () => {
-    const connection = { execute: jest.fn().mockRejectedValue(new Error('database unavailable')), end: jest.fn() };
+    const connection = { query: jest.fn().mockRejectedValue(new Error('database unavailable')), end: jest.fn() };
     (mysql.createConnection as jest.Mock).mockResolvedValue(connection);
     await expect(initDatabase()).rejects.toThrow('database unavailable');
     expect(connection.end).toHaveBeenCalledTimes(1);

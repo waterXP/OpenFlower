@@ -207,6 +207,7 @@ async function copyOptimized() {
 </script>
 <template>
   <div class="flex items-center gap-1">
+    <slot name="before-optimize" />
     <div class="prompt-action-wrap">
       <button
         class="w-7 h-7 flex items-center justify-center rounded-full border border-white/10 bg-transparent text-white/70 hover:text-[#edcf83] hover:border-[#edcf83]/70 hover:bg-[#0b0d11] transition-colors disabled:opacity-60 disabled:cursor-not-allowed"

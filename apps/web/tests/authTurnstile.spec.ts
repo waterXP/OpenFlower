@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { submitWithTurnstile, verifyAuthSubmission } from '@openflower/ui/auth-turnstile'
-import { fetchEmbeddedModelsellSsoExchangeAPI, fetchLoginAPI } from '@/api'
+import { fetchEmbeddedModelsellSsoExchangeAPI, fetchLoginAPI, kmRequest } from '@/api'
 import request from '@/utils/request/axios'
 
 vi.mock('@/store', () => ({ useAuthStore: () => ({}), useGlobalStore: () => ({}) }))
@@ -63,6 +63,16 @@ function fakeAuthAdapter(responses: Array<{ status: number; challenge?: string; 
 describe('on-demand Turnstile for authentication requests', () => {
   const login = { username: 'example-user', password: 'example-password' }
   const embed = { code: 'temporary-code', siteOrigin: 'https://modelsell.example', redirect: '/image', callbackUrl: 'https://openflower.example/auth/modelsell/callback' }
+
+  it('shows the KM login wait time without loading Cloudflare or retrying', async () => {
+    const message = '登录尝试过多，请在 2 分 5 秒后重试'
+    const requests = fakeAuthAdapter([{ status: 429, message }])
+    await expect(kmRequest('login', login)).rejects.toThrow(message)
+    expect(requests).toHaveLength(1)
+    expect(fetch).not.toHaveBeenCalled()
+    expect(document.querySelector('dialog')).toBeNull()
+    expect(widgets).toHaveLength(0)
+  })
 
   it('submits low-risk logins without fetching verification config or starting the widget', async () => {
     const requests = fakeAuthAdapter([{ status: 200 }])

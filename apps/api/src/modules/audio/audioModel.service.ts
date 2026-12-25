@@ -1,3 +1,4 @@
+import { assertPlatformToolAllowed } from '../auth/km-billing';
 import { approvedCredentialTarget } from '@/common/utils/approvedCredentialTarget';
 import { privateAudioLink } from './privateMedia';
 import { HttpException, HttpStatus, Injectable, Optional } from '@nestjs/common';
@@ -60,12 +61,12 @@ export class AudioModelService {
   async list(mode?: string, admin = false) {
     const where: any = {};
     if (mode) where.mode = this.mode(mode);
-    const scope = !admin && (!mode || mode === 'tts' || mode === 'asr') && kmContext.getStore();
+    const scope = !admin && kmContext.getStore();
+    if (scope && mode && mode !== 'tts' && mode !== 'asr') return [];
     if (!admin && !scope) where.visible = 1;
     const rows = await this.repo.find({ where, order: { mode: 'ASC', sort: 'ASC', id: 'ASC' } });
-    const catalog = scope ? await kmAudioCatalog(scope, rows, mode) : [];
-    const local = scope ? rows.filter(row => Number(row.visible) && row.mode !== 'tts' && row.mode !== 'asr') : rows;
-    return [...catalog, ...local.map(model => ({ ...this.described(model), ...(!admin ? { price: Math.ceil(this.validatePrice(model.price)) } : {}) }))];
+    if (scope) return kmAudioCatalog(scope, rows, mode);
+    return rows.map(model => ({ ...this.described(model), ...(!admin ? { price: Math.ceil(this.validatePrice(model.price)) } : {}) }));
   }
   private validatePrice(value: any) {
     const price = Number(value || 0);
@@ -127,7 +128,7 @@ export class AudioModelService {
         const { baseUrl, apiKey } = await kmConnection(scope, Number(req.user.id), 'audio', model.model);
         return { baseUrl, apiKey, scope: `km:${scope.owner}`, km: true };
       }
-      if ((req.user as any).km) throw new HttpException('请重新登录 KM 账号', HttpStatus.UNAUTHORIZED);
+      if ((req.user as any).km) throw new HttpException('请重新登录', HttpStatus.UNAUTHORIZED);
     }
     const modelsell = (req as any).modelsellCredential;
     if (modelsell) return { baseUrl: approvedCredentialTarget(modelsell.baseUrl, 'modelsell'), apiKey: modelsell.apiKey, scope: `modelsell:${modelsell.credentialId || req.user.id}:${createHash('sha256').update(`${modelsell.apiKey}:${modelsell.baseUrl}`).digest('hex').slice(0, 16)}` };
@@ -211,7 +212,7 @@ export class AudioModelService {
       return this.cleanGeneration(await this.generationRepo.findOne({ where: { id: generation.id } }));
     } catch (error: any) {
       const message = credential.km && ['ECONNABORTED', 'ETIMEDOUT'].includes(error?.code)
-        ? 'KM 音频请求超时，处理结果未知。请先核对用量，避免重复扣费。'
+        ? '音频请求超时，处理结果未知。请先核对用量，避免重复扣费。'
         : this.errorMessage(error).split(credential.apiKey).join('[redacted]');
       const failed = await this.generationRepo.update({ id: generation.id, status: 1 }, { status: 3, errorMessage: message, requestMetadata: { ...requestMetadata, charged: deducted, refundPending: deducted } });
       if (deducted && failed.affected) { try { await this.settlement.refundFailed(generation.id); } catch { /* Persisted refundPending is retried transactionally by AudioSettlementService. */ } }
@@ -243,6 +244,7 @@ export class AudioModelService {
   }
   async generate(req: Request, rawBody: any) {
     const mode: AudioMode = rawBody.mode && ['voice_clone', 'voice_design'].includes(rawBody.mode) ? rawBody.mode : 'tts';
+    if (mode !== 'tts') assertPlatformToolAllowed(req);
     const model = await this.availableModel(rawBody.model, mode);
     if (mode === 'tts' && kmContext.getStore()) {
       const body = this.validateBody(model, kmSpeechInput(rawBody));
@@ -294,6 +296,7 @@ export class AudioModelService {
     return this.execute(req, model, body, credential, () => this.provider.transcribe(model, { ...body, audioUrl: body.audioUrl ? privateAudioLink(body.audioUrl, Number(req.user.id), true) : undefined }, credential));
   }
   async chat(req: Request, rawBody: any) {
+    assertPlatformToolAllowed(req);
     const model = await this.availableModel(rawBody.model, 'audio_chat');
     const body = this.validateBody(model, rawBody);
     if (body.audioData) body.audio = parseAudioData(body.audioData, model.capabilities?.inputFormats || ['pcm', 'pcm16']);
@@ -318,6 +321,7 @@ export class AudioModelService {
     return (await this.voiceRepo.find({ where: [...scopes].map(credentialScope => ({ userId: Number(req.user.id), credentialScope, creationVerified: true })), order: { id: 'DESC' } })).map(voice => this.voiceSummary(voice));
   }
   async createVoice(req: Request, rawBody: any) {
+    assertPlatformToolAllowed(req);
     const mode = this.mode(rawBody.mode);
     if (!['voice_clone', 'voice_design'].includes(mode)) throw new HttpException('请选择声音复刻或音色设计', HttpStatus.BAD_REQUEST);
     const model = await this.availableModel(rawBody.model, mode);
@@ -364,6 +368,7 @@ export class AudioModelService {
     return { voice: this.voiceSummary(savedVoice), generation };
   }
   async syncVoices(req: Request, body: any) {
+    assertPlatformToolAllowed(req);
     const mode = this.mode(body.mode || 'voice_clone');
     const model = await this.availableModel(body.model, mode);
     if (!model.capabilities.voiceManagement?.includes('list')) throw new HttpException('当前模型不支持上游音色列表', HttpStatus.BAD_REQUEST);
@@ -410,6 +415,7 @@ export class AudioModelService {
     return this.voiceSummary({ ...voice, metadata: stripAudioBytes(result.output || result) });
   }
   async updateVoice(req: Request, id: number, body: any) {
+    assertPlatformToolAllowed(req);
     if (!Number.isSafeInteger(id) || id <= 0 || !this.voiceRepo) throw new HttpException('音色参数错误', HttpStatus.BAD_REQUEST);
     const voice = await this.voiceRepo.findOne({ where: { id, creationVerified: true, userId: Number(req.user.id) } });
     if (!voice) throw new HttpException('音色不存在或不属于当前账号和通道', HttpStatus.NOT_FOUND);

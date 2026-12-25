@@ -1,7 +1,7 @@
 jest.mock('@/common/utils/publicHttpTarget', () => ({ validatePublicHttpUrl: jest.fn() }));
 import { validatePublicHttpUrl } from '@/common/utils/publicHttpTarget';
 import { canvasAgentSystemMessage, CanvasAgentContext } from './canvasAgent.protocol';
-import { collectCanvasAgentImages } from './canvasAgent.vision';
+import { collectCanvasAgentImages, resolveCanvasAgentImages } from './canvasAgent.vision';
 
 const publicValidator = validatePublicHttpUrl as jest.Mock;
 const node = (id: string, content = `https://cdn.example.com/${id}.png`) => ({ id, type: 'image', content });
@@ -43,6 +43,16 @@ describe('canvas Agent reference images', () => {
     const nodes = urls.map((url, index) => node(`n${index}`, url));
     expect(await collectCanvasAgentImages(context(nodes, nodes.map((item) => item.id)), { isMultimodal: true })).toEqual(['https://cdn.example.com/valid.png?signature=test']);
     expect(publicValidator.mock.calls.every((call) => call[1] === false)).toBe(true);
+  });
+
+  it('maps explicit images in prompt order, sharing duplicates and limiting the visual inputs to four', async () => {
+    const nodes = [node('other'), node('a'), node('b'), node('c'), node('d'), node('e'), node('same', 'https://cdn.example.com/a.png')];
+    const mentions = ['b', 'a', 'same', 'e', 'c', 'd'].map((nodeId, i) => ({ nodeId, token: '@图片' + (i + 1) }));
+    const data = { ...context(nodes, ['other']), mentions };
+    const result = await resolveCanvasAgentImages(data, { isMultimodal: true });
+    expect(result.images).toEqual(['b', 'a', 'e', 'c'].map((id) => node(id).content));
+    expect(result.nodeIds).toEqual([['b'], ['a', 'same'], ['e'], ['c']]);
+    expect(publicValidator).toHaveBeenCalledTimes(4);
   });
 
   it('tells the planner whether actual visual inputs were attached', () => {

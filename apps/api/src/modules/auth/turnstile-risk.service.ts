@@ -4,6 +4,7 @@ import { isIPv6 } from 'node:net';
 import type { Request } from 'express';
 import { IPv6 } from 'ipaddr.js';
 import { getClientIp } from '@/common/utils/getClientIp';
+import { turnstileEnabled } from '@/config/runtime-security';
 import { RedisCacheService } from '../redisCache/redisCache.service';
 
 export type SsoAction = 'sso_modelsell' | 'sso_google';
@@ -22,30 +23,46 @@ const windowSeconds = 300;
 
 // A fixed window starts on the first attempt and is never extended by retries.
 const assessAttempt = `
-local function increment(key)
-  local count = redis.call('INCR', key)
-  if count == 1 or redis.call('TTL', key) < 0 then
-    redis.call('EXPIRE', key, ARGV[1])
+local decision = 0
+local waitMs = 0
+local function assess(key, challenge, limit, alreadyBlocked)
+  local count
+  if alreadyBlocked then
+    -- Don't charge an account for traffic from a blocked source.
+    count = tonumber(redis.call('GET', key)) or 0
+  else
+    count = redis.call('INCR', key)
+    if count == 1 or redis.call('TTL', key) < 0 then
+      redis.call('EXPIRE', key, ARGV[1])
+    end
   end
-  return count
+  if limit > 0 and count >= limit then
+    decision = 2
+    waitMs = math.max(waitMs, redis.call('PTTL', key))
+  elseif decision == 0 and challenge > 0 and count >= challenge then
+    decision = 1
+  end
 end
 
-local source = increment(KEYS[1])
-if source >= tonumber(ARGV[3]) then return 2 end
-local decision = 0
-if source >= tonumber(ARGV[2]) then decision = 1 end
-local accountLimit = tonumber(ARGV[5])
+assess(KEYS[1], tonumber(ARGV[2]), tonumber(ARGV[3]), false)
+local sourceBlocked = decision == 2
 local accountEnd = tonumber(ARGV[6]) + 1
 for i = 2, accountEnd do
-  local count = increment(KEYS[i])
-  if accountLimit > 0 and count >= accountLimit then decision = 2
-  elseif decision == 0 and count >= tonumber(ARGV[4]) then decision = 1 end
+  assess(KEYS[i], tonumber(ARGV[4]), tonumber(ARGV[5]), sourceBlocked)
 end
 for i = accountEnd + 1, #KEYS do
-  if increment(KEYS[i]) >= tonumber(ARGV[7]) then decision = 2 end
+  assess(KEYS[i], 0, tonumber(ARGV[7]), sourceBlocked)
 end
-return decision
+return {decision, math.ceil(waitMs / 1000)}
 `;
+
+function retryMessage(action: TurnstileAction, seconds: number) {
+  const reason = action === 'register' ? '注册尝试过多' : action === 'sms_code' ? '验证码请求过多' : '登录尝试过多';
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  const duration = !minutes ? `${rest} 秒` : rest ? `${minutes} 分 ${rest} 秒` : `${minutes} 分钟`;
+  return `${reason}，请在 ${duration}后重试`;
+}
 
 function normalizeText(value: unknown): string {
   if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') return '';
@@ -95,24 +112,36 @@ export class TurnstileRiskService {
     const prefix = `turnstile:risk:${action}:`;
     const digest = (value: string) => createHmac('sha256', secret).update(prefix).update(value).digest('hex');
     const accounts = accountKeys(action, req.body ?? {});
-    // A shared sign-in identifier can require proof, but only the source and
-    // its account pair can block a login. This keeps another source usable.
+    const useWidget = turnstileEnabled();
+    // Without challenges, throttle sign-ins per source/account pair so another
+    // network cannot lock someone out. SMS still has a shared phone limit.
+    const shared = useWidget || action === 'sms_code' ? accounts : [];
     const pairs = policy.pairLimit ? accounts.map(account => `pair:${source};${account}`) : [];
-    const keys = [`source:${source}`, ...accounts, ...pairs].map(value => prefix + digest(value));
-    let decision: unknown;
+    const keys = [`source:${source}`, ...shared, ...pairs].map(value => prefix + digest(value));
+    const sourceLimit = useWidget ? policy.sourceLimit : policy.sourceChallenge;
+    const accountLimit = !useWidget && action === 'sms_code' ? policy.accountChallenge : policy.accountLimit;
+    const pairLimit = useWidget ? policy.pairLimit : policy.accountChallenge;
+    let result: unknown;
     try {
       const client = this.cache.getClient();
       if (!client.isReady) throw unavailable();
-      decision = await client.eval(assessAttempt, {
+      result = await client.eval(assessAttempt, {
         keys,
-        arguments: [windowSeconds, policy.sourceChallenge, policy.sourceLimit, policy.accountChallenge, policy.accountLimit,
-          accounts.length, policy.pairLimit].map(String),
+        arguments: [windowSeconds, policy.sourceChallenge, sourceLimit, policy.accountChallenge, accountLimit,
+          shared.length, pairLimit].map(String),
       });
     } catch {
       throw unavailable();
     }
-    if (decision === 2) throw new HttpException('操作过于频繁，请稍后重试', HttpStatus.TOO_MANY_REQUESTS);
-    if (decision === 1) return true;
+    if (!Array.isArray(result) || result.length !== 2) throw unavailable();
+    const [decision, seconds] = result;
+    if (decision === 2 && Number.isSafeInteger(seconds) && seconds >= 0) {
+      const retryAfter = Math.max(1, seconds);
+      req.res?.setHeader('Retry-After', String(retryAfter));
+      req.res?.setHeader('Cache-Control', 'no-store');
+      throw new HttpException(retryMessage(action, retryAfter), HttpStatus.TOO_MANY_REQUESTS);
+    }
+    if (decision === 1 && useWidget) return true;
     if (decision === 0) return false;
     throw unavailable();
   }

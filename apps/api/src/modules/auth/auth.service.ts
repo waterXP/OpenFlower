@@ -149,7 +149,7 @@ export class AuthService {
     if (!user) {
       // Keep local recovery identities separate from unverified upstream contact details.
       user = this.userEntity.create({
-        kmSubject, username: Array.from(session.user.displayName || 'KM 用户').slice(0, 12).join(''),
+        kmSubject, username: Array.from(session.user.displayName || '用户').slice(0, 12).join(''),
         email: 'km-' + kmSubject.slice(0, 40) + '@km.invalid',
         password: await bcrypt.hash(randomBytes(32).toString('hex'), 10),
         avatar: DEFAULT_AVATAR, status: UserStatusEnum.ACTIVE, client: 'km', role: 'user',

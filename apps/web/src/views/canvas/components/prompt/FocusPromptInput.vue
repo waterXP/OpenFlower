@@ -1,19 +1,40 @@
 <template>
-  <div class="focus-prompt-wrapper w-full relative">
+  <div class="focus-prompt-wrapper relative w-full">
     <!-- 基于 contenteditable 的混排编辑器 -->
     <div
       ref="editorRef"
       class="focus-prompt-editor custom-scrollbar"
-      contenteditable="true"
+      role="textbox"
+      aria-multiline="true"
+      aria-autocomplete="list"
+      :aria-controls="mentionMenuVisible ? menuId : undefined"
+      :aria-activedescendant="activeId"
+      :contenteditable="!readonly"
       spellcheck="false"
       data-gramm="false"
       @input="handleInput"
       @beforeinput="handleBeforeInput"
       @paste="pastePlainText"
       @blur="handleBlur"
+      @click="closeMentionMenu"
       @keydown="handleKeydown"
       :data-placeholder="chips.length === 0 && !value ? placeholder : ''"
     ></div>
+    <Teleport v-if="mentionTarget && !readonly && (supportsMentions || mentionOptions.length)" :to="mentionTarget">
+      <button
+        type="button"
+        class="nodrag nopan flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-base font-medium leading-none transition-colors focus-visible:outline focus-visible:outline-[#edcf83] disabled:cursor-not-allowed disabled:opacity-40"
+        :class="mentionMenuVisible
+          ? 'border-[#edcf83]/70 bg-[#edcf83]/10 text-[#edcf83]'
+          : 'border-white/10 text-white/70 enabled:hover:border-[#edcf83]/70 enabled:hover:text-[#edcf83]'"
+        :disabled="!mentionOptions.length"
+        :title="mentionOptions.length ? '引用素材' : '请先添加参考素材'"
+        aria-label="引用素材"
+        :aria-expanded="mentionMenuVisible"
+        @mousedown.stop.prevent
+        @click.stop="toggleMentionMenu"
+      >@</button>
+    </Teleport>
 
     <!-- 焦点芯片切换菜单 -->
     <NPopover
@@ -42,45 +63,91 @@
     </NPopover>
 
     <!-- @引用下拉菜单 -->
-    <div
-      v-if="subjectMenuOpen && filteredMentionOptions.length"
-      class="absolute left-0 bottom-full mb-2 w-[320px] max-h-[220px] overflow-auto rounded-lg border border-white/10 bg-[#181818] shadow-xl z-50"
-    >
+    <Teleport v-if="mentionMenuVisible" :to="mentionTarget" :disabled="!mentionRange?.fromButton">
       <div
-        v-for="it in filteredMentionOptions"
-        :key="it.key"
-        class="px-3 py-2 text-sm text-white/90 hover:bg-white/10 cursor-pointer flex items-center gap-2"
-        @mousedown.prevent
-        @click.stop="insertMentionOption(it)"
+        ref="mentionMenu"
+        :id="menuId"
+        role="listbox"
+        aria-label="引用素材"
+        :style="mentionMenuStyle"
+        class="absolute bottom-full mb-2 max-h-[220px] overflow-auto rounded-lg border border-white/10 bg-[#181818] shadow-xl z-50"
+        :class="mentionRange?.fromButton ? 'right-0 w-[320px]' : 'left-0 w-max min-w-[min(160px,100%)] max-w-[min(320px,100%)]'"
       >
-        <img v-if="it.thumb" :src="previewMediaUrl(it.thumb)" class="w-7 h-7 object-cover rounded-md border border-white/10" />
-        <div class="flex flex-col min-w-0">
-          <div class="font-medium truncate">{{ it.name }}</div>
-          <div class="text-xs text-gray-400 truncate">@{{ it.insertText }}</div>
+        <div
+          v-for="(it, i) in filteredMentionOptions"
+          :key="it.key"
+          :id="`${menuId}-${i}`"
+          role="option"
+          :aria-selected="active === i"
+          class="px-3 py-2 text-sm text-white/90 cursor-pointer flex items-center gap-2"
+          :class="{ 'bg-white/10': active === i }"
+          @mousemove="active = i"
+          @mousedown.prevent
+          @click.stop="insertMentionOption(it)"
+        >
+          <img v-if="it.thumb" :src="previewMediaUrl(it.thumb)" alt="" class="w-7 h-7 shrink-0 object-cover rounded-md border border-white/10" />
+          <span
+            v-else-if="it.kind === 'media' && it.raw.mediaType === 'video'"
+            class="relative w-7 h-7 shrink-0 overflow-hidden rounded-md border border-white/10 bg-black/40"
+            aria-hidden="true"
+          >
+            <video
+              :src="previewMediaUrl(it.raw.url)"
+              class="w-full h-full object-cover pointer-events-none"
+              muted playsinline preload="metadata" draggable="false"
+              @loadedmetadata="($event.currentTarget as HTMLVideoElement).currentTime = 0.1"
+              @error="($event.currentTarget as HTMLVideoElement).hidden = true"
+            />
+            <span class="absolute inset-0 flex items-center justify-center">
+              <Play class="w-4 h-4 p-0.5 rounded-full bg-black/50 text-white" />
+            </span>
+          </span>
+          <span
+            v-else-if="it.kind === 'media' && it.raw.mediaType === 'audio'"
+            class="w-7 h-7 shrink-0 flex items-center justify-center rounded-md border border-emerald-400/30 bg-emerald-400/10 text-emerald-300"
+            aria-hidden="true"
+          >
+            <MusicalNotesOutline class="w-4 h-4" />
+          </span>
+          <div class="flex flex-col min-w-0">
+            <div class="font-medium truncate">{{ it.name }}</div>
+            <div class="text-xs text-gray-400 truncate">@{{ it.insertText }}</div>
+          </div>
         </div>
       </div>
-    </div>
+    </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
+import { MusicalNotesOutline, Play } from '@vicons/ionicons5'
 import { ref, computed, onMounted, watch, onBeforeUnmount, nextTick } from 'vue'
 import { NPopover } from 'naive-ui'
 import { useFocusEdit, type FocusChip, type FocusSegment } from '../../composables/useFocusEdit'
+import { useMentionMenuNavigation } from '../../composables/useMentionMenuNavigation'
+import { useMentionMenuPosition } from '../../composables/useMentionMenuPosition'
+import type { MediaMentionOption } from '../../composables/useReferenceMentions'
 import { pastePlainText } from '../../utils/pastePlainText'
+import { mentionBoundary, replacePromptRange } from '../../utils/mentionText'
+import { createMentionChip, keepLastLine, removeEditingBreaks, serializeNodeToPromptText, setCaretByTextOffset } from '../../utils/promptEditor'
 import { renderFocusChipContent } from '../../utils/renderFocusChip'
 
 const focusEdit = useFocusEdit()
 
 type SubjectOption = { id: string; name: string; desc?: string; voice_id?: string; images: string[]; scope: 'mine' | 'team'; assetId: string }
-type MediaMentionOption = { token: string; label: string; mediaType: 'image' | 'video' | 'audio'; url: string; index: number; sourceNodeId?: string; title?: string }
-type MentionOption = { key: string; kind: 'subject' | 'media'; insertText: string; name: string; thumb?: string; raw: any }
+type MentionOption = { key: string; insertText: string; name: string; thumb?: string } & (
+  | { kind: 'subject'; raw: SubjectOption }
+  | { kind: 'media'; raw: MediaMentionOption }
+)
 
 const props = defineProps<{
   value: string
   chips: FocusChip[]
   activeMode?: boolean
+  readonly?: boolean
+  supportsMentions?: boolean
+  mentionTarget?: HTMLElement | null
   placeholder?: string
   subjectOptions?: SubjectOption[]
   mediaMentionOptions?: MediaMentionOption[]
@@ -125,45 +192,6 @@ function hasMediaReferenceText(text: string) {
 
 // ── DOM 与 数据同步 ──
 
-function serializeNodeToPromptText(node: Node, activeChipIds?: Set<string>) {
-  let text = ''
-
-  function traverse(current: Node) {
-    if (current.nodeType === Node.TEXT_NODE) {
-      if (current.nodeValue !== '\u200B') text += current.nodeValue || ''
-      return
-    }
-    if (current.nodeType !== Node.ELEMENT_NODE && current.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) return
-
-    const el = current as HTMLElement
-    if (current.nodeType === Node.ELEMENT_NODE) {
-      if (el.hasAttribute('data-media-token')) {
-        const token = el.getAttribute('data-media-token')
-        if (token) text += `@${token}`
-        return
-      }
-      if (el.hasAttribute('data-chip-id')) {
-        const chipId = el.getAttribute('data-chip-id')
-        if (chipId) {
-          activeChipIds?.add(chipId)
-          text += `⟪chip:${chipId}⟫`
-        }
-        return
-      }
-      if (el.hasAttribute('data-loading')) return
-      if (el.tagName === 'BR') {
-        text += '\n'
-        return
-      }
-    }
-
-    current.childNodes.forEach(child => traverse(child))
-  }
-
-  traverse(node)
-  return text
-}
-
 function parseEditorContent() {
   if (!editorRef.value) return { text: '', activeChipIds: new Set<string>() }
 
@@ -174,9 +202,12 @@ function parseEditorContent() {
 }
 
 function syncToParent() {
-  if (isProgrammaticUpdate || !editorRef.value) return
+  // 插入引用后，同一帧内的用户输入也要同步。仅在观察 DOM 和失焦时跳过程序重绘。
+  if (!editorRef.value) return
 
+  removeEditingBreaks(editorRef.value)
   const { text } = parseEditorContent()
+  keepLastLine(editorRef.value, text)
 
   if (text !== props.value) {
     emit('update:value', text)
@@ -221,26 +252,27 @@ function handleInput() {
 }
 
 function handleBlur() {
-  syncToParent()
+  if (!isProgrammaticUpdate) syncToParent()
   emit('blur')
   // 失焦时关闭 @主体菜单
-  subjectMenuOpen.value = false
+  closeMentionMenu()
   if (hasMediaReferenceText(props.value || '')) {
     renderEditor()
   }
 }
 
 // ── @主体 提及功能 ──
-const subjectMenuOpen = ref(false)
 const subjectQuery = ref('')
-const mentionRange = ref<{ start: number; end: number } | null>(null)
+const mentionRange = ref<{ start: number; end: number; fromButton?: boolean } | null>(null)
+const mentionMenu = ref<HTMLElement | null>(null)
+const mentionMenuStyle = useMentionMenuPosition(editorRef, mentionMenu, mentionRange)
 const mentionOptions = computed<MentionOption[]>(() => {
   const media = (props.mediaMentionOptions || []).map((it) => ({
     key: `media-${it.mediaType}-${it.index}-${it.url}`,
     kind: 'media' as const,
     insertText: it.token,
     name: it.title ? `${it.label} · ${it.title}` : it.label,
-    thumb: it.mediaType === 'audio' ? '' : it.url,
+    thumb: it.mediaType === 'image' ? it.url : '',
     raw: it,
   }))
   const subjects = (props.subjectOptions || []).map((it) => ({
@@ -265,16 +297,37 @@ const filteredMentionOptions = computed(() => {
   )
 })
 
-function serializedNodeLength(node: Node): number {
-  if (node.nodeType === Node.TEXT_NODE) return String(node.nodeValue || '').replace(/\u200B/g, '').length
-  if (node.nodeType !== Node.ELEMENT_NODE) return 0
-  const el = node as HTMLElement
-  if (el.hasAttribute('data-media-token')) return `@${el.getAttribute('data-media-token') || ''}`.length
-  if (el.hasAttribute('data-chip-id')) return `⟪chip:${el.getAttribute('data-chip-id') || ''}⟫`.length
-  if (el.hasAttribute('data-loading')) return 0
-  if (el.tagName === 'BR') return 1
-  return Array.from(el.childNodes).reduce((sum, child) => sum + serializedNodeLength(child), 0)
+const mentionMenuVisible = computed(() => !props.readonly && !!mentionRange.value && filteredMentionOptions.value.length > 0)
+
+const { menuId, active, activeId, handleKey } = useMentionMenuNavigation(
+  mentionMenu, filteredMentionOptions, insertMentionOption, closeMentionMenu,
+)
+
+function closeMentionMenu() {
+  subjectQuery.value = ''
+  mentionRange.value = null
 }
+
+function toggleMentionMenu() {
+  const editor = editorRef.value
+  if (!editor || props.readonly || !mentionOptions.value.length) return
+  if (mentionMenuVisible.value) return closeMentionMenu()
+
+  // 按钮不写入占位符。保留编辑中的光标，否则从提示词末尾插入。
+  const selection = window.getSelection()
+  const hasCaret = document.activeElement === editor && selection?.rangeCount && editor.contains(selection.focusNode)
+  editor.focus({ preventScroll: true })
+  if (!hasCaret) selection?.selectAllChildren(editor)
+  if (selection?.rangeCount && !selection.isCollapsed) selection.collapseToEnd()
+  const before = getTextBeforeCaret() ?? parseEditorContent().text
+  const end = before.length
+  subjectQuery.value = ''
+  mentionRange.value = { start: before.endsWith('@') ? end - 1 : end, end, fromButton: true }
+}
+
+watch(() => props.readonly || !mentionOptions.value.length, unavailable => {
+  if (unavailable) closeMentionMenu()
+})
 
 function getTextBeforeCaret() {
   const editor = editorRef.value
@@ -289,93 +342,19 @@ function getTextBeforeCaret() {
   return serializeNodeToPromptText(beforeRange.cloneContents())
 }
 
-function setCaretByTextOffset(targetOffset: number) {
-  const editor = editorRef.value
-  if (!editor) return
-  const target = Math.max(0, Number(targetOffset) || 0)
-  let seen = 0
-  let placed = false
-  const sel = window.getSelection()
-  if (!sel) return
-
-  const placeInText = (node: Text, offset: number) => {
-    const range = document.createRange()
-    range.setStart(node, Math.max(0, Math.min(offset, node.nodeValue?.length || 0)))
-    range.collapse(true)
-    sel.removeAllRanges()
-    sel.addRange(range)
-    placed = true
-  }
-
-  const placeAfter = (node: Node) => {
-    const range = document.createRange()
-    range.setStartAfter(node)
-    range.collapse(true)
-    sel.removeAllRanges()
-    sel.addRange(range)
-    placed = true
-  }
-
-  function walk(node: Node) {
-    if (placed) return
-    if (node.nodeType === Node.TEXT_NODE) {
-      const raw = String(node.nodeValue || '')
-      const cleanLength = raw.replace(/\u200B/g, '').length
-      if (target <= seen + cleanLength) {
-        let cleanSeen = 0
-        let rawOffset = 0
-        for (; rawOffset < raw.length; rawOffset++) {
-          if (raw[rawOffset] === '\u200B') continue
-          if (seen + cleanSeen >= target) break
-          cleanSeen++
-        }
-        placeInText(node as Text, rawOffset)
-      } else {
-        seen += cleanLength
-      }
-      return
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) return
-    const el = node as HTMLElement
-    if (el.hasAttribute('data-media-token') || el.hasAttribute('data-chip-id')) {
-      const len = serializedNodeLength(el)
-      if (target <= seen + len) placeAfter(el)
-      else seen += len
-      return
-    }
-    if (el.hasAttribute('data-loading')) return
-    if (el.tagName === 'BR') {
-      if (target <= seen + 1) placeAfter(el)
-      else seen += 1
-      return
-    }
-    Array.from(el.childNodes).forEach(walk)
-  }
-
-  Array.from(editor.childNodes).forEach(walk)
-  if (!placed) {
-    const range = document.createRange()
-    range.selectNodeContents(editor)
-    range.collapse(false)
-    sel.removeAllRanges()
-    sel.addRange(range)
-  }
-}
-
 function updateSubjectMenu() {
-  if (!mentionOptions.value.length) return
+  if (props.readonly || !mentionOptions.value.length) return closeMentionMenu()
   const beforeCaret = getTextBeforeCaret()
-  if (beforeCaret === null) { subjectMenuOpen.value = false; subjectQuery.value = ''; mentionRange.value = null; return }
+  if (beforeCaret === null) return closeMentionMenu()
   const idx = beforeCaret.lastIndexOf('@')
-  if (idx < 0) { subjectMenuOpen.value = false; subjectQuery.value = ''; mentionRange.value = null; return }
+  if (idx < 0) return closeMentionMenu()
   const query = beforeCaret.slice(idx + 1)
   // 只看光标前的查询片段，避免在两个字中间输入 @ 时把光标后的文字吞进查询。
-  if (/[\s\n]/.test(query)) { subjectMenuOpen.value = false; subjectQuery.value = ''; mentionRange.value = null; return }
+  if (/\s/.test(query)) return closeMentionMenu()
   // 光标停在已完成的媒体 token 后面时，不再弹出候选菜单。
-  if (mediaOptionMap.value.has(query)) { subjectMenuOpen.value = false; subjectQuery.value = ''; mentionRange.value = null; return }
+  if (mediaOptionMap.value.has(query)) return closeMentionMenu()
   subjectQuery.value = query
   mentionRange.value = { start: idx, end: beforeCaret.length }
-  subjectMenuOpen.value = true
 }
 
 function insertMentionText(insertText: string) {
@@ -384,27 +363,14 @@ function insertMentionText(insertText: string) {
   // 替换当前光标前正在输入的 @query，而不是整段文本最后一个 @。
   const { text } = parseEditorContent()
   const range = mentionRange.value
-  let next: string
-  let caretAfterInsert = 0
-  if (range) {
-    const prefix = text.slice(0, range.start)
-    const suffix = text.slice(range.end)
-    const inserted = `@${id}`
-    const separator = suffix ? (/^\s/.test(suffix) ? '' : ' ') : ' '
-    next = `${prefix}${inserted}${separator}${suffix}`
-    caretAfterInsert = prefix.length + inserted.length + (separator ? separator.length : 0)
-  } else {
-    next = `${text}${text && !/\s$/.test(text) ? ' ' : ''}@${id} `
-    caretAfterInsert = next.length
-  }
+  if (!range) return ''
+  const { text: next, caret } = replacePromptRange(text, range.start, range.end, `@${id}`)
   // 更新编辑器内容
   isProgrammaticUpdate = true
   emit('update:value', next)
   renderEditor(next)
-  requestAnimationFrame(() => setCaretByTextOffset(caretAfterInsert))
-  subjectMenuOpen.value = false
-  subjectQuery.value = ''
-  mentionRange.value = null
+  setCaretByTextOffset(editorRef.value, caret)
+  closeMentionMenu()
   return id
 }
 
@@ -412,7 +378,7 @@ function insertMentionOption(option: MentionOption) {
   const id = insertMentionText(option.insertText)
   if (!id) return
   if (option.kind === 'subject') emit('subject-mention', id)
-  else emit('media-mention', option.raw as MediaMentionOption)
+  else emit('media-mention', option.raw)
 }
 
 function insertPlainTextLineBreak() {
@@ -443,7 +409,11 @@ function handleBeforeInput(e: InputEvent) {
 }
 
 function handleKeydown(e: KeyboardEvent) {
-  if (e.isComposing || e.keyCode === 229) return
+  if (isComposing || e.isComposing || e.keyCode === 229) return
+  if (handleKey(e)) return
+
+  if (mentionMenuVisible.value && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter'].includes(e.key))
+    closeMentionMenu()
 
   // 任何键盘操作都关闭菜单
   showMenu.value = false
@@ -602,31 +572,8 @@ function renderEditor(valueOverride?: string) {
   function renderMediaMentionNode(option: MediaMentionOption) {
     const token = String(option.token || '').trim()
     if (!token) return
-    const chipEl = document.createElement('span')
-    chipEl.contentEditable = 'false'
-    chipEl.className = `media-mention-chip ${option.mediaType === 'video' ? 'video' : option.mediaType === 'audio' ? 'audio' : 'image'}`
-    chipEl.setAttribute('data-media-token', token)
-    chipEl.setAttribute('title', option.title ? `${option.label} · ${option.title}` : option.label)
-
-    if (option.mediaType === 'image' && option.url) {
-      const img = document.createElement('img')
-      img.src = previewMediaUrl(option.url) ?? option.url
-      img.className = 'media-mention-thumb'
-      img.alt = ''
-      chipEl.appendChild(img)
-    } else {
-      const icon = document.createElement('span')
-      icon.className = 'media-mention-icon'
-      icon.textContent = option.mediaType === 'video' ? 'V' : option.mediaType === 'audio' ? 'A' : 'I'
-      chipEl.appendChild(icon)
-    }
-
-    const label = document.createElement('span')
-    label.className = 'media-mention-label'
-    label.textContent = option.label || token
-    chipEl.appendChild(label)
+    const chipEl = createMentionChip(option)
     editorRef.value?.appendChild(chipEl)
-    editorRef.value?.appendChild(document.createTextNode('\u200B'))
   }
 
   function appendTextWithMediaMentions(text: string) {
@@ -645,6 +592,7 @@ function renderEditor(valueOverride?: string) {
       }
       renderMediaMentionNode(option)
       lastIndex = match.index + raw.length
+      if (value[lastIndex] === mentionBoundary) lastIndex++
     }
     if (lastIndex < value.length) {
       editorRef.value?.appendChild(document.createTextNode(value.slice(lastIndex)))
@@ -752,6 +700,8 @@ function renderEditor(valueOverride?: string) {
     })
   }
 
+  keepLastLine(editorRef.value, renderValue)
+
   // ⚠️ 延迟恢复：MutationObserver 回调是异步（microtask），如果这里同步设为 false，
   // Observer 触发时 isProgrammaticUpdate 已为 false，会误调 syncToParent() 把旧 prompt emit 出去。
   // 用 requestAnimationFrame 确保所有 DOM mutation 回调先被跳过。
@@ -759,6 +709,10 @@ function renderEditor(valueOverride?: string) {
 }
 
 // ── 生命周期与侦听 ──
+
+function closeChipMenu() {
+  showMenu.value = false
+}
 
 onMounted(() => {
   renderEditor()
@@ -775,15 +729,16 @@ onMounted(() => {
     editorRef.value.addEventListener('compositionstart', () => { isComposing = true })
     editorRef.value.addEventListener('compositionend', () => {
       isComposing = false
-      syncToParent()
+      handleInput()
     })
   }
 
-  window.addEventListener('scroll', () => { showMenu.value = false }, true)
+  window.addEventListener('scroll', closeChipMenu, true)
 })
 
 onBeforeUnmount(() => {
   if (observer) observer.disconnect()
+  window.removeEventListener('scroll', closeChipMenu, true)
 })
 
 // 数据变动引起全量重绘
@@ -813,6 +768,7 @@ defineExpose({
 })
 </script>
 
+<style scoped src="./mentionChip.css"></style>
 <style scoped>
 .focus-prompt-wrapper {
   color: white;
@@ -942,70 +898,4 @@ defineExpose({
   animation: extracting-pulse 1s ease-in-out infinite;
 }
 
-:deep(.media-mention-chip) {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 120px;
-  height: 22px;
-  padding: 2px 7px 2px 3px;
-  margin: 0 4px 2px 0;
-  vertical-align: middle;
-  user-select: none;
-  cursor: default;
-  color: rgba(255, 255, 255, 0.92);
-  font-size: 12px;
-  line-height: 1;
-  border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(18, 18, 18, 0.92);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 8px rgba(0, 0, 0, 0.26);
-  transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
-}
-
-:deep(.media-mention-chip:hover) {
-  border-color: rgba(255, 255, 255, 0.38);
-  background: rgba(28, 28, 28, 0.96);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 0 0 2px rgba(255, 255, 255, 0.04), 0 3px 10px rgba(0, 0, 0, 0.32);
-}
-
-:deep(.media-mention-thumb),
-:deep(.media-mention-icon) {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 16px;
-  border-radius: 50%;
-}
-
-:deep(.media-mention-thumb) {
-  object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-:deep(.media-mention-icon) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 9px;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: linear-gradient(135deg, rgba(237,207,131, 0.28), rgba(99, 102, 241, 0.3));
-}
-
-:deep(.media-mention-chip.video .media-mention-icon) {
-  background: linear-gradient(135deg, rgba(167, 139, 250, 0.34), rgba(59, 130, 246, 0.3));
-}
-
-:deep(.media-mention-chip.audio .media-mention-icon) {
-  background: linear-gradient(135deg, rgba(251, 191, 36, 0.34), rgba(244, 114, 182, 0.3));
-}
-
-:deep(.media-mention-label) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 </style>

@@ -1,11 +1,12 @@
 import axios, { type AxiosResponse } from 'axios'
 import { useAuthStore, useGlobalStore } from '@/store'
+import { syncRequestToken } from '@/store/modules/auth/helper'
 import { createDoubleFn } from '../wishCommon'
 import { isTurnstileChallenge } from '@openflower/ui/auth-turnstile'
 
 const goLogin = createDoubleFn(() => {
 	const authStore = useAuthStore()
-	authStore.setLoginDialog(true)
+	if (!authStore.token) authStore.setLoginDialog(true)
 }, 3)
 const service = axios.create({
 	baseURL: import.meta.env.VITE_GLOB_API_URL,
@@ -14,7 +15,7 @@ const service = axios.create({
 
 service.interceptors.request.use(
 	(config) => {
-		const token = useAuthStore().token
+		const token = syncRequestToken(useAuthStore())
 		const fingerprint = useGlobalStore()?.fingerprint
 		const currentDomain = window.location.origin
 		config.headers['X-Website-Domain'] = currentDomain
@@ -35,6 +36,9 @@ service.interceptors.response.use(
 	},
 	(error) => {
 		if (isTurnstileChallenge(error)) return Promise.reject(error)
+		// The request wrapper handles 401s for the matching session immediately.
+		// A second delayed prompt could interrupt a new login or reopen a dismissed dialog.
+		if (error.response?.status === 401) return Promise.reject(error)
 		// SSO and supplier screens handle their own authorization errors.
 		const url = String(error.config?.url || '')
 		if (url.startsWith('/auth/km/') || url.startsWith('/auth/modelsell/') || url === '/modelsell/suppliers' || url === '/modelsell/supplier') {
@@ -46,13 +50,7 @@ service.interceptors.response.use(
 				error.message ||
 				error
 			console.log('response errorMsg', msg, error.request?.responseURL)
-			if (
-				msg.toString().includes('注册') ||
-				msg.toString().includes('设备') ||
-				msg.toString().includes('登录')
-			) {
-				goLogin()
-			}
+			if (!useAuthStore().loginDialog && /注册|设备|登录/.test(String(msg))) goLogin()
 		} catch (error) {
 			console.error('responseError', error)
 		}

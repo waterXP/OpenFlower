@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { useAuthStore } from '@/store'
 import { SvgIcon } from '@/components/common'
 import { canvasFeatures } from '@/constants/canvasFeatures'
 import { t } from '@/locales'
 import PublishModal from '../modals/PublishModal.vue'
 import type { PublishFormData } from '../modals/PublishModal.vue'
 
+const authStore = useAuthStore()
 const props = defineProps<{
   sumMjCount: number | string | null
   teamBalanceInfo: unknown
@@ -38,7 +40,7 @@ const emit = defineEmits<{
 
 <template>
   <div class="absolute top-3 right-3 z-[10001] flex items-center gap-3 pointer-events-auto">
-    <n-tooltip v-if="!props.teamBalanceInfo || canvasFeatures.teamBalance" display-directive="show" trigger="hover" placement="bottom">
+    <n-tooltip v-if="!authStore.userInfo?.km && (!props.teamBalanceInfo || canvasFeatures.teamBalance)" display-directive="show" trigger="hover" placement="bottom">
       <template #trigger>
         <div class="p-1 px-2 primaryRadius flex items-center justify-center !h-[32px] bg-white/95 dark:bg-[#181818]/95 border border-[#e5e7eb] dark:border-[#333]">
           <SvgIcon icon="lets-icons:lightning-fill" class="text-[18px]" />

@@ -1,6 +1,8 @@
 import { ref, type Ref, watch } from 'vue'
 import { hasMeaningfulVideoGenInfoChange } from './utils/videoGenInfo'
 import { isSeedance25CanvasMode, type Seedance25CanvasOptions } from './utils/seedance25Canvas'
+import { resolveConnectedAudioMetas } from './utils/canvasAudioReferences'
+import type { SeedanceReferenceAudioMeta } from './utils/seedanceReferenceAudio'
 
 export function useCanvasVideoRefs(deps: {
   videoActiveNodeId: Ref<string | null>
@@ -22,6 +24,9 @@ export function useCanvasVideoRefs(deps: {
   videoReferenceAudioUrls: Ref<string[]>
   videoReferenceAudioMetas: Ref<any[]>
   videoSeedanceOptions?: Ref<Seedance25CanvasOptions>
+  videoInputType?: Ref<'head-tail' | 'reference'>
+  getConnectedAudioMetas?: (id: string) => SeedanceReferenceAudioMeta[]
+  onReferenceAudiosChanged?: () => void
 }) {
   const videoRefImages = ref<string[]>([])
   const videoRefDragIndex = ref<number | null>(null)
@@ -122,6 +127,32 @@ export function useCanvasVideoRefs(deps: {
     if (isRestoring.value) return
     updateVideoGenInfo(undefined, false)
   }, { flush: 'sync' })
+
+  // An open panel must follow source metadata updates as well as new connections.
+  watch(() => {
+    const id = deps.videoActiveNodeId.value
+    const mode = deps.videoMode.value
+    const enabled = (isSeedance25CanvasMode(mode) && deps.videoInputType?.value !== 'head-tail')
+      || (['seedance-2.0', 'seedance-2.0-fast'].includes(mode) && deps.videoSeedanceAdvancedEnabled.value)
+    if (!id || !enabled || !deps.getConnectedAudioMetas) return ''
+    return JSON.stringify({ id, mode, connected: deps.getConnectedAudioMetas(id) })
+  }, (snapshot) => {
+    if (!snapshot) return
+    const { mode, connected } = JSON.parse(snapshot)
+    const metas = resolveConnectedAudioMetas(connected, deps.videoReferenceAudioUrls.value, deps.videoReferenceAudioMetas.value, mode)
+    const urls = metas.map(item => item.url)
+    if (JSON.stringify(metas) === JSON.stringify(deps.videoReferenceAudioMetas.value)
+      && JSON.stringify(urls) === JSON.stringify(deps.videoReferenceAudioUrls.value)) return
+    const restoring = isRestoring.value
+    isRestoring.value = true
+    try {
+      deps.videoReferenceAudioMetas.value = metas
+      deps.videoReferenceAudioUrls.value = urls
+      deps.videoWanAudioUrl.value = urls[0] || ''
+    } finally { isRestoring.value = restoring }
+    updateVideoGenInfo()
+    deps.onReferenceAudiosChanged?.()
+  }, { immediate: true, flush: 'post' })
 
   return {
     videoRefImages,

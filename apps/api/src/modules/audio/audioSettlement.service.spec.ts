@@ -288,7 +288,7 @@ describe('audio atomic platform charge', () => {
   it('rejects insufficient balance, fractional prices, wrong identities and ended tasks before any debit', async () => {
     const h = chargeHarness(); const before = structuredClone(h.state());
     h.state().generation.requestMetadata.price = 7;
-    await expect(h.service.charge(19)).rejects.toThrow('余额不足');
+    await expect(h.service.charge(19)).rejects.toThrow('可用积分不足');
     h.state().generation.requestMetadata.price = 2.5;
     await expect(h.service.charge(19)).rejects.toThrow('非负整数');
     h.state().generation.requestMetadata.price = 5;

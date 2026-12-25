@@ -4,7 +4,7 @@ const homeTemplates = {
   'zh-CN': siteName => ({
     siteName,
     title: `${siteName} — 让灵感，自由生长`,
-    description: `${siteName} 是源码可用的 AI 创作工作空间，将 AI 对话、图像、视频、音乐、音频、3D 建模与无限画布汇聚一处，让灵感成为完整作品。`,
+    description: `${siteName} 是一站式 AI 创作工作空间，支持 AI 对话、图像与视频生成、音乐创作、音频处理和 3D 建模。在无限画布上与团队协作，把灵感变成作品。`,
     nav: ['创作工具', '无限画布', '使用场景', '探索作品'],
     enter: '进入工作台', skip: '跳至主要内容', menu: '打开导航', language: '切换语言',
     eyebrow: '源码可用的 AI 创作工作空间',
@@ -65,7 +65,7 @@ const homeTemplates = {
   'en-US': siteName => ({
     siteName,
     title: `${siteName} — Give your ideas room to grow`,
-    description: `A source-available AI creative workspace for chat, images, video, music, audio, 3D and an infinite canvas. Turn your ideas into complete creations with ${siteName}.`,
+    description: `Chat with AI, generate images and videos, create music, edit audio and build 3D models with ${siteName}. Bring your team's ideas together on an infinite canvas.`,
     nav: ['Creative tools', 'Infinite canvas', 'Use cases', 'Explore'], enter: 'Open workspace', skip: 'Skip to main content', menu: 'Open navigation', language: 'Change language',
     eyebrow: 'THE SOURCE-AVAILABLE AI CREATIVE WORKSPACE', headline: ['Give your ideas', 'room to grow.'],
     intro: 'From a sentence or an image to a whole creative world.\nBring words, visuals, motion and sound together\nin one space built for your imagination.',

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch, shallowReactive } from 'vue'
 import { NModal, NButton, NSelect } from 'naive-ui'
 import { t } from '@/locales'
 import { uploadFileDirect } from '@/api/directUpload'
 import { SvgIcon } from '@/components/common'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
 
 interface CollageItem {
   id: string
@@ -47,6 +48,9 @@ const ratioMode = ref('1:1')
 
 // Items state
 const items = ref<CollageItem[]>([])
+// 预览和导出共用已加载的图片。未加载完成时没有记录，失败时记为 null。
+const previews = shallowReactive(new Map<string, HTMLImageElement | null>())
+const ready = computed(() => items.value.length > 0 && items.value.every(item => previews.get(item.id)))
 const activeItemId = ref<string | null>(null)
 const loading = ref(false)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -89,7 +93,8 @@ const boardStyle = computed(() => {
   const { w, h } = boardSize.value
   return {
     width: `${w}px`,
-    height: `${h}px`,
+    maxWidth: '100%',
+    aspectRatio: `${w} / ${h}`,
     backgroundColor: '#ffffff',
     position: 'relative' as const,
     overflow: 'hidden' as const,
@@ -97,53 +102,37 @@ const boardStyle = computed(() => {
   }
 })
 
-async function getImageSize(url: string): Promise<{ w: number; h: number }> {
-  return new Promise((resolve) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight })
-    img.onerror = () => resolve({ w: 400, h: 400 })
-    img.src = url
-  })
+function initItems() {
+  previews.clear()
+  activeItemId.value = null
+  ratioMode.value = '1:1'
+  const count = props.images.length
+  const cols = Math.max(1, Math.ceil(Math.sqrt(count)))
+  const cellW = 100 / cols
+  const cellH = 100 / Math.max(1, Math.ceil(count / cols))
+  items.value = props.images.map((url, i) => ({
+    id: `item-${Date.now()}-${i}`,
+    url,
+    x: (i % cols + 0.1) * cellW,
+    y: (Math.floor(i / cols) + 0.1) * cellH,
+    width: cellW * 0.8,
+    height: cellH * 0.8,
+    rotation: 0,
+    zIndex: i + 1,
+    aspect: 1,
+  }))
 }
 
-async function initItems() {
-  // 需求2：每次打开都使用初始状态，不再恢复之前保存的状态
-  const newItems: CollageItem[] = []
-  const cols = Math.ceil(Math.sqrt(props.images.length))
-  const rows = Math.ceil(props.images.length / cols)
-  const cellW = 100 / cols
-  const cellH = 100 / rows
-
-  for (let i = 0; i < props.images.length; i++) {
-    const url = props.images[i]
-    const { w, h } = await getImageSize(url)
-    const aspect = w / h
-    const col = i % cols
-    const row = Math.floor(i / cols)
-
-    let iw = cellW * 0.8
-    let ih = iw / aspect
-    const cellAspect = cellW / cellH
-    if (aspect < cellAspect) {
-      ih = cellH * 0.8
-      iw = ih * aspect
-    }
-
-    newItems.push({
-      id: `item-${Date.now()}-${i}`,
-      url,
-      x: col * cellW + (cellW - iw) / 2,
-      y: row * cellH + (cellH - ih) / 2,
-      width: iw,
-      height: ih,
-      rotation: 0,
-      zIndex: i + 1,
-      aspect
-    })
-  }
-  items.value = newItems
-  ratioMode.value = '1:1'
+function onImageLoad(item: CollageItem, event: Event) {
+  const image = event.currentTarget as HTMLImageElement
+  item.aspect = image.naturalWidth / image.naturalHeight
+  const width = Math.min(item.width, item.height * item.aspect)
+  const height = width / item.aspect
+  item.x += (item.width - width) / 2
+  item.y += (item.height - height) / 2
+  item.width = width
+  item.height = height
+  previews.set(item.id, image)
 }
 
 // Auto-sync: Remove collage items when their URLs are deleted from external images
@@ -159,6 +148,7 @@ watch(() => props.images, (currentImages) => {
 
 
 function handleMouseDown(e: MouseEvent, item: CollageItem, type: 'move' | 'transform') {
+  if (!previews.get(item.id)) return
   activeItemId.value = item.id
   isDragging.value = true
   transformType.value = type
@@ -321,13 +311,8 @@ async function renderToCanvas(): Promise<Blob> {
 
   const sortedItems = [...items.value].sort((a, b) => a.zIndex - b.zIndex)
   for (const item of sortedItems) {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.src = item.url
-    await new Promise((resolve) => {
-      img.onload = resolve
-      img.onerror = resolve
-    })
+    const img = previews.get(item.id)
+    if (!img) throw new Error(t('canvas.collage.loadFailed'))
 
     ctx.save()
     const dx = (item.x / 100) * canvas.width
@@ -350,6 +335,7 @@ async function renderToCanvas(): Promise<Blob> {
 }
 
 async function confirm() {
+  if (!ready.value || loading.value) return
   loading.value = true
   try {
     const blob = await renderToCanvas()
@@ -367,7 +353,7 @@ async function confirm() {
 }
 
 watch(ratioMode, (newVal, oldVal) => {
-  if (isDragging.value) return // Avoid jumpy behavior during drag
+  if (!ready.value || isDragging.value) return
   const [nw, nh] = parseRatio(newVal)
   const [ow, oh] = parseRatio(oldVal)
 
@@ -402,14 +388,9 @@ watch(ratioMode, (newVal, oldVal) => {
 
 
 
-watch(() => props.show, (v) => {
-  if (v) {
-    activeItemId.value = null
-    nextTick(() => {
-      initItems()
-    })
-  }
-})
+watch(() => props.show, (show) => {
+  if (show) initItems()
+}, { immediate: true })
 
 // Exposed method for parent to directly remove an image by URL
 function removeImageByUrl(url: string) {
@@ -432,12 +413,12 @@ defineExpose({ removeImageByUrl })
 </script>
 
 <template>
-  <NModal :show="props.show" preset="card" :mask-closable="true" :show-close="false" class="collage-modal" :style="{ width: '800px' }" @update:show="(v) => emit('update:show', v)">
+  <NModal :show="props.show" preset="card" :mask-closable="true" :show-close="false" class="collage-modal" :style="{ width: '800px' }" @update:show="(v) => emit('update:show', v)" @after-leave="previews.clear()">
     <div class="p-2 flex flex-col gap-2">
       <div class="flex items-center justify-between px-2">
         <div class="flex items-center gap-2">
           <span class="text-sm font-medium">{{ t('canvas.collage.ratio') }}</span>
-          <NSelect v-model:value="ratioMode" :options="ratioOptions" style="width: 100px" size="small" />
+          <NSelect v-model:value="ratioMode" :options="ratioOptions" :disabled="!ready" style="width: 100px" size="small" />
         </div>
         <div class="flex items-center gap-2" v-if="activeItemId">
           <NButton size="tiny" secondary @click="moveLayer('up')">
@@ -453,6 +434,9 @@ defineExpose({ removeImageByUrl })
 
       <div class="board-container flex items-center justify-center bg-gray-50 dark:bg-gray-900/50 rounded-lg min-h-[500px]">
         <div ref="boardRef" :style="boardStyle" @mousedown.self="activeItemId = null" class="board-inner">
+          <div v-if="!items.length" class="flex h-full items-center justify-center px-4 text-center text-gray-500">
+            {{ t('canvas.collage.addHint') }}
+          </div>
           <div
             v-for="item in items"
             :key="item.id"
@@ -465,13 +449,22 @@ defineExpose({ removeImageByUrl })
               height: `${item.height}%`,
               transform: `rotate(${item.rotation}deg)`,
               zIndex: item.zIndex,
-              backgroundImage: `url(${item.url})`,
-              backgroundSize: '100% 100%',
               position: 'absolute'
             }"
             @mousedown.stop="handleMouseDown($event, item, 'move')"
           >
-            <!-- UI Handles from reference -->
+            <img
+              v-if="previews.get(item.id) !== null"
+              crossorigin="anonymous"
+              :src="previewMediaUrl(item.url)"
+              alt=""
+              draggable="false"
+              @load="onImageLoad(item, $event)"
+              @error="previews.set(item.id, null)"
+            />
+            <div v-else role="alert" class="flex h-full items-center justify-center bg-gray-100 px-2 text-center text-gray-600">
+              {{ t('canvas.collage.loadFailed') }}
+            </div>
             <div v-if="activeItemId === item.id" class="transform-handles">
               <!-- Bottom Right: Transform (Rotate + Scale) -->
               <div class="handle unified-handle" @mousedown.stop="handleMouseDown($event, item, 'transform')">
@@ -500,9 +493,10 @@ defineExpose({ removeImageByUrl })
 
       <canvas ref="canvasRef" style="display: none" />
 
-      <div class="flex justify-end gap-2 px-2">
+      <div class="flex items-center justify-end gap-2 px-2">
+        <span v-if="items.length" class="mr-auto text-xs opacity-75">{{ t('canvas.collage.addHint') }}</span>
         <NButton @click="close" size="small">{{ t('canvas.nodes.cancel') }}</NButton>
-        <NButton type="primary" :loading="loading" @click="confirm" size="small">{{ t('canvas.nodes.confirm') }}</NButton>
+        <NButton type="primary" :disabled="!ready" :loading="loading" @click="confirm" size="small">{{ t('canvas.nodes.confirm') }}</NButton>
       </div>
     </div>
   </NModal>
@@ -524,7 +518,17 @@ defineExpose({ removeImageByUrl })
 .collage-item {
   cursor: move;
   box-sizing: border-box;
+  outline: 1px solid rgba(0, 0, 0, 0.18);
   transition: outline 0.1s;
+}
+
+.collage-item > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  pointer-events: none;
+  user-select: none;
 }
 
 .collage-item.active {

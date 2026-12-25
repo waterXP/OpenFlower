@@ -37,3 +37,15 @@ describe('canvas agent context', () => {
     expect(context.nodes[0]).toMatchObject({ content: 'https://example.com/song.mp3', status: 'completed' })
   })
 })
+
+it('reserves context for unselected mentions in prompt order without changing selection', () => {
+  const nodes = Array.from({ length: 140 }, (_, i) => ({ id: 'n' + i, type: 'text', selected: i < 3, data: { content: '文'.repeat(5000) } }))
+  const mentions = [{ token: '@图片1', nodeId: 'img' }, { token: '@文本1', nodeId: 'n139' }]
+  const context = buildCanvasAgentContext([...nodes, { id: 'img', type: 'image', data: { resultUrl: 'https://example.org/a.png' } }], [], mentions)
+  expect(context.mentions).toEqual(mentions)
+  expect(context.nodes.slice(0, 2).map(n => n.id)).toEqual(['img', 'n139'])
+  expect(context.nodes[0].content).toBe('https://example.org/a.png')
+  expect(context.nodes[1].content).toHaveLength(4000)
+  expect(context.selectedNodeIds).toEqual(['n0', 'n1', 'n2'])
+  expect(() => buildCanvasAgentContext(nodes, [], mentions)).toThrow('已失效')
+})

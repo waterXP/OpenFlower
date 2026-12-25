@@ -1,7 +1,8 @@
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import localforage from 'localforage'
 import { v4 as newId } from 'uuid'
-import { fetchCanvasAgentTurn, type CanvasAgentContext, type CanvasAgentHistoryItem, type CanvasAgentTurnRequest, type CanvasAgentTurnResponse } from '@/api/canvasAgent'
+import { defaultTextModel } from '../utils/textModel'
+import { fetchCanvasAgentTurn, type CanvasAgentContext, type CanvasAgentMention, type CanvasAgentHistoryItem, type CanvasAgentTurnRequest, type CanvasAgentTurnResponse } from '@/api/canvasAgent'
 import { createCanvasAgentExecutor, type CanvasAgentAction, type CanvasAgentExecutionReport } from './canvasAgentCommands'
 
 export interface CanvasAgentMessage {
@@ -15,7 +16,9 @@ export interface CanvasAgentMessage {
 type Executor = ReturnType<typeof createCanvasAgentExecutor>
 type AgentDeps = {
   getIdentity: () => { userId: string; canvasId: string }
-  getContext: () => CanvasAgentContext
+  getModelIds: () => string[]
+  getContext: (mentions?: CanvasAgentMention[]) => CanvasAgentContext
+  confirmReferenceChanges?: (changes: string[]) => boolean
   executor: Executor
   assertReady: () => void
   requestTurn?: (request: CanvasAgentTurnRequest, signal?: AbortSignal) => Promise<CanvasAgentTurnResponse>
@@ -86,7 +89,15 @@ export function useCanvasAgent(deps: AgentDeps) {
   const busy = ref(false)
   const loading = ref(false)
   const phase = ref('')
-  const model = ref('')
+  const preferredModel = ref('')
+  const model = computed({
+    get() {
+      const available = deps.getModelIds()
+      if (available.includes(preferredModel.value)) return preferredModel.value
+      return defaultTextModel(available)
+    },
+    set(value: string) { preferredModel.value = value },
+  })
   const messages = ref<CanvasAgentMessage[]>([])
   let history: CanvasAgentHistoryItem[] = []
   let controller: AbortController | null = null
@@ -100,7 +111,7 @@ export function useCanvasAgent(deps: AgentDeps) {
   function persist() {
     const key = identityKey.value
     if (!key || loading.value) return
-    const value: SavedConversation = JSON.parse(JSON.stringify({ version: 1, model: model.value, messages: messages.value, history }))
+    const value: SavedConversation = JSON.parse(JSON.stringify({ version: 1, model: preferredModel.value, messages: messages.value, history }))
     const write = (writes.get(key) || Promise.resolve()).catch(() => undefined).then(() => historyStore.setItem(key, value))
     writes.set(key, write)
     void write.catch(() => { if (identityKey.value === key && !disposed) phase.value = '对话暂未保存到本机' }).finally(() => { if (writes.get(key) === write) writes.delete(key) })
@@ -126,7 +137,7 @@ export function useCanvasAgent(deps: AgentDeps) {
     const currentEpoch = ++epoch
     messages.value = []
     history = []
-    model.value = ''
+    preferredModel.value = ''
     phase.value = ''
     loading.value = !!key
     if (!key) return
@@ -137,7 +148,7 @@ export function useCanvasAgent(deps: AgentDeps) {
       if (saved?.version === 1 && Array.isArray(saved.messages) && Array.isArray(saved.history)) {
         messages.value = saved.messages.filter(item => item && typeof item.content === 'string' && ['user', 'assistant', 'tool', 'error'].includes(item.role))
         history = saved.history.filter(item => item && typeof item.content === 'string' && ['user', 'assistant', 'tool'].includes(item.role))
-        model.value = typeof saved.model === 'string' ? saved.model : ''
+        preferredModel.value = typeof saved.model === 'string' ? saved.model : ''
       }
     } catch {
       if (currentEpoch === epoch) phase.value = '无法读取本机对话记录'
@@ -154,7 +165,7 @@ export function useCanvasAgent(deps: AgentDeps) {
     persist()
   }
 
-  async function send(input: string) {
+  async function send(input: string, mentions: CanvasAgentMention[] = []) {
     const prompt = input.trim()
     if (!prompt || busy.value || loading.value) return
     if (prompt.length > 8000) { append({ role: 'error', content: '指令最多支持 8000 个字符，请缩短后重试' }); return }
@@ -163,6 +174,7 @@ export function useCanvasAgent(deps: AgentDeps) {
       return
     }
     const identity = { ...deps.getIdentity(), runId: newId() }
+    const runModel = model.value
     const activeEpoch = ++epoch
     const abort = new AbortController()
     controller = abort
@@ -177,13 +189,13 @@ export function useCanvasAgent(deps: AgentDeps) {
         deps.assertReady()
         phase.value = turn ? '正在根据操作结果继续处理' : '正在读取画布并思考'
         const response = await (deps.requestTurn || fetchCanvasAgentTurn)({
-          canvasId: identity.canvasId, runId: identity.runId, prompt, model: model.value || undefined,
-          context: deps.getContext(), history: compactCanvasAgentHistory([...priorHistory, ...runHistory]),
+          canvasId: identity.canvasId, runId: identity.runId, prompt, model: runModel || undefined,
+          context: deps.getContext(mentions), history: compactCanvasAgentHistory([...priorHistory, ...runHistory]),
         }, abort.signal)
         if (!current()) return
         if (typeof response.message !== 'string' || typeof response.done !== 'boolean' || !Array.isArray(response.actions) || response.actions.length > 16) throw new Error('助手响应格式无效，本轮未执行操作')
         const actions: CanvasAgentAction[] = response.actions
-        if (turn === 0 && response.contextInfo?.visionEnabled && response.contextInfo.imageCount > 0) append({ role: 'tool', title: '图片参考', status: 'success', content: `本轮向模型提供了 ${response.contextInfo.imageCount} 张选区相关图片。` })
+        if (turn === 0 && response.contextInfo?.visionEnabled && response.contextInfo.imageCount > 0) append({ role: 'tool', title: '图片参考', status: 'success', content: `本轮向模型提供了 ${response.contextInfo.imageCount} 张${mentions.some(m => m.token.startsWith('@图片')) ? '引用' : '选区相关'}图片。` })
         if (response.message) append({ role: 'assistant', content: response.message })
         runHistory.push({ role: 'assistant', content: describePlan(response) })
         if (!actions.length) {
@@ -191,13 +203,28 @@ export function useCanvasAgent(deps: AgentDeps) {
           phase.value = '本轮处理完成'
           return
         }
+        const changes: string[] = []
+        for (const action of actions) {
+          if (action.type === 'read_node' || action.type === 'get_status' || action.type === 'select_nodes' || action.type === 'create_node') continue
+          const target = action.type === 'connect_nodes' ? action.target : action.nodeId
+          const reference = mentions.find(item => item.nodeId === target)
+          if (reference) changes.push(`${actionLabels[action.type]} ${reference.token}`)
+        }
+        if (changes.length && !deps.confirmReferenceChanges?.(changes)) {
+          phase.value = '已取消操作'
+          append({ role: 'assistant', content: '已取消这一步，未修改引用的原节点。' })
+          return
+        }
         phase.value = `正在执行 ${actions.length} 项画布操作`
-        const execution = await deps.executor.execute(actions, { ...identity, signal: abort.signal })
+        const execution = await deps.executor.execute(actions, { ...identity, signal: abort.signal, ...(mentions.length ? { mentions } : {}) })
         if (!current()) return
         for (const result of execution.results) {
           append({ role: 'tool', title: actionLabels[result.type] || '画布操作', status: result.status === 'success' ? 'success' : 'error', content: result.message || (result.status === 'success' ? '操作已执行' : '操作未执行') })
         }
         runHistory.push({ role: 'tool', content: describeCanvasAgentResults(execution.results) })
+        // A confirmed deletion is final. Do not resolve that token to a different node on a later turn.
+        const removed = new Set(execution.results.filter(item => item.type === 'delete_node' && item.status === 'success').map(item => item.nodeId))
+        mentions = mentions.filter(item => !removed.has(item.nodeId))
         // Retain completed work before a later network failure or user stop.
         history = [...priorHistory, { role: 'user', content: prompt }, ...runHistory]
         persist()
@@ -225,7 +252,7 @@ export function useCanvasAgent(deps: AgentDeps) {
     }
   }
 
-  watch(model, persist)
+  watch(preferredModel, persist)
   onScopeDispose(() => { disposed = true; stop(true) })
   return { open, busy, loading, phase, model, messages, send, stop, clear }
 }

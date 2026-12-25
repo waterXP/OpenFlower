@@ -20,7 +20,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-async function setup() {
+async function setup(models = ['gemini-3-flash-preview', 'deepseek-flash-official']) {
   const identity = reactive({ userId: 'user-a', canvasId: 'canvas-a' })
   const requestTurn = vi.fn<(...args: any[]) => Promise<CanvasAgentTurnResponse>>().mockResolvedValue({ message: '完成', actions: [], done: true })
   const execute = vi.fn().mockResolvedValue({ status: 'completed', results: [{ actionId: 'a', type: 'create_node', status: 'success', nodeId: 'actual-id' }], nodeIdMap: { draft: 'actual-id' } })
@@ -28,13 +28,40 @@ async function setup() {
   const assertReady = vi.fn()
   const refreshBalance = vi.fn()
   const scope = effectScope(); scopes.push(scope)
-  const agent = scope.run(() => useCanvasAgent({ getIdentity: () => identity, getContext, assertReady, executor: { execute }, requestTurn, refreshBalance }))!
+  const agent = scope.run(() => useCanvasAgent({ getIdentity: () => identity, getModelIds: () => models, getContext, assertReady, executor: { execute }, requestTurn, refreshBalance }))!
   await flushPromises()
   return { agent, scope, identity, requestTurn, execute, getContext, assertReady, refreshBalance }
 }
 const plan: CanvasAgentTurnResponse = { message: '创建文本', done: false, actions: [{ id: 'a', type: 'create_node', nodeId: 'draft', nodeType: 'text', content: '内容' }] }
 
 describe('canvas agent multi-turn runner', () => {
+  it('defaults to DeepSeek Flash Official and remembers a manual choice on this canvas', async () => {
+    const { agent, requestTurn } = await setup()
+    expect(agent.model.value).toBe('deepseek-flash-official')
+    await agent.send('整理画布')
+    expect(requestTurn.mock.calls[0][0].model).toBe('deepseek-flash-official')
+    agent.model.value = 'gemini-3-flash-preview'
+    await flushPromises()
+    const restored = await setup()
+    expect(restored.agent.model.value).toBe('gemini-3-flash-preview')
+    restored.identity.canvasId = 'canvas-b'
+    await flushPromises()
+    expect(restored.agent.model.value).toBe('deepseek-flash-official')
+  })
+  it('prefers another authorized DeepSeek when Flash is missing', async () => {
+    const { agent } = await setup(['chat-a', 'deepseek-v4-pro'])
+    expect(agent.model.value).toBe('deepseek-v4-pro')
+  })
+  it('uses the first available model without saving a temporary fallback as the preference', async () => {
+    const models = reactive(['chat-a', 'chat-b'])
+    const { agent } = await setup(models)
+    expect(agent.model.value).toBe('chat-a')
+    await agent.send('整理画布')
+    models.splice(0)
+    expect(agent.model.value).toBe('')
+    const restored = await setup(['chat-a', 'deepseek-flash-official'])
+    expect(restored.agent.model.value).toBe('deepseek-flash-official')
+  })
   it('sends a turn with distinct run and message IDs without crypto.randomUUID', async () => {
     vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
     const { agent, requestTurn } = await setup()
@@ -164,4 +191,24 @@ describe('canvas agent multi-turn runner', () => {
     expect(history.every(item => item.content.length <= 12000)).toBe(true)
     expect(JSON.stringify(history).length).toBeLessThanOrEqual(24002)
   })
+})
+
+it('keeps mentions for subsequent tool rounds and execution without leaking them into the next request', async () => {
+  const { agent, getContext, requestTurn, execute } = await setup()
+  const mentions = [{ token: '@文本1', nodeId: 'n' }]
+  requestTurn.mockResolvedValueOnce(plan)
+  await agent.send('拆分@文本1', mentions)
+  expect(getContext).toHaveBeenNthCalledWith(1, mentions)
+  expect(getContext).toHaveBeenNthCalledWith(2, mentions)
+  expect(execute.mock.calls[0][1].mentions).toEqual(mentions)
+  await agent.send('下一条')
+  expect(requestTurn.mock.calls.at(-1)![0].context.mentions).toBeUndefined()
+})
+
+it('does not modify a reference without explicit confirmation', async () => {
+  const { agent, requestTurn, execute } = await setup()
+  requestTurn.mockResolvedValueOnce({ message: '修改', done: false, actions: [{ id: 'a', type: 'update_node', nodeId: 'n', content: '覆盖' }] })
+  await agent.send('参考@文本1', [{ token: '@文本1', nodeId: 'n' }])
+  expect(execute).not.toHaveBeenCalled()
+  expect(agent.messages.value.at(-1)?.content).toContain('未修改')
 })

@@ -16,6 +16,7 @@ import { t } from '@/locales'
 import {
   createImageGenerationForm,
   createSeedreamImageOptions,
+  defaultImageModel,
   getSeedream55Background,
   isDolaSeedreamModel,
   isLatestImageModel,
@@ -102,14 +103,10 @@ watch(() => form.modelId, (modelId, previousModelId) => {
   if (modelId === 'niji' && !['7', '6', '5'].includes(mj.version)) mj.version = '7'
 })
 
-watch(currentAiMode, value => {
-  if (value && modelOptions.value.some(option => option.value === value) && value !== form.modelId)
-    form.modelId = value
-}, { immediate: true })
-
-watch(modelOptions, options => {
-  if (options.length && !options.some(option => option.value === form.modelId))
-    form.modelId = options[0].value
+watch([currentAiMode, modelOptions], ([value, options]) => {
+  const available = options.map(option => option.value)
+  if (value && available.includes(value)) form.modelId = value
+  else if (!available.includes(form.modelId)) form.modelId = defaultImageModel(available)
 })
 
 onMounted(() => {
@@ -117,8 +114,6 @@ onMounted(() => {
     .then((res: any) => {
       const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : [])
       remoteModelConfigs.value = list
-      if (list.length && !list.some((config: ModelDisplayConfig) => config.model === form.modelId))
-        form.modelId = list[0].model
     })
     .catch(() => message.error(t('creation.form.loadFailed')))
 })

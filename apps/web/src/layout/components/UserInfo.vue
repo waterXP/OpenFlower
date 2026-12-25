@@ -71,7 +71,7 @@ const executionModeLabel = computed(() => {
   return executionMode.value === 'modelsell_key' ? '自有KEY' : '平台订阅'
 })
 const isApiMode = computed(() => modelsellStatus.value?.executionMode === 'modelsell_key')
-const isPlatformMode = computed(() => modelsellStatus.value?.executionMode === 'platform_subscription')
+const isPlatformMode = computed(() => !userInfo.value.km && modelsellStatus.value?.executionMode === 'platform_subscription')
 const showSubscriptions = computed(() => accountFeatures.subscriptions && isPlatformMode.value)
 const showRights = computed(() => accountFeatures.rights && isPlatformMode.value)
 const showTeamSettings = computed(() => accountFeatures.teamSettings && isPlatformMode.value)
@@ -455,12 +455,8 @@ onBeforeUnmount(() => {
     </blockquote>
     <!-- 头像下拉菜单 -->
     <div v-if="isLogin" class="relative ml-2" @mouseenter="showAvatarMenu = true" @mouseleave="showAvatarMenu = false">
-      <div class="avatar-mode-trigger cursor-pointer">
+      <div class="flex items-center cursor-pointer">
         <WishAvatar :round="false" />
-        <span v-if="userInfo.km || accountFeatures.personalKey" class="header-mode-badge" :class="!userInfo.km && executionMode === 'modelsell_key' && modelsellStatus ? 'is-key' : 'is-platform'">
-          <span class="header-mode-badge__dot"></span>
-          {{ userInfo.km ? 'KM' : executionModeLabel }}
-        </span>
       </div>
       <!-- 下拉菜单 -->
       <Transition name="menu-fade">
@@ -749,46 +745,6 @@ onBeforeUnmount(() => {
   transform: rotate(90deg);
 }
 
-.avatar-mode-trigger {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.header-mode-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
-  color: #d4d4d8;
-  background: rgba(255, 255, 255, 0.045);
-  font-size: 11px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.header-mode-badge__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #edcf83;
-  box-shadow: 0 0 8px rgba(237,207,131, 0.8);
-}
-
-.header-mode-badge.is-key {
-  color: #f6dda0;
-  border-color: rgba(237,207,131, 0.28);
-  background: rgba(237,207,131, 0.1);
-}
-
-.header-mode-badge.is-key .header-mode-badge__dot {
-  background: #edcf83;
-  box-shadow: 0 0 8px rgba(237,207,131, 0.8);
-}
-
 .avatar-menu { width: 292px; }
 .avatar-menu__profile { display: flex; align-items: center; gap: 11px; padding: 14px; background: rgba(255, 255, 255, 0.025); }
 .avatar-menu__identity { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
@@ -809,7 +765,6 @@ onBeforeUnmount(() => {
 .avatar-menu__mode-check { color: #edcf83; font-size: 17px; }
 
 @media (max-width: 720px) {
-  .header-mode-badge { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
   .avatar-menu { width: min(292px, calc(100vw - 24px)); }
 }
 

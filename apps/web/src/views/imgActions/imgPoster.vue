@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showErrorOnce } from '@/utils/request/feedback'
 import { ref } from "vue"
 import imgActionsTemp from "./components/imgActionsTemp.vue"
 import ImgActionsApi from "@/api/imgActions"
@@ -77,7 +78,7 @@ const createTask = async () => {
       imgTemp.value.demoTab = "all"
     }
   } catch (error) {
-    message.error("创建任务失败")
+    showErrorOnce(error instanceof Error ? error.message : '创建任务失败', message)
   }
 }
 </script>

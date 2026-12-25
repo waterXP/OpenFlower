@@ -1,7 +1,13 @@
 import post from '@/utils/request'
 import type { CanvasAgentAction } from '@/views/canvas/agent/canvasAgentCommands'
 
+export interface CanvasAgentMention {
+  token: string
+  nodeId: string
+}
+
 export interface CanvasAgentContext {
+  mentions?: CanvasAgentMention[]
   nodes: Array<{ id: string; type: string; title?: string; content?: string; position?: { x: number; y: number }; model?: string; status?: string }>
   edges: Array<{ id: string; source: string; target: string }>
   selectedNodeIds: string[]

@@ -1,3 +1,5 @@
+import { resolveMentionPrompt, type MentionedMaterial } from './canvasAgentMentions'
+import { compileReferencePrompt } from '../composables/useReferenceMentions'
 import type { ModelDisplayConfig } from '@/api/modelDisplayConfig'
 import { buildGenericVideoPayload, cleanVideoMediaUrls, createGenericVideoForm, normalizeGenericVideoCapabilities, seedance25VideoCapabilities, validateGenericVideoForm, type GenericVideoCapabilities } from '@/views/video/genericVideoPanel'
 import { resolveVideoModelSubmission } from '@/views/video/videoModelCatalog'
@@ -20,6 +22,7 @@ export type CanvasAgentVideoInput = {
   imageRefs?: string[]
   videoRefs?: string[]
   audioRefs?: string[]
+  mentioned?: MentionedMaterial[]
   /** New nodes and model changes must not inherit another model's generation parameters. */
   resetModelParameters?: boolean
 }
@@ -130,11 +133,11 @@ export function buildCanvasAgentVideoRequest(input: CanvasAgentVideoInput): Canv
   const mode = generic && configuredMode && configuredMode !== 'lumaOther' ? configuredMode : protocol?.mode || ''
   const unavailableReason = canvasAgentVideoUnavailableReason(config)
   if (unavailableReason) throw new Error(unavailableReason)
-  const prompt = String(input.prompt || '').trim()
-  const images = urls(info.referenceImages, input.imageRefs)
-  const videos = urls(info.referenceVideos, info.referenceVideoUrls, input.videoRefs)
+  const media = (type: string) => input.mentioned?.filter(ref => ref.type === type).map(ref => ref.content)
+  const images = urls(info.referenceImages, input.imageRefs, media('image'))
+  const videos = urls(info.referenceVideos, info.referenceVideoUrls, input.videoRefs, media('video'))
   const audioMetas = normalizeSeedanceReferenceAudioMetas(info.referenceAudioMetas, Number.MAX_SAFE_INTEGER)
-  const audios = urls(info.referenceAudioUrls, audioMetas.map(item => item.url), info.audioUrl, input.audioRefs)
+  const audios = urls(info.referenceAudioUrls, audioMetas.map(item => item.url), info.audioUrl, input.audioRefs, media('music'))
   const caps = generic ? normalizeGenericVideoCapabilities({ ...(seedance25 ? seedance25VideoCapabilities : {}), ...raw }) : null
   // Enforce runtime limits before the generic payload builder can truncate references.
   const guardedCaps: GenericVideoCapabilities | null = caps ? {
@@ -181,12 +184,17 @@ export function buildCanvasAgentVideoRequest(input: CanvasAgentVideoInput): Canv
   validateChoice(seconds, caps?.durations || raw.durations, '时长')
   validateChoice(resolution, caps?.resolutions || raw.resolutions, '分辨率')
 
+  const imageUrls = urls(imageInput.head, imageInput.tail, imageInput.images)
+  const rawPrompt = resolveMentionPrompt(String(input.prompt || '').trim(), input.mentioned, imageUrls, videos, audios)
+  const compiled = input.mentioned?.length ? compileReferencePrompt({ prompt: rawPrompt, imageUrls, videoUrls: videos, audioUrls: audios }) : null
+  if (compiled?.invalidTokens.length) throw new Error('视频提示词引用了不存在的素材，请检查引用编号')
+  const prompt = compiled?.prompt ?? rawPrompt
   const finish = (runtimeModel: string, fields: Record<string, any>, options: Record<string, any> = {}): CanvasAgentVideoRequest => ({
     mode,
     catalogModel: model,
     body: { ...fields, user_prompt: prompt, cnPrompt: prompt, enPrompt: prompt, model: runtimeModel, mode, catalogModel: model },
     nodeDataPatch: { videoGenInfo: {
-      mode: model, prompt,
+      mode: model, prompt: rawPrompt,
       aspect: fields.aspect_ratio ?? fields.ratio ?? ratio,
       seconds: fields.seconds ?? fields.duration ?? seconds,
       resolution: fields.resolution ?? resolution,

@@ -43,6 +43,76 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+describe('video generator submission', () => {
+  async function openGenerator() {
+    const wrapper = shallowMount(VideoPage, { global: { stubs: {
+      CreationStudioShell: { template: '<div><slot name="action" /></div>' },
+      SvgIcon: true,
+    } } })
+    wrappers.push(wrapper)
+    await flushPromises()
+    const vm = wrapper.vm as any
+    vm.formState.user_prompt = 'A bird flies'
+    return { vm, button: wrapper.get<HTMLButtonElement>('.video-action'), wrapper }
+  }
+
+  it.each([false, true])('locks immediately through queue acknowledgement and keeps the next edit (draft %s)', async draft => {
+    const { vm, button } = await openGenerator()
+    vm.genericVideoForm.draft = draft
+    const pending = Promise.withResolvers<any>()
+    vi.mocked(AiLumaVideoApi.add).mockReturnValue(pending.promise)
+    button.element.click()
+    button.element.click()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(button.element.disabled).toBe(true)
+    expect(button.attributes('aria-busy')).toBe('true')
+    expect(button.text()).toContain('提交中')
+    button.element.click()
+    expect(AiLumaVideoApi.add).toHaveBeenCalledTimes(1)
+    vm.formState.user_prompt = 'Next shot'
+    pending.resolve({ id: 22 })
+    await flushPromises()
+    expect(vm.formState.user_prompt).toBe('Next shot')
+    expect(AiLumaVideoApi.list).toHaveBeenCalledTimes(2)
+    expect(button.attributes('aria-busy')).toBe('false')
+    expect(button.element.disabled).toBe(true)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(button.element.disabled).toBe(false)
+    await button.trigger('click')
+    expect(AiLumaVideoApi.add).toHaveBeenCalledTimes(2)
+  })
+
+  it('blocks a fast double click after acknowledgement and allows the next submission', async () => {
+    const { vm, button } = await openGenerator()
+    await button.trigger('click')
+    await flushPromises()
+    expect(vm.formState.user_prompt).toBe('')
+    vm.formState.user_prompt = 'Second shot'
+    button.element.click()
+    expect(AiLumaVideoApi.add).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(600)
+    await button.trigger('click')
+    expect(AiLumaVideoApi.add).toHaveBeenCalledTimes(2)
+  })
+
+  it('allows immediate correction and retry after validation or a failed request', async () => {
+    const { vm, button, wrapper } = await openGenerator()
+    vm.formState.user_prompt = ''
+    await button.trigger('click')
+    expect(AiLumaVideoApi.add).not.toHaveBeenCalled()
+    vm.formState.user_prompt = 'Retry me'
+    vi.mocked(AiLumaVideoApi.add).mockRejectedValueOnce(new Error('提交失败'))
+    await button.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('提交失败')
+    expect(vm.formState.user_prompt).toBe('Retry me')
+    expect(button.element.disabled).toBe(false)
+    await button.trigger('click')
+    expect(AiLumaVideoApi.add).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+})
+
 describe('Seedance draft request and task contract', () => {
   it('limits draft controls to 2.5 models and fixes preview resolution at 480p', () => {
     expect(isSeedance25Model('doubao-seedance-2.5-pro')).toBe(true)

@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
-import { attachmentType, maxAttachmentBytes, rasterImageType } from '@/common/utils/attachmentPolicy';
+import { sameUploadOrigin, attachmentType, maxAttachmentBytes, rasterImageType } from '@/common/utils/attachmentPolicy';
 import { isPrivateAddress } from '@/common/utils/publicHttpTarget';
 import WishUtils from '@/common/utils/wishUtils';
 
@@ -22,7 +22,7 @@ export function localImageFilename(url: string, bases: string[]) {
     if (!base || !URL.canParse(base)) continue;
     const root = new URL(base);
     const prefix = root.pathname.replace(/\/+$/, '') + '/service_file/';
-    if (target.origin !== root.origin || target.username || target.password || !target.pathname.startsWith(prefix)) continue;
+    if (!sameUploadOrigin(target, root) || target.username || target.password || !target.pathname.startsWith(prefix)) continue;
     try {
       const filename = decodeURIComponent(target.pathname.slice(prefix.length));
       // attachmentType rejects path separators, control characters and unknown extensions.

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import ModelsellSupplierSelect from '@/components/creation/ModelsellSupplierSelect.vue'
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import { NInput, NButton, NPopover } from 'naive-ui'
 import PromptPresetSelect from '@/components/prompt/PromptPresetSelect.vue'
 import { fetchQueryModelsListAPI } from '@/api/models'
 import { useAuthStore } from '@/store'
 import { t } from '@/locales'
 import { pastePlainText } from '../../utils/pastePlainText'
+import { DEFAULT_TEXT_MODEL, defaultTextModel } from '../../utils/textModel'
 type ModelOption = { label: string; value: string; icon?: string; desc?: string; eta?: string; order?: number }
 const props = defineProps<{ activeId: string | null; pos: { x: number; y: number } | null; prompt: string; model: string; options?: any[]; isLoading: boolean; readonly?: boolean; mediaRefs?: string[]; textRefs?: Array<{ id: string; label: string; content: string }>; embedded?: boolean; canvasId?: string; refreshBalance?: () => void | Promise<void> }>()
 const emit = defineEmits<{ (e: 'update:prompt', v: string): void; (e: 'update:model', v: string): void; (e: 'send'): void; (e: 'stop'): void; (e: 'prompt-blur'): void; (e: 'preview-media', url: string): void; (e: 'drag-start', i: number): void; (e: 'drop', i: number): void; (e: 'text-drag-start', i: number): void; (e: 'text-drop', i: number): void }>()
@@ -31,6 +32,13 @@ const selectedModel = computed<ModelOption | null>(() => flatOptions.value.find(
 const kmMissing = computed(() => !!authStore.userInfo.km && !selectedModel.value)
 const kmHint = computed(() => authStore.userInfo.km?.unavailable ? '模型目录暂不可查' : flatOptions.value.length ? '请选择可用模型' : '暂无可用模型')
 const sortedOptions = computed<ModelOption[]>(() => [...flatOptions.value].sort((a, b) => Number(b.order||0) - Number(a.order||0)))
+watch([sortedOptions, () => props.activeId, () => props.model, () => props.readonly, () => props.isLoading],
+  ([options, id, model, readonly, loading]) => {
+    if (!id || readonly || loading || selectedModel.value || (model && model !== DEFAULT_TEXT_MODEL)) return
+    const preferred = defaultTextModel(options.map(option => option.value))
+    if (preferred) emit('update:model', preferred)
+  }, { immediate: true },
+)
 const showModelList = ref(false)
 const isPromptExpanded = ref(false)
 function selectModel(value: string) { if (props.readonly) { showModelList.value = false; return } ; if (value === props.model) { showModelList.value = false; return } ; emit('update:model', value); showModelList.value = false }

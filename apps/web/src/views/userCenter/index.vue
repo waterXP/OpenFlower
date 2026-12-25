@@ -85,14 +85,14 @@ const menuList = computed(() => [
     title: t('userCenter.myWallet'),
     icon: "material-symbols:wallet",
     component: Wallet,
-    show: accountFeatures.rights && !isApiMode.value && globalConfig.value.packageStatus == "1",
+    show: !authStore.userInfo?.km && accountFeatures.rights && !isApiMode.value && globalConfig.value.packageStatus == "1",
   },
   {
     key: "signing" as MenuType,
     title: t('userCenter.signInReward'),
     icon: "mingcute:calendar-line",
     component: SignIng,
-    show: !isApiMode.value && globalConfig.value.signInStatus == "1",
+    show: !authStore.userInfo?.km && !isApiMode.value && globalConfig.value.signInStatus == "1",
   },
   {
     key: "invite" as MenuType,

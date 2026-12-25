@@ -60,6 +60,7 @@ const routes: RouteRecordRaw[] = [
 			//图生图
 			{
 				path: ROUTE_PATHS.imageToImage,
+				meta: { requiresAuth: true },
 				name: 'ImgToImg',
 				component: () => import('@/views/imgToImg/index.vue'),
 			},
@@ -124,6 +125,7 @@ const routes: RouteRecordRaw[] = [
 			// 视频
 			{
 				path: ROUTE_PATHS.video,
+				meta: { requiresAuth: true },
 				name: 'Video',
 				component: () => import('@/views/video/index.vue'),
 			},
@@ -135,16 +137,19 @@ const routes: RouteRecordRaw[] = [
 			},
 			{
 				path: ROUTE_PATHS.music,
+				meta: { requiresAuth: true },
 				name: 'Music',
 				component: () => import('@/views/music/index.vue'),
 			},
 			{
 				path: ROUTE_PATHS.audio,
+				meta: { requiresAuth: true },
 				name: 'Audio',
 				component: () => import('@/views/audio/index.vue'),
 			},
 			{
 				path: ROUTE_PATHS.modeling,
+				meta: { requiresAuth: true },
 				name: 'Modeling',
 				component: () => import('@/views/aiModeling/index.vue'),
 			},
@@ -160,16 +165,19 @@ const routes: RouteRecordRaw[] = [
 			},
 			{
 				path: ROUTE_PATHS.image,
+				meta: { requiresAuth: true },
 				name: 'Image',
 				component: () => import('@/views/image/draw.vue'),
 			},
 			{
 				path: '/role',
+				meta: { requiresAuth: true },
 				name: 'Role',
 				component: () => import('@/views/chat/role.vue'),
 			},
 			{
 				path: '/user-center',
+				meta: { requiresAuth: true },
 				name: 'UserCenter',
 				component: () => import('@/views/userCenter/index.vue'),
 			},

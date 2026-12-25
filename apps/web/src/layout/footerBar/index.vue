@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRoute, useRouter } from 'vue-router'
-import { computed, onBeforeMount, ref } from 'vue'
+import { computed, onBeforeMount, ref, watch } from 'vue'
 import { SvgIcon } from '@/components/common'
 import { useAuthStore } from '@/store'
 import { fetchQueryMenuAPI } from '@/api/config'
@@ -17,7 +17,7 @@ async function queryMenu() {
 	const res = await fetchQueryMenuAPI<Tp.MenuItem[]>({ menuPlatform: 0 })
 	if (!res.success) return
 	// menuLista.value = res.data
-	const normalizedMenus = normalizeMenuItems(res.data)
+	const normalizedMenus = normalizeMenuItems(res.data, !!authStore.userInfo?.km)
 	globalMenus.value = normalizedMenus
 	const { masterList } = handleRouterData(normalizedMenus)
 	menuLista.value = masterList
@@ -27,6 +27,7 @@ const router = useRouter()
 const route = useRoute()
 const activeRoutePath = computed(() => route.path)
 const authStore = useAuthStore()
+watch(() => !!authStore.userInfo?.km, queryMenu)
 const isLogin = computed(() => authStore.isLogin)
 
 function handleToPage(menu: MenuItem) {

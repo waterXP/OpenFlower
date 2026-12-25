@@ -20,6 +20,8 @@ vi.mock('@/router/siteBranding', () => ({ setupSiteBranding: vi.fn() }))
 vi.mock('@/views/liblib/CanvasHome.vue', () => ({ default: {} }))
 vi.mock('@/views/canvas/projects.vue', () => ({ default: {} }))
 vi.mock('@/views/image/draw.vue', () => ({ default: {} }))
+vi.mock('@/views/video/index.vue', () => ({ default: {} }))
+vi.mock('@/views/audio/index.vue', () => ({ default: {} }))
 
 function navigation() {
   const instance = createRouter({ history: createMemoryHistory(), routes: router.options.routes })
@@ -65,6 +67,28 @@ describe('homepage navigation', () => {
     expect(auth.setLoginDialog).toHaveBeenCalledWith(true)
     expect(resolvePostLoginPath(ss.get('loginRedirect'))).toBe('/image?tab=1#result')
     expect(auth.getUserInfo).not.toHaveBeenCalled()
+  })
+
+  it.each(['/video', '/audio', '/image/', '/music', '/modeling', '/role', '/image-to-image', '/user-center'])(
+    'opens login before mounting a signed-out workspace at %s and remembers the whole URL',
+    async path => {
+      const app = navigation()
+      const target = path + '?tab=history#item'
+      await app.push(target)
+      expect(app.currentRoute.value.path).toBe('/home')
+      expect(auth.setLoginDialog).toHaveBeenCalledWith(true)
+      expect(ss.get('loginRedirect')).toBe(target)
+    },
+  )
+
+  it.each([['/aiVideo', '/video'], ['/audio', '/audio']])('returns to %s once after login', async (path, expected) => {
+    const app = navigation()
+    await app.push(path + '?tab=history#item')
+    auth.token = 'session'
+    auth.userInfo.username = 'creator'
+    await app.replace(resolvePostLoginPath(ss.get('loginRedirect')))
+    expect(app.currentRoute.value.fullPath).toBe(expected + '?tab=history#item')
+    expect(auth.setLoginDialog).toHaveBeenCalledTimes(1)
   })
 
   it.each([undefined, '/', '/home', '/home/?lang=en#om-main', '//other.example', '/\\other.example'])(

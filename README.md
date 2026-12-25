@@ -76,6 +76,7 @@ pnpm dev
 | `pnpm test:runtime` | 在自动创建的临时 MySQL / Redis 中验证完整 API、鉴权和队列 |
 | `pnpm test:database` | 在临时 MySQL 中验证旧表清理、拒绝条件和恢复 |
 | `pnpm audit --audit-level low` | 检查锁定依赖的已知安全公告 |
+| `npm run deploy:test` | 将本地 HEAD 发布至 [162 测试环境](docs/deployment/test-162.md)，加 `-- --web-only` 仅更新前后台 |
 | `pnpm deploy:build` | 读取本地部署配置，生成发布包到 `build/openflower/` |
 
 Docker 集成测试不读取应用 `.env`，也不连接现有业务数据库。CI 要求所有应用的类型检查、测试、构建和依赖审计通过。详见[贡献指南](CONTRIBUTING.md)。
@@ -94,7 +95,7 @@ Docker 集成测试不读取应用 `.env`，也不连接现有业务数据库。
 - [Modelsell 集成](docs/integrations/modelsell.md)：可选的 SSO、站点授权与用户凭证。
 - [品牌迁移](docs/migration/openflower-branding.md)：已有安装的目录、配置及外部接口兼容。
 
-生产 API 启动会执行历史 TypeORM migrations。现有安装必须保留迁移记录；**新生产空库尚不能直接运行这套历史迁移链**，需要单独建立和验证初始化基线。生产 Compose 是部署模板，并非已完成空库初始化的一键安装器。升级 Node / NestJS 不要求同时升级 MySQL；数据库服务器版本按现有部署单独评估。
+生产 API 启动时会执行 TypeORM 迁移。新建的 MySQL 空库会先执行 `FreshInstall1795686400001` 建表并写入预设数据，已有安装沿用原迁移记录。请保留 `migrations` 表，首次发布前按[数据库维护说明](docs/maintenance/database.md)核对目标库和迁移计划。升级 Node / NestJS 时可以单独评估 MySQL 版本。
 
 ## 贡献与安全
 

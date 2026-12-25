@@ -1,3 +1,4 @@
+import { assertPlatformToolAllowed } from '../auth/km-billing';
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -111,6 +112,7 @@ export class MjBatchService {
 
   // 创建批量任务
   async createBatchTask(userId: number, dto: CreateBatchTaskDto, req: Request) {
+    assertPlatformToolAllowed(req);
     //打印请求，并停止任务
 
     try {

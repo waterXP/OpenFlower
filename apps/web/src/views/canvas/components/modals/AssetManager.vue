@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
+import { canvasFeatures } from '@/constants/canvasFeatures'
 import { ref, watch, computed, nextTick } from 'vue'
 import { NModal, NTabs, NTabPane, NInput, NSpin, NIcon, NSwitch, NButton, NTag, NEmpty, NUpload } from 'naive-ui'
 import { useAssetStore } from '@/store'
@@ -119,9 +120,14 @@ function openInit() {
   else assetStore.fetchPublic({ type: fetchType, category: fetchCategory, q })
 }
 
+function resolveTab(name?: string) {
+  if (name === 'team' && canvasFeatures.teamAssetEntry) return 'team'
+  return name === 'mine' || name === 'public' ? name : 'recent'
+}
+
 watch(() => props.show, (v) => {
   if (v) {
-    activeTab.value = props.initialTab || 'recent'
+    activeTab.value = resolveTab(props.initialTab)
     category.value = props.typeFilter === 'text' ? 'prompt' : null
     openInit()
     if (props.initialCreate) {
@@ -131,7 +137,7 @@ watch(() => props.show, (v) => {
 })
 
 function onTabChange(name: string) {
-  activeTab.value = (name as any)
+  activeTab.value = resolveTab(name)
   selectedTag.value = null
   openInit()
 }
@@ -354,7 +360,7 @@ async function handleRemoveFromTeam(id: string) {
         <NTabs type="line" placement="left" :value="activeTab" @update:value="onTabChange" animated>
           <NTabPane name="recent" :tab="t('canvas.assetManager.recent')"><template #tab>{{ t('canvas.assetManager.recent') }}</template></NTabPane>
           <NTabPane name="mine" :tab="t('canvas.assetManager.mine')"><template #tab>{{ t('canvas.assetManager.mine') }}</template></NTabPane>
-          <NTabPane name="team" :tab="t('canvas.assetManager.team')"><template #tab>{{ t('canvas.assetManager.team') }}</template></NTabPane>
+          <NTabPane v-if="canvasFeatures.teamAssetEntry" name="team" :tab="t('canvas.assetManager.team')"><template #tab>{{ t('canvas.assetManager.team') }}</template></NTabPane>
           <NTabPane name="public" :tab="t('canvas.assetManager.public')"><template #tab>{{ t('canvas.assetManager.public') }}</template></NTabPane>
         </NTabs>
       </div>
@@ -612,7 +618,7 @@ async function handleRemoveFromTeam(id: string) {
             <NSwitch v-model:value="modalForm.isPublic" size="small" />
             <span class="text-sm">{{ t('canvas.assetManager.setPublic') }}</span>
           </div>
-          <div class="flex items-center gap-2 cursor-pointer" @click="modalForm.isTeam = !modalForm.isTeam">
+          <div v-if="canvasFeatures.teamAssetEntry" class="flex items-center gap-2 cursor-pointer" @click="modalForm.isTeam = !modalForm.isTeam">
             <NSwitch v-model:value="modalForm.isTeam" size="small" :disabled="activeTab === 'team'" />
             <span class="text-sm">{{ t('canvas.assetManager.teamAsset') }}</span>
           </div>

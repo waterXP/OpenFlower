@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showErrorOnce } from '@/utils/request/feedback'
 import { MediaTaskStream } from '@/api/sse/mediaTaskStream'
 import { createParser } from 'eventsource-parser'
 import { ref, type Ref, onMounted, watch, onBeforeUnmount, nextTick, computed, defineAsyncComponent, provide } from 'vue'
@@ -51,10 +52,6 @@ const collageInitialState = ref<any>(null)
 const watermarkModalVisible = ref(false)
 const watermarkModalSrc = ref('')
 const watermarkModalNodeId = ref('')
-// Temporary state for pending watermark removal nodes (not persisted)
-const watermarkPendingNodeIds = ref<Set<string>>(new Set())
-provide('watermarkPendingNodeIds', watermarkPendingNodeIds)
-
 const CanvasBottomPanel = defineAsyncComponent(() => import('./components/panels/CanvasBottomPanel.vue'))
 const CanvasSyncDebugPanel = defineAsyncComponent(() => import('./components/overlays/CanvasSyncDebugPanel.vue'))
 
@@ -101,6 +98,7 @@ function onCanvasMoveStart() {
 }
 import { useLLM } from './composables/useLLM'
 import { useImageGen } from './composables/useImageGen'
+import { canvasImageModelsKey, resolveImageExpansion, useCanvasImageModels } from './composables/useCanvasImageModels'
 import { buildSeedreamLayerNodes, type SeedreamLayer } from './composables/utils/seedreamLayers'
 import { useVideoGen } from './composables/useVideoGen'
 import { createFakeProgress } from './composables/useFakeProgress'
@@ -109,10 +107,11 @@ import ImgActionsApi from '@/api/imgActions'
 import { styleMode } from '@/utils/all'
 import { useNodePropagation } from './composables/useNodePropagation'
 import { useCanvasKeybindings } from './composables/useCanvasKeybindings'
-import { useCanvasPromptRefs, stripHtml } from './composables/useCanvasPromptRefs'
+import { useCanvasPromptRefs } from './composables/useCanvasPromptRefs'
 import { getDefaultSizeForMode } from './composables/useCanvasImageRefs'
 import { useCanvasImageRefs } from './composables/useCanvasImageRefs'
-import { createSeedreamImageOptions, getSeedream55Background, isDolaSeedreamModel, isNanoBananaImageModel, isSeedream55, isSeedreamImageModel, validateLatestImageReferences } from '@/views/image/imageModelCatalog'
+import { createSeedreamImageOptions, defaultImageModel, getSeedream55Background, isDolaSeedreamModel, isSeedream55, isSeedreamImageModel, validateLatestImageReferences } from '@/views/image/imageModelCatalog'
+import { DEFAULT_TEXT_MODEL, defaultTextModel } from './utils/textModel'
 import { createGptImage26Options, isGptImage26Model, validateGptImage26Options } from '@/views/image/gptImage26Options'
 import { useCanvasVideoRefs } from './composables/useCanvasVideoRefs'
 import { buildImageMentionOptions, buildVideoMentionOptions, buildAudioMentionOptions, compileReferencePrompt, parseReferenceTokens, rewriteReferenceTokensForQueueChange, type MediaMentionOption } from './composables/useReferenceMentions'
@@ -131,13 +130,15 @@ import { useCanvasUndoCommands } from './composables/useCanvasUndoCommands'
 import { useCanvasClipboard } from './composables/useCanvasClipboard'
 import { useCanvasViewport } from './composables/useCanvasViewport'
 import { useCanvasSelection } from './composables/useCanvasSelection'
-import { useCanvasAssets, readAudioDuration, readAudioDurationFromUrl } from './composables/useCanvasAssets'
+import { useCanvasAssets, readMediaDuration, readAudioDurationFromUrl } from './composables/useCanvasAssets'
 import { useSubjectLibrary } from './composables/useSubjectLibrary'
 import { cleanUrl } from './composables/utils/cleanUrl'
-import { isSeedance25CanvasMode, normalizeSeedance25Options, mergeConnectedSeedance25References, type Seedance25CanvasOptions } from './composables/utils/seedance25Canvas'
+import { isSeedance25CanvasMode, normalizeSeedance25Options, type Seedance25CanvasOptions } from './composables/utils/seedance25Canvas'
 import { buildCanvasSeedanceDraftTask, buildCanvasSeedanceFinalSource } from './composables/utils/seedanceDraftCanvas'
 import { createCanvasSeedanceDraftFinalHandler, createCanvasSeedanceFinalRetryHandler } from './composables/useCanvasSeedanceDraftFinal'
 import { normalizeSeedanceReferenceAudioMetas, validateSeedanceReferenceAudios, type SeedanceReferenceAudioMeta } from './composables/utils/seedanceReferenceAudio'
+import { mediaUploadPatch, restoreSeedanceMedia, uploadMediaReferences } from './composables/utils/canvasMediaReferences'
+import { resolveConnectedAudioMetas } from './composables/utils/canvasAudioReferences'
 import CommentsPanel from './components/panels/CommentsPanel.vue'
 import { useCanvasCommentsStoreWithOut } from '@/stores/canvasComments'
 import CanvasMultiSelectToolbar from './components/overlays/CanvasMultiSelectToolbar.vue'
@@ -167,6 +168,7 @@ import CanvasAgentPanel from './components/panels/CanvasAgentPanel.vue'
 import { useCanvasAgent } from './agent/useCanvasAgent'
 import { createCanvasAgentExecutor, type CanvasAgentCommandContext } from './agent/canvasAgentCommands'
 import { createCanvasAgentNodeHandler } from './agent/canvasAgentNode'
+import { mentionedMaterials, resolveMentionPrompt } from './agent/canvasAgentMentions'
 import { buildCanvasAgentContext, canvasAgentNodeFingerprint } from './agent/canvasAgentContext'
 import { buildCanvasAgentVideoRequest } from './agent/canvasAgentVideo'
 import { buildCanvasAgentImageRequest } from './agent/canvasAgentImage'
@@ -522,7 +524,7 @@ const { subjectLibrary, loadSubjectLibrary, extractSubjectsFromPrompt, buildVidu
 
 const { project, screenToFlowCoordinate, viewport, updateNodeData: _updateNodeData, findNode, updateNodeInternals, onPaneClick, onPaneContextMenu, onNodeContextMenu, onNodesChange, onEdgesChange, onNodeDragStart, onNodeDrag, onNodeDragStop, onNodeClick, zoomIn, zoomOut, fitView, setCenter, setViewport, zoomTo, getSelectedNodes, addSelectedNodes, removeSelectedNodes, applyNodeChanges, applyEdgeChanges } = useVueFlow()
 const selectionApi = useCanvasSelection({ nodes, getSelectedNodes })
-const { selectedNodes, selectedNodeCount, selectedIsGroup, canGroupSelected, canUngroupSelected, showMultiSelectToolbar } = selectionApi
+const { selectedNodes, selectedIsGroup, canGroupSelected, canUngroupSelected, showMultiSelectToolbar } = selectionApi
 const multiSelectToolbarPos = ref<{ x: number; y: number } | null>(null)
 const multiSelectToolbarVisible = ref(false)
 
@@ -1080,7 +1082,7 @@ function scheduleNodeChangeRecovery(changes: any[]) {
 const llmActiveNodeId = ref<string | null>(null)
 const llmPanelPos = ref<{ x: number; y: number } | null>(null)
 const llmPrompt = ref('')
-const llmModel = ref('gemini-3-flash-preview')
+const llmModel = ref(DEFAULT_TEXT_MODEL)
 const isEditingText = ref(false)
 const historyApi = useCanvasHistory({ nodes, edges, applyNodesAndEdges, cloneNodesForPersist })
 const { pushHistory, resetHistory, pushInitialSnapshot } = historyApi
@@ -1358,6 +1360,9 @@ const {
   videoReferenceAudioUrls,
   videoReferenceAudioMetas,
   videoSeedanceOptions,
+  videoInputType,
+  getConnectedAudioMetas: availableReferenceAudios,
+  onReferenceAudiosChanged: () => { void backfillReferenceAudioDurations() },
 })
 const imgMediaMentionOptions = computed<MediaMentionOption[]>(() => buildImageMentionOptions(imgRefImages.value || []))
 const videoMediaMentionOptions = computed<MediaMentionOption[]>(() => {
@@ -1380,10 +1385,10 @@ function syncImagePromptForRefQueueChange(beforeUrls: string[], afterUrls: strin
   if (next !== imgPrompt.value) imgPrompt.value = next
 }
 
-function syncVideoPromptForRefQueueChange(kind: 'image' | 'video', beforeUrls: string[], afterUrls: string[]) {
+function syncVideoPromptForRefQueueChange(kind: 'image' | 'video' | 'audio', beforeUrls: string[], afterUrls: string[]) {
   const next = rewriteReferenceTokensForQueueChange({
     prompt: videoPrompt.value || '',
-    kind: kind === 'video' ? '视频' : '图',
+    kind: kind === 'video' ? '视频' : kind === 'audio' ? '音频' : '图',
     beforeUrls,
     afterUrls,
   })
@@ -1449,20 +1454,29 @@ function removeVideoReference(payload: { type: 'image' | 'video'; url: string; s
   if (removedIndex > 0) {
     syncVideoPromptForRefQueueChange(payload.type, beforeRefs, payload.type === 'video' ? (videoRefVideos.value || []) : (videoRefImages.value || []))
   }
-  if (payload.type === 'image' && uploadedImages(id).includes(target) && videoHeadImage.value !== target && videoTailImage.value !== target) {
+  if (payload.type === 'video') {
+    persistUploadedMediaOrder(id, 'video')
+    return
+  }
+  if (uploadedImages(id).includes(target) && videoHeadImage.value !== target && videoTailImage.value !== target) {
     commitReferenceRemoval('video', id, target)
     return
   }
   updateVideoGenInfo()
 }
 
-function removeIncomingReferenceEdge(targetId: string, url: string, sourceType: 'image' | 'video') {
+function removeIncomingReferenceEdge(targetId: string, url: string, sourceType: 'image' | 'video' | 'music') {
   if (!targetId || !url) return false
   const edge = (edges.value as any[]).find((e: any) => {
     if (String(e?.target || '') !== targetId) return false
     const src = findNode(String(e?.source || '')) as any
     if (String(src?.type || '') !== sourceType) return false
     const data: any = src?.data || {}
+    if (sourceType === 'music') {
+      const info = data.musicGenInfo || {}
+      const urls = info.musicUrls?.length ? info.musicUrls : [info.musicUrl || data.content]
+      return urls.some((value: string) => String(value || '').replace(/`/g, '').trim() === url)
+    }
     const srcUrl = String(data.content || data.resultUrl || '').trim()
     return srcUrl === url
   })
@@ -1531,23 +1545,31 @@ function handleVideoRefVideosUpdate(list: string[]) {
   const beforeUrls = [...(videoRefVideos.value || [])]
   videoRefVideos.value = Array.isArray(list) ? list : []
   syncVideoPromptForRefQueueChange('video', beforeUrls, videoRefVideos.value || [])
-  updateVideoGenInfo()
+  if (videoActiveNodeId.value) persistUploadedMediaOrder(videoActiveNodeId.value, 'video')
+}
+
+function persistUploadedMediaOrder(id: string, type: 'video' | 'audio') {
+  const patch = buildVideoParamPatch(id)
+  const data = findNode(id)?.data
+  if (!patch || !data) return
+  if (type === 'video') {
+    const metas = new Map<string, SeedanceReferenceAudioMeta>((data.uploadedReferenceVideos || []).map((item: SeedanceReferenceAudioMeta) => [item.url, item]))
+    const uploadedReferenceVideos = videoRefVideos.value.flatMap(url => metas.get(url) || [])
+    patch.videoGenInfo.referenceVideoMetas = uploadedReferenceVideos
+    commitCanvasNodeUpdate(id, { ...patch, uploadedReferenceVideos }, { reason: 'reference-update' })
+  } else {
+    const uploadedReferenceAudios = videoReferenceAudioMetas.value.filter(meta =>
+      data.uploadedReferenceAudios?.some((item: SeedanceReferenceAudioMeta) => item.url === meta.url))
+    commitCanvasNodeUpdate(id, { ...patch, uploadedReferenceAudios }, { reason: 'reference-update' })
+  }
 }
 
 function syncSeedance25ConnectedMedia(id: string) {
-  const info: any = (findNode(id)?.data as any)?.videoGenInfo || {}
+  const data = findNode(id)?.data || {}
+  const info = data.videoGenInfo || {}
   if (!isSeedance25CanvasMode(info.mode)) return
-  const headTail = info.videoInputType === 'head-tail'
-  const connectedVideos = getConnectedVideoRefs(id)
-  const connectedAudios = getConnectedMusicRefMetas(id)
-  const videos = headTail ? [] : mergeConnectedSeedance25References(connectedVideos, info.referenceVideos || [], info.linkedVideos || [])
-  const audioUrls = headTail ? [] : mergeConnectedSeedance25References(connectedAudios.map(item => item.url), info.referenceAudioUrls || [], info.linkedAudios || [])
-  const metas = normalizeSeedanceReferenceAudioMetas(audioUrls.map(url => ({
-    ...(info.referenceAudioMetas || []).find((item: any) => item.url === url),
-    ...Object.fromEntries(Object.entries(connectedAudios.find(item => item.url === url) || {}).filter(([, value]) => value != null && value !== '')),
-    url,
-  })), 10)
-  const patch = { ...info, referenceVideos: videos, referenceAudioUrls: audioUrls, referenceAudioMetas: metas, linkedVideos: connectedVideos, linkedAudios: connectedAudios.map(item => item.url) }
+  const patch = restoreSeedanceMedia(data, getConnectedVideoRefs(id), getConnectedMusicRefMetas(id))
+  const { referenceVideos: videos, referenceAudioUrls: audioUrls, referenceAudioMetas: metas } = patch
   if (JSON.stringify(info) !== JSON.stringify(patch)) {
     updateNodeData(id, { videoGenInfo: patch } as any)
     try { safeSendCanvasCollabEvent('node_update', { id, patch: { data: { videoGenInfo: patch } } }) } catch {}
@@ -1560,30 +1582,35 @@ function syncSeedance25ConnectedMedia(id: string) {
   }
 }
 
-function syncSeedanceAdvancedAudioFromConnections(id = videoActiveNodeId.value || '') {
+async function syncSeedanceAdvancedAudioFromConnections(id = videoActiveNodeId.value || '') {
   if (!id || (!videoSeedanceAdvancedEnabled.value && !isSeedance25CanvasMode(videoMode.value))) return
   const prev: any = (findNode(id)?.data as any)?.videoGenInfo || {}
   const savedUrls = Array.isArray(prev?.referenceAudioUrls) ? prev.referenceAudioUrls : videoReferenceAudioUrls.value
   const savedMetas = Array.isArray(prev?.referenceAudioMetas) ? prev.referenceAudioMetas : videoReferenceAudioMetas.value
-  videoReferenceAudioMetas.value = orderConnectedAudioMetas(getConnectedMusicRefMetas(id), savedUrls, savedMetas)
+  videoReferenceAudioMetas.value = orderConnectedAudioMetas(availableReferenceAudios(id), savedUrls, savedMetas)
   videoReferenceAudioUrls.value = videoReferenceAudioMetas.value.map((item) => item.url)
   videoWanAudioUrl.value = videoReferenceAudioUrls.value[0] || videoWanAudioUrl.value
-  backfillReferenceAudioDurations(id)
+  await backfillReferenceAudioDurations(id)
 }
 
 // 参考音频常来自音乐节点，musicGenInfo 多无 duration；用前端 Audio 元素按 URL 探测时长并回填，
 // 使全能模式校验（时长未知会阻止生成）能通过。纯前端探测，不写库；回填随既有画布持久化保存。
-const audioDurationProbing = new Set<string>()
+const audioDurationProbing = new Map<string, Promise<number | undefined>>()
 async function backfillReferenceAudioDurations(id = videoActiveNodeId.value || '') {
   const targets = videoReferenceAudioMetas.value.filter((m) => {
     const d = Number(m?.duration)
-    return m?.url && (!Number.isFinite(d) || d <= 0) && !audioDurationProbing.has(m.url)
+    return m?.url && (!Number.isFinite(d) || d <= 0)
   })
   if (!targets.length) return
-  for (const meta of targets) audioDurationProbing.add(meta.url)
-  const probed = await Promise.all(targets.map(async (meta) => ({ url: meta.url, duration: await readAudioDurationFromUrl(meta.url) })))
+  const probed = await Promise.all(targets.map(async (meta) => {
+    let pending = audioDurationProbing.get(meta.url)
+    if (!pending) {
+      pending = readAudioDurationFromUrl(meta.url).finally(() => audioDurationProbing.delete(meta.url))
+      audioDurationProbing.set(meta.url, pending)
+    }
+    return { url: meta.url, duration: await pending }
+  }))
   const durationByUrl = new Map(probed.filter((p) => Number.isFinite(Number(p.duration)) && Number(p.duration) > 0).map((p) => [p.url, Number(p.duration)]))
-  for (const meta of targets) audioDurationProbing.delete(meta.url)
   if (!durationByUrl.size) return
   // 仍是同一节点时才回填，避免切换节点后写错
   if ((videoActiveNodeId.value || '') !== id) return
@@ -1600,11 +1627,20 @@ function setSeedanceAdvancedEnabled(v: boolean) {
   updateVideoGenInfo()
 }
 
-function handleVideoReferenceAudiosUpdate(list: SeedanceReferenceAudioMeta[]) {
-  videoReferenceAudioMetas.value = normalizeCanvasReferenceAudioMetas(list)
-  videoReferenceAudioUrls.value = videoReferenceAudioMetas.value.map((item) => item.url)
-  videoWanAudioUrl.value = videoReferenceAudioUrls.value[0] || videoWanAudioUrl.value
-  updateVideoGenInfo()
+function handleVideoReferenceAudiosUpdate(list: SeedanceReferenceAudioMeta[], uploaded = false) {
+  const id = videoActiveNodeId.value
+  if (!id || editingDisabled.value || isShareView.value) return
+  const before = videoReferenceAudioUrls.value
+  const urls = list.map(item => item.url)
+  if (!uploaded) {
+    const removed = before.find(url => !urls.includes(url))
+    if (removed && getConnectedMusicRefs(id).includes(removed) && !removeIncomingReferenceEdge(id, removed, 'music')) return
+    syncVideoPromptForRefQueueChange('audio', before, urls)
+  }
+  videoReferenceAudioMetas.value = list
+  videoReferenceAudioUrls.value = urls
+  videoWanAudioUrl.value = urls[0] || ''
+  if (!uploaded) persistUploadedMediaOrder(id, 'audio')
   if (videoSeedanceAdvancedEnabled.value || isSeedance25CanvasMode(videoMode.value)) backfillReferenceAudioDurations()
 }
 
@@ -1811,7 +1847,7 @@ watch(() => videoActiveNodeId.value, (id) => {
   videoSeedanceAdvancedEnabled.value = typeof info.seedanceAdvancedEnabled === 'boolean' ? info.seedanceAdvancedEnabled : false
   const savedAudioUrls = Array.isArray(info.referenceAudioUrls) ? info.referenceAudioUrls : []
   const savedAudioMetas = Array.isArray(info.referenceAudioMetas) ? info.referenceAudioMetas : []
-  const connectedAudioMetas = getConnectedMusicRefMetas(id)
+  const connectedAudioMetas = availableReferenceAudios(id)
   videoReferenceAudioMetas.value = (videoSeedanceAdvancedEnabled.value || isSeedance25CanvasMode(videoMode.value))
     ? orderConnectedAudioMetas(connectedAudioMetas, savedAudioUrls, savedAudioMetas)
     : normalizeCanvasReferenceAudioMetas(savedAudioMetas)
@@ -2233,7 +2269,6 @@ function scheduleNodeUiSync() {
 
 function syncNodeUiState(targetIds?: Set<string>) {
   const editId = String(editingTitleId.value || '')
-  const selectedCount = selectedNodeCount.value
   for (const node of (nodes.value as any[])) {
     if (!node) continue
     const id = String((node as any).id || '')
@@ -2254,9 +2289,6 @@ function syncNodeUiState(targetIds?: Set<string>) {
       const locked = type === 'text' ? isLockedByOther(id) : false
       const editable = editId === id && !locked
       if (nextUi.editable !== editable) { nextUi.editable = editable; changed = true }
-    }
-    if (type === 'text' || type === 'image' || type === 'video') {
-      if (nextUi.selectedCount !== selectedCount) { nextUi.selectedCount = selectedCount; changed = true }
     }
     if (changed) (data as any).ui = nextUi
   }
@@ -2293,16 +2325,6 @@ watch(editingTitleId, (next, prev) => {
   const ids = [String(prev || ''), String(next || '')].filter(Boolean)
   if (ids.length) markNodeUiDirty(ids)
 })
-watch(selectedNodeCount, () => {
-  const ids: string[] = []
-  for (const n of (nodes.value as any[])) {
-    const type = String((n as any)?.type || '')
-    if (type === 'image' || type === 'video') ids.push(String((n as any)?.id || ''))
-  }
-  if (ids.length) markNodeUiDirty(ids)
-  scheduleMultiSelectToolbarPosition()
-})
-
 const selectedNodeIdsKey = computed(() => (selectedNodes.value || []).map((n: any) => String((n as any)?.id || '')).filter(Boolean).sort().join('|'))
 watch(selectedNodeIdsKey, () => scheduleMultiSelectToolbarPosition())
 watch(viewport, () => scheduleMultiSelectToolbarPosition(), { deep: true })
@@ -2460,24 +2482,14 @@ function getConnectedMusicRefMetas(targetId: string): SeedanceReferenceAudioMeta
   return normalizeSeedanceReferenceAudioMetas(refs, isSeedance25CanvasMode((findNode(targetId)?.data as any)?.videoGenInfo?.mode) ? 10 : 3)
 }
 
+function availableReferenceAudios(id: string) {
+  const data = findNode(id)?.data
+  if (data?.videoGenInfo?.videoInputType === 'head-tail' && isSeedance25CanvasMode(data.videoGenInfo.mode)) return []
+  return [...(data?.uploadedReferenceAudios || []), ...getConnectedMusicRefMetas(id)]
+}
+
 function orderConnectedAudioMetas(connected: SeedanceReferenceAudioMeta[], savedOrder: string[], savedMetas: SeedanceReferenceAudioMeta[] = []) {
-  const byUrl = new Map<string, SeedanceReferenceAudioMeta>()
-  for (const item of [...savedMetas, ...connected]) {
-    const url = String(item?.url || '').trim()
-    if (!url) continue
-    const prev = byUrl.get(url) || {}
-    // 合并时保留已有的有效值，避免音乐节点的 undefined duration 覆盖回填的 duration
-    const merged: any = { ...prev }
-    for (const [k, v] of Object.entries(item || {})) {
-      if (v !== undefined && v !== null && v !== '') merged[k] = v
-    }
-    merged.url = url
-    byUrl.set(url, merged)
-  }
-  const orderedUrls = isSeedance25CanvasMode(videoMode.value)
-    ? Array.from(new Set([...savedOrder, ...connected.map((item) => item.url)]))
-    : orderConnectedRefs(connected.map((item) => item.url), savedOrder)
-  return normalizeCanvasReferenceAudioMetas(orderedUrls.map((url) => byUrl.get(url) || { url }))
+  return resolveConnectedAudioMetas(connected, savedOrder, savedMetas, videoMode.value)
 }
 
 function mergeBaseImageRefs(next: string[], opts?: { mode?: string; styleRefs?: string[]; charRefs?: string[]; omniRefs?: string[] }) {
@@ -2572,6 +2584,17 @@ function formatInvalidReferenceMessage(tokens: string[]) {
   return `${labels.join('、')} 已不存在，请重新选择`
 }
 
+// 只在本次生成时过滤不支持的聚焦信息，保留节点上已保存的标签。
+function resolveFocusPrompt(value: string, saved: FocusChip[], supported?: boolean) {
+  const selected = focusEdit.selectedChips.value
+  const refs = supported ? [...(selected.length ? selected : saved)] : []
+  const prompt = value.replace(/⟪chip:([^⟫]+)⟫/g, (_, id) => {
+    const chip = refs.find(item => item.id === id)
+    return chip ? `[${chip.label}]` : ''
+  })
+  return { prompt, refs }
+}
+
 async function sendImageGen() {
   if (isModelsellSupplierSwitching()) return ms.warning('请等待供应商切换完成')
 
@@ -2581,21 +2604,9 @@ async function sendImageGen() {
   ensureGenerationNodeObserved(id, 'image')
   const effectiveQuantity = getEffectiveImageQuantity(imgMode.value, imgQuantity.value)
 
-  // 模型能力检查（与 ImagePanel 的 isInpaintCapableModel 同源)：当前模型是否支持图编辑
-  // 不支持的模型(MJ/Niji/纯 flux/gpt-image-1.5 等)即使 inpaintState 持久化在节点上,也跳过 inpaint 分支,
-  // 让用户切到不支持的模型时能正常走普通图像生成,而非被旧选区强行送到不兼容的 inpaint 接口
-  const inpaintCapable = (() => {
-    const m = String(imgMode.value || '').toLowerCase()
-    if (['flux-kontext-pro', 'flux-kontext-max', 'qwen-image-edit', 'nano-banana', 'nano-banana-pro', 'gpt-image-2', 'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'].includes(m)) return true
-    if (isGptImage26Model(m)) return true
-    if (m.startsWith('qwen-image-2.0')) return true
-    if (m.startsWith('seedream') || isSeedreamImageModel(m) || isNanoBananaImageModel(m)) return true
-    return false
-  })()
-
-  // ── 局部重绘分支：选区存在 + target 匹配 active + source 已锁定 + 模型支持图编辑 ──
+  // 与面板共用模型能力判断，避免隐藏的旧选区触发重绘。
   if (
-    inpaintCapable
+    imagePanelRef.value?.isInpaintCapableModel
     && !(isDolaSeedreamModel(imgMode.value) && imgSeedreamOptions.value.layerDecomposition)
     && inpaintEdit.area.value
     && inpaintEdit.pickingTargetNodeId.value === id
@@ -2623,25 +2634,7 @@ async function sendImageGen() {
     return
   }
 
-  // 组装带焦点的最终 prompt 和 focusRefs
-  let finalPrompt = imgPrompt.value
-  let focusRefs: any[] = focusEdit.selectedChips.value.length > 0 ? [...focusEdit.selectedChips.value] : []
-
-  // 兜底读取节点持久层的数据（因为如果在点击生成前切换了选择状态，selectedChips 会被清空）
-  if (focusRefs.length === 0) {
-    const node = findNode(id)
-    if (node && (node.data as any)?.focusRefs) {
-      focusRefs = [...(node.data as any).focusRefs]
-    }
-  }
-
-  // 占位符替换逻辑：将 prompt 中的 ⟪chip:{id}⟫ 替换为对应的 [标签] 文本
-  if (finalPrompt && finalPrompt.includes('⟪chip:')) {
-    finalPrompt = finalPrompt.replace(/⟪chip:([^⟫]+)⟫/g, (match, chipId) => {
-      const chip = focusRefs.find(c => c.id === chipId)
-      return chip ? `[${chip.label}]` : ''
-    })
-  }
+  const { prompt: finalPrompt, refs: focusRefs } = resolveFocusPrompt(imgPrompt.value, imgFocusRefs.value, imagePanelRef.value?.supportsFocusEdit)
   const compiledImageRefs = compileReferencePrompt({ prompt: finalPrompt, imageUrls: imgRefImages.value || [] })
   if (compiledImageRefs.invalidTokens.length) {
     try { ms.warning(formatInvalidReferenceMessage(compiledImageRefs.invalidTokens)) } catch {}
@@ -2758,7 +2751,7 @@ async function sendImageGen() {
 function stopImageGen() { const id = imgActiveNodeId.value; if (!id) return; imageApi.stop(id) }
 
 async function sendMusicGen() {
-  if (!musicFeatures.sunoV6) return
+  if (!musicFeatures.sunoV6 || !canUsePlatformTools()) return
   if (isModelsellSupplierSwitching()) return ms.warning('请等待供应商切换完成')
 
   const id = musicActiveNodeId.value
@@ -2796,7 +2789,7 @@ async function sendMusicGen() {
     updateNodeData(id, { isLoading: false, error: { message: String(e?.message || '创建音乐失败') } } as any)
     safeSendCanvasCollabEvent('node_update', { id, patch: { data: { isLoading: false, error: { message: String(e?.message || '创建音乐失败') } } } })
     clearActiveMusicRunIfCurrent(id, startingRunId)
-    try { ms.error(String(e?.message || '创建音乐失败')) } catch {}
+    showErrorOnce(String(e?.message || '创建音乐失败'), ms)
   }
 }
 
@@ -3696,24 +3689,18 @@ const onConnectRef = ref<((connection: { source: any; target: any }) => void) | 
 // 模板市场
 const templateGalleryVisible = ref(false)
 const templateList = ref<CanvasTemplateItem[]>([])
-const templateLoading = ref(false)
-const templateListFetched = ref(false)
-async function fetchTemplateListOnce() {
-  if (templateListFetched.value && templateList.value.length) return
+onMounted(async () => {
+  if (!authStore.isLogin) return
   try {
-    templateLoading.value = true
-    const rsp: any = await fetchCanvasTemplateList()
-    templateList.value = Array.isArray(rsp?.list) ? rsp.list : Array.isArray(rsp?.data?.list) ? rsp.data.list : []
-    templateListFetched.value = true
-  } catch (e) {
+    const rsp = await fetchCanvasTemplateList()
+    const list = 'list' in rsp ? rsp.list : rsp.data?.list
+    templateList.value = Array.isArray(list) ? list : []
+  } catch {
     templateList.value = []
-  } finally {
-    templateLoading.value = false
   }
-}
+})
 function openTemplateGallery() {
-  templateGalleryVisible.value = true
-  fetchTemplateListOnce()
+  if (templateList.value.length) templateGalleryVisible.value = true
 }
 async function onSelectTemplate(tpl: CanvasTemplateItem) {
   if (!tpl?.id) return
@@ -3826,10 +3813,13 @@ const { viewportHasNodes, visibilitySyncing, scheduleVisibilityUpdate } = useCan
   },
 })
 const authStore = useAuthStore()
+const platformTools = computed(() => !authStore.userInfo?.km)
+const canUsePlatformTools = () => platformTools.value && !editingDisabled.value && !isShareView.value
 const userBalance = computed(() => authStore.userBalance)
 const teamBalanceInfo = ref<any>(null)
 let balanceRefreshTimer: ReturnType<typeof setTimeout> | null = null
 function scheduleBalanceRefresh(delay = 250) {
+  if (!platformTools.value) return
   if (balanceRefreshTimer) clearTimeout(balanceRefreshTimer)
   balanceRefreshTimer = setTimeout(async () => {
     balanceRefreshTimer = null
@@ -5083,7 +5073,7 @@ function createNodeAt(type: 'text' | 'image' | 'video' | 'comment' | 'note' | 'm
       ...(type === 'comment' ? { threadId: payload.threadId, resolved: !!payload.resolved, count: Number(payload.count || 0), avatar: payload.avatar || '', openTrigger: payload.openTrigger } : {}),
       ...(type === 'video' ? { videoGenInfo: { prompt: payload.prompt || '', headImage: null, tailImage: null, referenceImages: [], referenceVideos: [], shotType: 'single', promptExtend: false, audioUrl: '', mode: (lastVideoDefaults.value?.mode || 'veo3.1'), aspect: (lastVideoDefaults.value?.aspect || '16:9'), seconds: Number((lastVideoDefaults.value?.seconds ?? 15)), resolution: (lastVideoDefaults.value?.resolution || '720p'), soraVersion: (lastVideoDefaults.value?.soraVersion || 'sora-2'), soraHd: !!(lastVideoDefaults.value?.soraHd || false), videoInputType: 'reference', time: Date.now() } } : {}),
       ...(type === 'image' ? { imgGenInfo: { prompt: payload.prompt || '', ...lastImageDefaults.value, referenceImages: [], styleReferenceImages: [], characterReferenceImages: [], omniReferenceImages: [], refWeightIw: 1, styleWeightSw: 0, characterWeightCw: 0, omniWeightOw: 0, time: Date.now() }, multiAngle: defaultImageAngleValue() } : {}),
-      ...(type === 'text' ? { llmInfo: { prompt: payload.prompt || '', model: llmModel.value || 'gemini-3-flash-preview', time: Date.now() } } : {}),
+      ...(type === 'text' ? { llmInfo: { prompt: payload.prompt || '', model: DEFAULT_TEXT_MODEL, time: Date.now() } } : {}),
       ...(type === 'music' ? { musicGenInfo: { title: '', prompt: payload.prompt || '', musicUrl: payload.content || '', category: t('canvas.nodes.musicCategory.modern'), modelVersion: 'v6', mv: 'chirp-hawk', time: Date.now() } } : {}),
     },
   }
@@ -5210,11 +5200,12 @@ function addVideoNodeCenter() {
 }
 
 function addVideoHdFlowCenter() {
+  if (!canvasFeatures.videoEnhance || !canUsePlatformTools()) return
   const center = { x: window.innerWidth / 2, y: window.innerHeight / 2 }
   const sourcePos = { x: center.x - 220, y: center.y }
   const textPos = { x: center.x + 220, y: center.y }
   createNodeAt('video', { content: '' }, { screenPos: sourcePos })
-  createNodeAt('text', { content: '点击视频高清1080P，自动高清视频' }, { screenPos: textPos })
+  createNodeAt('text', { content: t('canvas.nodes.videoEnhanceGuide') }, { screenPos: textPos })
 }
 
 function getTranscriptionPrompt(type: 'image' | 'video' | 'music') {
@@ -5233,7 +5224,7 @@ function runConnectedTextFromFileSource(sourceId: string, sourceType: 'image' | 
     if (data.isLoading) continue
     const prev: any = data.llmInfo || {}
     const prompt = String(prev.prompt || '').trim() || getTranscriptionPrompt(sourceType)
-    const model = String(prev.model || 'gemini-3-flash-preview')
+    const model = String(prev.model || DEFAULT_TEXT_MODEL)
     const next = { ...prev, prompt, model, time: Date.now() }
     updateNodeData(tid, { llmInfo: next } as any)
     if (llmActiveNodeId.value === tid) llmPrompt.value = prompt
@@ -5242,7 +5233,18 @@ function runConnectedTextFromFileSource(sourceId: string, sourceType: 'image' | 
   }
 }
 
-const { onDrop, onUploadImage, onImageSegment, onImageUpscale, onImageCrop, onImageExpand, uploadBlobToConfiguredStorage, onVideoHd, onUploadVideo, onUploadAudio, cleanupPollingTimers } = useCanvasAssets({
+// Crop and expansion result nodes have a toolbar even when the image panel is hidden.
+const canvasImageModels = useCanvasImageModels(() => {
+  const { id, km } = authStore.userInfo
+  if (!authStore.isLogin || !id || !currentCanvasId.value || km?.unavailable) return ''
+  return `${id}:${km?.corpId || ''}:${currentCanvasId.value}`
+})
+provide(canvasImageModelsKey, canvasImageModels)
+const imageExpansion = computed(() => editingDisabled.value || isShareView.value ? null : resolveImageExpansion(canvasImageModels.value))
+
+const { onDrop, onUploadImage, onImageSegment, onImageUpscale, onImageCrop, onImageExpand, uploadBlobToConfiguredStorage, onVideoHd, onUploadVideo, onUploadAudio, cleanupPollingTimers, runMediaTool, getMediaToolState } = useCanvasAssets({
+  canUsePlatformTools,
+  getImageExpansion: () => imageExpansion.value,
   currentCanvasId,
   route,
   nodes,
@@ -5262,9 +5264,11 @@ const { onDrop, onUploadImage, onImageSegment, onImageUpscale, onImageCrop, onIm
   ms,
 })
 
+watch(currentCanvasId, cleanupPollingTimers, { flush: 'sync' })
+
 const uploadingSlots = ref<Record<string, ReferenceUpload['slot']>>({})
 
-async function uploadPanelImages(kind: 'image' | 'video', { files, slot, limit }: ReferenceUpload) {
+async function uploadPanelReferences(kind: 'image' | 'video', { files, slot, limit }: ReferenceUpload) {
   const active = kind === 'image' ? imgActiveNodeId : videoActiveNodeId
   const id = active.value
   const canvasId = String(currentCanvasId.value || '')
@@ -5275,20 +5279,33 @@ async function uploadPanelImages(kind: 'image' | 'video', { files, slot, limit }
   const initial = findNode(id)?.data?.[key]
   if (!initial) return
   const { mode, videoInputType: inputType } = initial
-  const remaining = slot === 'ref' ? limit - (initial.referenceImages?.length || 0) : 1
+  const isMedia = slot === 'video' || slot === 'audio'
+  if (isMedia && (kind !== 'video' || inputType === 'head-tail')) return
+  const upload = (file: File) => uploadBlobToConfiguredStorage(file, file.name, canvasId)
   uploadingSlots.value[id] = slot
   try {
-    const urls = await uploadReferenceFiles(files, remaining, file => uploadBlobToConfiguredStorage(file, file.name, canvasId))
+    const result = slot === 'video' || slot === 'audio'
+      ? { slot, items: await uploadMediaReferences(slot, files, initial, limit, upload, readMediaDuration) } as const
+      : { slot, urls: await uploadReferenceFiles(files, slot === 'ref' ? limit - (initial.referenceImages?.length || 0) : 1, upload) } as const
     if (loadSeq !== canvasLoadSeq || canvasId !== String(currentCanvasId.value)) return
     const node = findNode(id)
     if (!node || node.type !== kind || editingDisabled.value || isShareView.value) return
     if (isLockedByOther(id)) return ms.warning(t('canvas.leftToolbar.nodeBeingEdited'))
     const info = node.data[key]
-    if (info?.mode !== mode || info?.videoInputType !== inputType || isNodeLoading(id)) {
-      ms.warning('节点设置已更改，请重新选择图片')
+    if (!info || info.mode !== mode || info.videoInputType !== inputType || isNodeLoading(id)
+      || (isMedia && info.seedanceAdvancedEnabled !== initial.seedanceAdvancedEnabled)) {
+      ms.warning('节点设置已更改，请重新选择素材')
       return
     }
-    const patch = referenceUploadPatch(kind, node.data, slot, urls, limit)
+    if (result.items) {
+      const patch = mediaUploadPatch(node.data, result.slot, result.items, limit)
+      commitCanvasNodeUpdate(id, patch, { reason: 'reference-upload' })
+      if (active.value !== id) return
+      if (result.slot === 'video') videoRefVideos.value = patch.videoGenInfo.referenceVideos || []
+      else handleVideoReferenceAudiosUpdate(patch.videoGenInfo.referenceAudioMetas || [], true)
+      return
+    }
+    const patch = referenceUploadPatch(kind, node.data, result.slot, result.urls, limit)
     commitCanvasNodeUpdate(id, patch, { reason: 'reference-upload' })
     if (active.value !== id) return
     if (patch.imgGenInfo) imgRefImages.value = patch.imgGenInfo.referenceImages || []
@@ -5326,6 +5343,9 @@ const cropperSource = ref('')
 const cropperNodeId = ref<string | null>(null)
 const cropperTitle = ref('')
 const cropperMode = ref<'crop' | 'expand'>('crop')
+watch(imageExpansion, () => {
+  if (cropperMode.value === 'expand') cropperVisible.value = false
+})
 
 const splitterVisible = ref(false)
 const splitterSource = ref('')
@@ -5350,14 +5370,10 @@ function openImageCropper(id: string) {
 }
 
 function openImageExpander(id: string) {
+  if (!imageExpansion.value) return
   const node = findNode(id) as any
-  const data = (node?.data || {}) as any
-  let src = String(data.content || '')
-  if (!src) {
-    const imgs = Array.isArray(data.contentImages) ? data.contentImages : []
-    const idx = Number.isFinite(Number(data.primaryIndex)) ? Number(data.primaryIndex) : 0
-    src = String(imgs[idx] || imgs[0] || '')
-  }
+  if (!node || node.data?.isLoading || node.data?.uploading) return
+  const src = getImageNodeSource(node)
   if (!src) { try { ms.warning(t('canvas.cropper.noImage')) } catch {} ; return }
   cropperNodeId.value = id
   cropperSource.value = src
@@ -5383,6 +5399,7 @@ function openImageSplitter(id: string) {
 }
 
 function openRemoveWatermark(id: string) {
+  if (!canUsePlatformTools()) return
   const node = findNode(id) as any
   const data = (node?.data || {}) as any
   let src = String(data.content || '')
@@ -5409,6 +5426,7 @@ function getImageNodeSource(node: any) {
 }
 
 function openImageAnglePanel(id: string) {
+  if (!canUsePlatformTools()) return
   const node = findNode(id) as any
   if (!node || String(node?.type || '') !== 'image') return
   const src = getImageNodeSource(node)
@@ -5502,7 +5520,6 @@ function openImageCollage(id: string) {
   const base = rect ? { x: rect.left + rect.width + 50, y: rect.top + 12 } : { x: window.innerWidth / 2 + 180, y: window.innerHeight / 2 }
 
   const newId = createNodeAt('image', { title: t('canvas.nodes.collage'), content: '' }, { screenPos: base })
-  updateNodeData(newId, { isLoading: true } as any)
   updateNodeInternals([newId])
 
   // Connect original to new
@@ -5524,48 +5541,21 @@ async function onCollageConfirm(payload: { url: string; state: any }) {
 }
 
 async function onWatermarkConfirm(payload: { areas: Array<{ x: number; y: number; w: number; h: number }>; nodeId: string; imageWidth: number; imageHeight: number }) {
+  if (!canUsePlatformTools()) return
   const { areas, nodeId, imageWidth, imageHeight } = payload
   if (!nodeId || !areas.length) return
   watermarkModalVisible.value = false
 
-  const node = findNode(nodeId) as any
-  const src = getImageNodeSource(node)
-  if (!src) { try { ms.warning(t('canvas.nodes.noImage')) } catch {} ; return }
-
-  // 先创建节点并添加到临时状态，让用户立即感知到操作
-  const rect = getNodeRect(nodeId)
-  const base = rect ? { x: rect.left + rect.width + 36, y: rect.top + 12 } : { x: window.innerWidth / 2 + 180, y: window.innerHeight / 2 }
-  const newId = createNodeAt('image', { title: t('canvas.nodes.removeWatermark'), content: src }, { screenPos: base })
-  try { updateNodeInternals([newId]) } catch {}
-  try { onConnect({ source: nodeId, target: newId } as any) } catch {}
-
-  // 添加到临时 pending 状态（不持久化）
-  watermarkPendingNodeIds.value.add(newId)
-  try { safeSendCanvasCollabEvent('node_update', { id: newId, patch: { data: { content: src } } }) } catch {}
-
-  try {
+  await runMediaTool(nodeId, 'image', async ({ src, canvasId, addResult }) => {
     const rsp: any = await ImgActionsApi.modifyPic({
-      type: 'watermark',
-      imageUrl: src,
-      areas,
-      imageWidth,
-      imageHeight,
-      canvasId: String(currentCanvasId.value || ''),
+      type: 'watermark', imageUrl: src, areas, imageWidth, imageHeight, canvasId,
     })
-    const resultUrl = rsp?.data?.imageURL || rsp?.imageURL || rsp?.url || ''
+    const data = rsp?.data ?? rsp
+    const resultUrl = data?.imageURL || data?.modifyImageUrl || data?.url
     if (!resultUrl) throw new Error('去水印失败')
-
-    // API 成功后更新节点内容
-    commitCanvasNodeUpdate(newId, { content: resultUrl }, { reason: 'watermark-result' })
-  } catch (err: any) {
-    const msg = String(err?.message || '去水印失败，请重试')
-    const patch = { content: '', isLoading: false, uploading: false, progress: null, error: { message: msg } }
-    updateNodeData(newId, patch as any)
-    try { safeSendCanvasCollabEvent('node_update', { id: newId, patch: { data: patch } }) } catch {}
-  } finally {
-    // 从临时状态移除
-    watermarkPendingNodeIds.value.delete(newId)
-  }
+    const newId = addResult(t('canvas.nodes.removeWatermark'), resultUrl)
+    if (newId) commitCanvasNodeUpdate(newId, { content: resultUrl }, { reason: 'watermark-result' })
+  })
 }
 
 function openImageAngleFromNodeMenu() {
@@ -5605,30 +5595,19 @@ function updateImageAngleValue(next: ImageAngleValue) {
 }
 
 async function onImageAngleConfirm(payload: ImageAngleValue) {
+  if (!canUsePlatformTools()) return
   const sourceId = String(imageAngleNodeId.value || '')
   if (!sourceId) return
-  const node = findNode(sourceId) as any
-  const src = getImageNodeSource(node)
-  if (!src) { try { ms.warning(t('canvas.nodes.noImage')) } catch {} ; return }
-
-  const rect = getNodeRect(sourceId)
-  const base = rect ? { x: rect.left + rect.width + 36, y: rect.top + 12 } : { x: window.innerWidth / 2 + 180, y: window.innerHeight / 2 }
-  const newId = createNodeAt('image', { title: t('canvas.nodes.multiAngleResult'), content: '' }, { screenPos: base })
   const params = normalizeImageAngleValue(payload)
-  const sourceInfo = { sourceId, sourceUrl: src, ...params, time: Date.now() }
-  updateNodeData(newId, { isLoading: true, progress: null, multiAngleSource: sourceInfo } as any)
-  try { updateNodeInternals([newId]) } catch {}
-  try { safeSendCanvasCollabEvent('node_update', { id: newId, patch: { data: { isLoading: true, progress: null, multiAngleSource: sourceInfo } } }) } catch {}
-  try { onConnect({ source: sourceId, target: newId } as any) } catch {}
-
   setImageAngleVisible(false)
-  try {
+  await runMediaTool(sourceId, 'image', async ({ src, canvasId, addResult }) => {
+    const sourceInfo = { sourceId, sourceUrl: src, ...params, time: Date.now() }
     const rsp: any = await ImgActionsApi.addMultiAngle({
       image_url: src,
       horizontal_angle: params.horizontal_angle,
       vertical_angle: params.vertical_angle,
       zoom: params.zoom,
-      canvasId: String(currentCanvasId.value || ''),
+      canvasId,
     })
     const data = rsp?.data ?? rsp
     const images = Array.isArray(data?.data?.images) ? data.data.images : []
@@ -5639,6 +5618,8 @@ async function onImageAngleConfirm(payload: ImageAngleValue) {
     }
     const url = data?.imageUrl || data?.image || data?.url || imgs[0] || data?.rawImageUrl || ''
     if (!url) throw new Error('多角度生成失败')
+    const newId = addResult(t('canvas.nodes.multiAngleResult'), url)
+    if (!newId) return
     const next: any = {
       title: t('canvas.nodes.multiAngleResult'),
       content: url,
@@ -5654,13 +5635,7 @@ async function onImageAngleConfirm(payload: ImageAngleValue) {
     try { updateNodeInternals([newId]) } catch {}
     try { propagateImageToConnectedImages(newId) } catch {}
     try { ms.success(t('canvas.nodes.multiAngleSuccess')) } catch {}
-    imageAngleVisible.value = false
-  } catch (e: any) {
-    const msg = String(e?.message || '多角度生成失败')
-    updateNodeData(newId, { isLoading: false, error: { message: msg } } as any)
-    try { safeSendCanvasCollabEvent('node_update', { id: newId, patch: { data: { isLoading: false, error: { message: msg } } } }) } catch {}
-    try { ms.error(msg) } catch {}
-  } finally {}
+  })
 }
 
 function setImageAngleVisible(v: boolean) {
@@ -5815,31 +5790,18 @@ async function onSplitConfirm(payload: ImageSplitConfirmPayload) {
   }
 }
 
-const EXPAND_OUTPAINT_PROMPT = `/* SYSTEM: UNIVERSAL OUTPAINTING ENGINE */
-/* TASK: CONTEXT-AWARE EXTENSION ONLY */
-[INSTRUCTION: Analyze the pixel data at the boundary of the unmasked area. Detect style, lighting, perspective, and texture automatically. Extend the scene logically into the masked area.]
-Seamlessly extend the image, high coherence, invisible transition.
-1. Geometry & Perspective: Auto-detect vanishing points. Extend existing lines (walls, floors, horizons, structures) naturally into the empty space. Maintain the exact scale and proportion of the source image.
-2. Texture Matching: Clone and generate adjacent textures. If the edge is concrete, extend concrete. If sky, extend sky. Match the ISO noise and film grain of the source.
-3. Lighting Consistency: Calculate the light source direction and temperature from the original image. Apply consistent shadows and highlights to the new area.
-4. Style Preservation: Strictly adhere to the aesthetic of the input image (whether photorealistic, anime, or artistic). Do not introduce new art styles.
-/* QUALITY BOOSTERS */
-Masterpiece, 8k resolution, highest fidelity, raw photo, seamless blending, perfect composition, sharp focus, hyper-detailed.
---no borders, no frames, no vignettes, no color shift, no distortion, no text, no watermarks, no altering source pixels.`
-
 async function onCropConfirm(payload: { blob: Blob; info: Record<string, any> }) {
   const sourceId = cropperNodeId.value
   const mode = cropperMode.value
   cropperVisible.value = false
   if (!sourceId) return
   if (mode === 'expand') {
-    const result = await onImageExpand(sourceId, payload.blob, payload.info) as any
-    if (result?.id) {
-      const refUrl = String(result.refUrl || '')
-      const refImages = refUrl ? [refUrl] : []
-      const quality = String(payload.info?.expandQuality || '2K')
-      imageApi.send(result.id, EXPAND_OUTPAINT_PROMPT, 'nano-banana-pro', '', quality, refImages, String(currentCanvasId.value || ''))
-    }
+    const result = await onImageExpand(sourceId, payload.blob, payload.info)
+    if (!result || result.expansion !== imageExpansion.value) return
+    const { id, refUrl, quality, ratio, expansion } = result
+    void imageApi.send(id, expansion.prompt, expansion.model, ratio, quality, [refUrl], String(currentCanvasId.value || ''), {
+      kmOptions: expansion.kmOptions, canvasNodeId: id,
+    })
     return
   }
   await onImageCrop(sourceId, payload.blob, payload.info)
@@ -5855,7 +5817,7 @@ function createFileToTextNodes(type: 'image' | 'video' | 'music') {
     const node = findNode(String(textId)) as any
     const prev: any = (node as any)?.data?.llmInfo || {}
     const prompt = getTranscriptionPrompt(type)
-    const model = String(prev.model || 'gemini-3-flash-preview')
+    const model = String(prev.model || DEFAULT_TEXT_MODEL)
     const next = { ...prev, prompt, model, time: Date.now() }
     updateNodeData(String(textId), { llmInfo: next } as any)
     if (llmActiveNodeId.value === String(textId)) llmPrompt.value = prompt
@@ -6076,7 +6038,7 @@ onMounted(async () => {
       updateLLMPanelPosition()
       const info: any = (findNode(node.id)?.data as any)?.llmInfo
       llmPrompt.value = info?.prompt || ''
-      if (info?.model) llmModel.value = info.model
+      llmModel.value = info?.model || DEFAULT_TEXT_MODEL
       imgActiveNodeId.value = null
       imgPanelPos.value = null
       videoActiveNodeId.value = null
@@ -6671,7 +6633,7 @@ function activateVideoNodePanel(id: string, event?: MouseEvent) {
     videoSeedanceAdvancedEnabled.value = typeof info?.seedanceAdvancedEnabled === 'boolean' ? info.seedanceAdvancedEnabled : false
     const savedAudioUrls = Array.isArray(info?.referenceAudioUrls) ? info.referenceAudioUrls : []
     const savedAudioMetas = Array.isArray(info?.referenceAudioMetas) ? info.referenceAudioMetas : []
-    const connectedAudioMetas = getConnectedMusicRefMetas(id)
+    const connectedAudioMetas = availableReferenceAudios(id)
     videoReferenceAudioMetas.value = (videoSeedanceAdvancedEnabled.value || isSeedance25CanvasMode(videoMode.value))
       ? orderConnectedAudioMetas(connectedAudioMetas, savedAudioUrls, savedAudioMetas)
       : normalizeCanvasReferenceAudioMetas(savedAudioMetas.length ? savedAudioMetas : savedAudioUrls.map((url: string) => ({ url })))
@@ -6801,12 +6763,14 @@ async function sendVideoGen(payload?: any) {
   if (isModelsellSupplierSwitching()) return ms.warning('请等待供应商切换完成')
 
   const id = videoActiveNodeId.value; if (!id) return;
+  const requestCanvasId = currentCanvasId.value
   const isSeedance25 = isSeedance25CanvasMode(videoMode.value)
   if (!videoPrompt.value.trim() && !(isSeedance25 && (videoRefImages.value.length || videoRefVideos.value.length || videoReferenceAudioUrls.value.length || videoHeadImage.value || videoTailImage.value || videoWanAudioUrl.value || getConnectedMusicRefs(id).length || getConnectedVideoRefs(id).length))) return;
   if (isSeedance25) {
     syncSeedance25ConnectedMedia(id)
-    if (videoInputType.value !== 'head-tail') syncSeedanceAdvancedAudioFromConnections(id)
+    if (videoInputType.value !== 'head-tail') await syncSeedanceAdvancedAudioFromConnections(id)
     await nextTick()
+    if (videoActiveNodeId.value !== id || currentCanvasId.value !== requestCanvasId) return
     if (!payload?.body) {
       payload = videoPanelRef.value?.buildRequest?.()
       if (!payload?.body) return
@@ -6815,23 +6779,8 @@ async function sendVideoGen(payload?: any) {
   flushNodeParams('video', id, true)
   ensureGenerationNodeObserved(id, 'video')
 
-  // ── 焦点编辑：组装 focusRefs + 占位符替换 ──
-  let finalVideoPrompt = videoPrompt.value
-  let videoFocusRefsData: any[] = focusEdit.selectedChips.value.length > 0 ? [...focusEdit.selectedChips.value] : []
-  // 兆底读取节点持久层数据
-  if (videoFocusRefsData.length === 0) {
-    const node = findNode(id)
-    if (node && (node.data as any)?.focusRefs) {
-      videoFocusRefsData = [...(node.data as any).focusRefs]
-    }
-  }
-  // 占位符替换：⟪chip:xxx⟫ → [标签]
-  if (finalVideoPrompt && finalVideoPrompt.includes('⟪chip:')) {
-    finalVideoPrompt = finalVideoPrompt.replace(/⟪chip:([^⟫]+)⟫/g, (match, chipId) => {
-      const chip = videoFocusRefsData.find(c => c.id === chipId)
-      return chip ? `[${chip.label}]` : ''
-    })
-  }
+  const { prompt, refs: videoFocusRefsData } = resolveFocusPrompt(videoPrompt.value, videoFocusRefs.value, videoPanelRef.value?.supportsFocusEdit)
+  let finalVideoPrompt = prompt
   // ★ 焦点编辑：追加英文焦点指令（与图片生成 useImageGen.ts 保持一致）
   if (videoFocusRefsData.length > 0) {
     const labels = [...new Set(videoFocusRefsData.map((r: any) => r.label).filter(Boolean))]
@@ -6908,13 +6857,16 @@ async function sendVideoGen(payload?: any) {
       if (!headTail) {
         payload.body.images = compiledVideoRefs?.imageUrls || videoRefImages.value
         payload.body.reference_video_urls = Array.from(new Set([...(compiledVideoRefs?.videoUrls || videoRefVideos.value), ...getConnectedVideoRefs(id)]))
+        const videoMetas = findNode(id)?.data?.videoGenInfo?.referenceVideoMetas
+        if (videoMetas?.length) payload.body.reference_video_metas = videoMetas
         payload.body.reference_audio_urls = compiledVideoRefs?.audioUrls || videoReferenceAudioUrls.value
         payload.body.reference_audio_metas = videoReferenceAudioMetas.value
       }
     }
     // ★ Seedance 2.0 / 2.0 Fast：发送前实时从连线获取参考视频（最多3个）补充到 payload
     if (isSeedance20Mode) {
-      if (videoSeedanceAdvancedEnabled.value) syncSeedanceAdvancedAudioFromConnections(id)
+      if (videoSeedanceAdvancedEnabled.value) await syncSeedanceAdvancedAudioFromConnections(id)
+      if (videoActiveNodeId.value !== id || currentCanvasId.value !== requestCanvasId) return
       if (compiledVideoRefs) {
         payload.body.user_prompt = finalVideoPrompt
         payload.body.cnPrompt = finalVideoPrompt
@@ -7056,7 +7008,8 @@ async function sendVideoGen(payload?: any) {
     const vids = (seedance20RefVideos || []).filter(Boolean).slice(0, 3)
     if (vids.length) body.reference_video_urls = vids
     if (videoSeedanceAdvancedEnabled.value) {
-      syncSeedanceAdvancedAudioFromConnections(id)
+      await syncSeedanceAdvancedAudioFromConnections(id)
+      if (videoActiveNodeId.value !== id || currentCanvasId.value !== requestCanvasId) return
       const audioMetas = normalizeCanvasReferenceAudioMetas(videoReferenceAudioMetas.value)
       const hasVisualReference = !!(imgs.length || vids.length || body.head_image || body.tail_image)
       const audioValidation = validateSeedanceReferenceAudios(audioMetas, { hasVisualReference })
@@ -7097,6 +7050,7 @@ function applyVideoModelDefaults(m: string) {
   if (id) {
     setVideoImages(restoreVideoImages(getConnectedImageRefs(id), findNode(id)?.data || {}, videoInputType.value))
     updateVideoGenInfo()
+    if (isSeedance25CanvasMode(m)) syncSeedance25ConnectedMedia(id)
   }
 }
 
@@ -7113,10 +7067,8 @@ function onVideoInputTypeChange(v: 'head-tail' | 'reference') {
     videoWanAudioUrl.value = ''
   }
   flushNodeParams('video', id, true)
+  if (v === 'reference') syncSeedance25ConnectedMedia(id)
 }
-
-
-
 
 function onMediaLoaded(id: string) {
   requestAnimationFrame(() => {
@@ -7198,7 +7150,7 @@ async function onCanvasUploadFileFromMenu(ev: Event) {
   const startedCanvasId = String(currentCanvasId.value || '')
   const flowPos = screenToFlowCoordinate({ x: base.x, y: base.y })
   try {
-    const audioDuration = type === 'music' ? await readAudioDuration(file) : undefined
+    const audioDuration = type === 'music' ? await readMediaDuration(file) : undefined
     const url = await uploadBlobToConfiguredStorage(file, file.name || (type === 'image' ? 'image.png' : type === 'video' ? 'video.mp4' : 'audio.mp3'), startedCanvasId || 'unknown')
     const title = file.name || (type === 'image' ? t('canvas.nodes.image') : type === 'video' ? t('canvas.nodes.video') : t('canvas.nodes.audio'))
     if (String(currentCanvasId.value || '') !== startedCanvasId) return
@@ -7441,36 +7393,16 @@ function syncConnectedDataToNode(targetId: string) {
   if (!node) return
   const textSources = getConnectedTextSources(String(targetId))
   const hasMultiText = textSources.length > 1
-  const ups = (edges.value as any[]).filter((e: any) => e.target === targetId).map((e: any) => {
-    const src = findNode(e.source as string) as any
-    const sdata: any = (src?.data || {})
-    const type = (src as any)?.type
-    let value = ''
-    if (type === 'text') value = stripHtml(sdata.content || '')
-    else if (type === 'image') value = sdata.resultUrl || sdata.content || ''
-    else if (type === 'video') {
-      let vp = sdata.videoGenInfo?.prompt || ''
-      // 剥除焦点芯片占位符：替换为标签名
-      if (vp.includes('⟪chip:')) {
-        const chips: any[] = Array.isArray(sdata.focusRefs) ? sdata.focusRefs : []
-        vp = vp.replace(/⟪chip:([^⟫]+)⟫/g, (_: string, chipId: string) => {
-          const c = chips.find((ch: any) => ch.id === chipId)
-          return c ? c.label : ''
-        })
-      }
-      value = vp
-    }
-    return { type, value }
-  })
-  const texts = ups.filter((u) => u.type === 'text' || u.type === 'video').map((u) => String(u.value || '').trim()).filter((v) => !!v)
-  const images = ups.filter((u) => u.type === 'image').map((u) => String(u.value || '').trim()).filter((v) => !!v)
+  const linkedText = textSources[0]?.content.trim()
   if ((node as any)?.type === 'text') {
     if (hasMultiText) { applyMergedPromptToTarget(String(targetId)); return }
     const prev: any = (node as any)?.data?.llmInfo || {}
-    const t = texts[0]
-    if (t) updateNodeData(targetId, { llmInfo: { ...prev, prompt: t, time: Date.now() } } as any)
+    if (linkedText) updateNodeData(targetId, { llmInfo: { ...prev, prompt: linkedText, time: Date.now() } } as any)
     return
   }
+  const images = edges.value.filter(edge => edge.target === targetId)
+    .map(edge => findNode(edge.source)).filter(source => source?.type === 'image')
+    .map(source => String(source?.data?.resultUrl || source?.data?.content || '').trim()).filter(Boolean)
   if ((node as any)?.type === 'image') {
     const prev: any = (node as any)?.data?.imgGenInfo || {}
     const normalizedRefs = mergeBaseImageRefs(orderConnectedRefs(images, prev.referenceImages, uploadedImages(targetId)), {
@@ -7482,8 +7414,7 @@ function syncConnectedDataToNode(targetId: string) {
     const patch: any = { imgGenInfo: { ...prev, time: Date.now() } }
     if (normalizedRefs.length || prev.linkedImages?.length) patch.imgGenInfo.referenceImages = normalizedRefs
     if (imgActiveNodeId.value === targetId && uploadedImages(targetId).length) imgRefImages.value = normalizedRefs
-    const t = texts[0]
-    if (t && !hasMultiText) patch.imgGenInfo.prompt = t
+    if (linkedText && !hasMultiText) patch.imgGenInfo.prompt = linkedText
     updateNodeData(targetId, patch as any)
     if (hasMultiText) applyMergedPromptToTarget(String(targetId))
     return
@@ -7494,9 +7425,8 @@ function syncConnectedDataToNode(targetId: string) {
       setVideoImages(restoreVideoImages(images, node.data, videoInputType.value))
     }
     if (String(prev?.mode || '') === 'wan2.6') return
-    const t = texts[0]
-    if (t && !hasMultiText) {
-      const newVideoGenInfo = { ...prev, prompt: t, time: Date.now() }
+    if (linkedText && !hasMultiText) {
+      const newVideoGenInfo = { ...prev, prompt: linkedText, time: Date.now() }
       updateNodeData(targetId, { videoGenInfo: newVideoGenInfo } as any)
       try { safeSendCanvasCollabEvent('node_update', { id: targetId, patch: { data: { videoGenInfo: newVideoGenInfo } } }) } catch {}
     }
@@ -8323,6 +8253,8 @@ const nodeCallbacks = useNodeCallbacks({
 })
 
 const nodeTypes = createNodeTypes({
+  getMediaToolState,
+  canExpandImage: () => !!imageExpansion.value,
   callbacks: nodeCallbacks,
   registerNodeEl,
   getUserId: () => String(authStore.userInfo?.id || ''),
@@ -8330,7 +8262,10 @@ const nodeTypes = createNodeTypes({
 // The Agent writes through the same incremental collaboration and task paths as manual edits.
 const agentCatalogs = ref<Record<ModelDisplayScene, ModelDisplayConfig[]>>({ chat: [], image: [], video: [] })
 const agentModelsLoading = ref(false)
-const agentModelOptions = computed(() => agentCatalogs.value.chat.map(item => ({ label: item.displayName || item.model, value: item.model })))
+const agentModelOptions = computed(() => agentCatalogs.value.chat.map(item => ({
+  label: item.displayName || item.model, value: item.model,
+  vision: item.capabilities?.isMultimodal === true || item.capabilities?.isArbitraryMultimodal === true,
+})))
 const agentSelectedCount = computed(() => (nodes.value as any[]).filter(node => node.selected).length)
 const agentObservedNodes = new Map<string, string>()
 const agentCreatedNodes = new Set<string>()
@@ -8351,7 +8286,10 @@ function agentWriteData(id: string, patch: Record<string, any>) {
 }
 function agentModelFor(type: 'text' | 'image' | 'video', requested: string | undefined, previous: string) {
   const options = agentCatalogs.value[type === 'text' ? 'chat' : type]
-  const value = requested || (options.some(item => item.model === previous) ? previous : options[0]?.model)
+  const available = options.map(item => item.model)
+  const value = requested || (available.includes(previous) ? previous
+    : type === 'text' ? defaultTextModel(available)
+    : type === 'image' ? defaultImageModel(available) : available[0])
   const config = options.find(item => item.model === value)
   if (!config) throw new Error('该生成模型未启用，请在模型配置中检查')
   return config
@@ -8363,22 +8301,31 @@ async function runAgentGeneration(id: string, input: { prompt: string; model?: s
   const data = node?.data || {}
   const canvasId = context.canvasId
   const imageRefs = getConnectedImageRefs(id)
+  const mentioned = mentionedMaterials(context.mentions, sourceId => {
+    const source = findNode(sourceId) as any
+    if (!source || agentObservedNodes.get(sourceId) !== canvasAgentNodeFingerprint(source)) throw new Error('引用素材已发生变化，请重新发送指令')
+    return source
+  }, id)
+  if (node.type === 'text' || node.type === 'music') {
+    input = { ...input, prompt: resolveMentionPrompt(input.prompt, mentioned, []) }
+  }
   if (node.type === 'text') {
-    const config = agentModelFor('text', input.model, String(data.llmInfo?.model || llmModel.value))
+    const config = agentModelFor('text', input.model, String(data.llmInfo?.model || ''))
     await llmApi.send(id, config.model, input.prompt, canvasId, { requireOutput: true, propagateText: false, isCurrent: () => agentIdentity().userId === context.userId && agentIdentity().canvasId === canvasId })
   } else if (node.type === 'image') {
     const info = data.imgGenInfo || {}
     const config = agentModelFor('image', input.model, String(info.mode || ''))
-    const request = buildCanvasAgentImageRequest({ nodeId: id, model: config.model, prompt: input.prompt, nodeData: data, imageRefs })
+    const request = buildCanvasAgentImageRequest({ nodeId: id, model: config.model, prompt: input.prompt, nodeData: data, imageRefs, mentioned, maxRefImages: config.capabilities?.maxRefImages })
     ensureGenerationNodeObserved(id, 'image')
     await imageApi.send(id, request.prompt, config.model, request.scale, request.size, request.referenceImages, canvasId, { ...request.options, propagateImage: false })
   } else if (node.type === 'video') {
     const config = agentModelFor('video', input.model, String(data.videoGenInfo?.mode || ''))
-    const payload = buildCanvasAgentVideoRequest({ model: config.model, config, nodeData: data, prompt: input.prompt, imageRefs, videoRefs: getConnectedVideoRefs(id), audioRefs: getConnectedMusicRefs(id), resetModelParameters: agentCreatedNodes.has(id) || config.model !== data.videoGenInfo?.mode })
+    const payload = buildCanvasAgentVideoRequest({ model: config.model, config, nodeData: data, prompt: input.prompt, imageRefs, mentioned, videoRefs: getConnectedVideoRefs(id), audioRefs: getConnectedMusicRefs(id), resetModelParameters: agentCreatedNodes.has(id) || config.model !== data.videoGenInfo?.mode })
     agentWriteData(id, payload.nodeDataPatch)
     ensureGenerationNodeObserved(id, 'video')
     await videoApi.sendBuilt(id, { mode: payload.mode, body: payload.body, catalogModel: payload.catalogModel }, canvasId)
   } else if (node.type === 'music') {
+    if (!platformTools.value) throw new Error('暂未开放')
     const info = data.musicGenInfo || {}
     const startingId = `agent:${context.runId}:${context.actionId}`
     const title = String(info.title || data.title || '画布配乐')
@@ -8472,12 +8419,14 @@ const agentExecutor = createCanvasAgentExecutor({
 })
 const canvasAgent = useCanvasAgent({
   getIdentity: agentIdentity,
+  getModelIds: () => agentModelOptions.value.map(option => option.value),
   executor: agentExecutor,
   assertReady: assertAgentReady,
-  getContext: () => {
+  confirmReferenceChanges: changes => window.confirm(`助手准备改动引用的原节点\n\n${changes.join('\n')}\n\n确定继续吗？`),
+  getContext: mentions => {
     agentObservedNodes.clear()
     nodes.value.forEach(node => rememberAgentNode(node.id))
-    return buildCanvasAgentContext(nodes.value as any[], edges.value as any[])
+    return buildCanvasAgentContext(nodes.value as any[], edges.value as any[], mentions)
   },
   refreshBalance: () => scheduleBalanceRefresh(),
 })
@@ -8500,10 +8449,6 @@ watch([agentOpen, () => agentIdentity().userId], async ([opened]) => {
   } catch (error) {
     if (loadEpoch === agentCatalogEpoch) { agentCatalogs.value = { chat: [], image: [], video: [] }; ms.error(error instanceof Error ? error.message : '读取助手模型失败') }
   } finally { if (loadEpoch === agentCatalogEpoch) agentModelsLoading.value = false }
-})
-watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
-  if (agentHistoryLoading.value || agentModelsLoading.value || agentBusy.value) return
-  if (!agentCatalogs.value.chat.some(item => item.model === agentModel.value)) agentModel.value = agentCatalogs.value.chat.find(item => item.model === llmModel.value)?.model || agentCatalogs.value.chat[0]?.model || ''
 })
 </script>
 
@@ -8623,6 +8568,7 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
       <CanvasTopBar
         :agent-visible="agentOpen"
         @toggle-agent="agentOpen = !agentOpen"
+        @open-history-manager="openHistoryManager"
         :title="canvasTitle"
         :editing="editingCanvasTitle"
         :project-id="currentProjectId"
@@ -8670,6 +8616,7 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
         :model="agentModel"
         :models="agentModelOptions"
         :selected-count="agentSelectedCount"
+        :nodes="nodes"
         :readonly="editingDisabled || isShareView"
         @close="agentOpen = false"
         @send="canvasAgent.send"
@@ -8719,10 +8666,12 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
         @snapshot="onVideoSnapshot"
       />
     </Teleport>
-    <CanvasWalletModal :show="walletModalShow" @update:show="(v:boolean)=>walletModalShow=v" />
+    <CanvasWalletModal v-if="platformTools" :show="walletModalShow" @update:show="(v:boolean)=>walletModalShow=v" />
     <CanvasSideToolbar
+      :platform-tools="platformTools"
       :is-pan-mode="isPanMode"
       :space-pressed="spacePressed"
+      :has-templates="templateList.length > 0"
       @add-text="addTextNodeCenter"
       @add-video-to-text="addVideoToTextNodes"
       @add-image-to-text="addImageToTextNodes"
@@ -8735,7 +8684,6 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
       @add-music="addMusicNodeCenter"
       @open-template-gallery="openTemplateGallery"
       @open-asset-manager="() => openAssetManager(null, null)"
-      @open-history-manager="openHistoryManager"
       @add-comment="addCommentNodeCenter"
       @toggle-pan-mode="isPanMode = !isPanMode"
       :layer-panel-visible="layerPanelVisible"
@@ -8754,7 +8702,6 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
     <CanvasTemplateGalleryModal
       :show="templateGalleryVisible"
       :templates="templateList"
-      :loading="templateLoading"
       @update:show="(v:boolean)=>templateGalleryVisible=v"
       @select-template="onSelectTemplate"
     />
@@ -8770,7 +8717,11 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
     <CanvasHistory :show="historyVisible" :canvasId="String(currentCanvasId||'')" @update:show="(v:boolean)=>historyVisible=v" @restore="(snap)=>collabRef.restoreFromSnapshot(snap.state)" />
     <HistoryManager :show="historyManagerVisible" @update:show="(v:boolean)=>historyManagerVisible=v" @create="onCreateFromHistory" />
     <ImageAnglePanel :show="imageAngleVisible" :value="imageAngleValue" :image-url="imageAngleImageUrl" @update:show="setImageAngleVisible" @update:value="updateImageAngleValue" @confirm="onImageAngleConfirm" />
-    <ImageCropperModal :show="cropperVisible" :src="cropperSource" :title="cropperTitle" :mode="cropperMode" @update:show="(v:boolean)=>cropperVisible=v" @confirm="onCropConfirm" />
+    <ImageCropperModal
+      :show="cropperVisible" :src="cropperSource" :title="cropperTitle" :mode="cropperMode"
+      :expand-qualities="imageExpansion?.qualities" :expand-ratios="imageExpansion?.ratios"
+      @update:show="(v:boolean)=>cropperVisible=v" @confirm="onCropConfirm"
+    />
     <ImageSplitModal :show="splitterVisible" :src="splitterSource" :title="splitterTitle" @update:show="(v:boolean)=>splitterVisible=v" @confirm="onSplitConfirm" />
     <ImageCollageModal :show="collageVisible" :images="collageImages" :initial-state="collageInitialState" @update:show="(v:boolean)=>collageVisible=v" @confirm="onCollageConfirm" />
     <ImageWatermarkModal :show="watermarkModalVisible" :src="watermarkModalSrc" :node-id="watermarkModalNodeId" @update:show="(v:boolean)=>watermarkModalVisible=v" @confirm="onWatermarkConfirm" />
@@ -8795,6 +8746,7 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
     <CommentsPanel :show="commentsVisible" :canvasId="String(currentCanvasId||'')" :existingNodeIds="commentNodeIds" @update:show="(v:boolean)=>commentsVisible=v" @locate="onLocateThread" @locateNode="onLocateNode" />
 
     <CanvasContextMenus
+      :platform-tools="platformTools"
       :menu-visible="menuVisible"
       :menu-pos="menuPos"
       :node-menu-visible="nodeMenuVisible"
@@ -8891,7 +8843,7 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
         :activeId="imgActiveNodeId"
         :readonly="editingDisabled || isShareView"
         :uploading-slot="uploadingSlots[imgActiveNodeId]"
-        @upload-images="uploadPanelImages('image', $event)"
+        @upload-images="uploadPanelReferences('image', $event)"
         :pos="null"
         :prompt="imgPrompt"
         :mode="imgMode"
@@ -8951,7 +8903,9 @@ watch([agentHistoryLoading, agentModelsLoading, agentModelOptions], () => {
         :activeId="videoActiveNodeId"
         :readonly="editingDisabled || isShareView"
         :uploading-slot="uploadingSlots[videoActiveNodeId]"
-        @upload-images="uploadPanelImages('video', $event)"
+        @upload-images="uploadPanelReferences('video', $event)"
+        @upload-media="uploadPanelReferences('video', $event)"
+        @preview-video="openVideoPreview"
         :pos="null"
         :headImage="videoHeadImage"
         :tailImage="videoTailImage"

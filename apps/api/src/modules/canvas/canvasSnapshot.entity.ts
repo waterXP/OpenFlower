@@ -1,6 +1,7 @@
 import { Entity, PrimaryGeneratedColumn, Column, Index, CreateDateColumn } from 'typeorm';
 
 @Entity('canvas_snapshots')
+@Index('IDX_canvas_snapshots_canvas_createdAt', ['canvasId', 'createdAt'])
 export class CanvasSnapshotEntity {
   @PrimaryGeneratedColumn()
   id: number;

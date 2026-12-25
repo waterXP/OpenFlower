@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { showErrorOnce } from '@/utils/request/feedback'
 import { isModelsellSupplierSwitching } from '@/composables/useModelsellSuppliers'
+import { useCreationSubmit } from '@/composables/useCreationSubmit'
 import { accountFeatures } from '@/constants/accountFeatures'
 import { ref, watchEffect, computed, reactive, watch, provide } from 'vue'
 import CreationStudioShell from '@/components/creation/CreationStudioShell.vue'
@@ -118,7 +120,10 @@ const formState = reactive<Omit<lumaVideo.lumaBody, 'cnPrompt' | 'enPrompt' | 'm
   }
 
 })
-const createTask = async () => {
+const { submitting, submitDisabled, submitError, submit, markAccepted } = useCreationSubmit<'video'>()
+const createTask = () => submit('video', submitVideo, '视频任务提交失败，请稍后重试')
+
+async function submitVideo() {
   if (isModelsellSupplierSwitching()) return window.$message?.warning('请等待供应商切换完成')
 
   if (!selectedVideoModelId.value) {
@@ -136,18 +141,12 @@ const createTask = async () => {
   } else if (!formState.user_prompt) {
     return window.$message?.error("请输入创意描述")
   }
-  // return console.log('data', {
-  // 	...formState,
-  // 	user_prompt: formState.user_prompt,
-  // 	video_url: pageState.activeVideo?.video_url,
-  // 	expand_prompt: pageState.activeVideo?.user_prompt,
-  // })
   const submission = resolveVideoModelSubmission(selectedVideoModelId.value, !!formState.image_url, selectedVideoConfig.value?.capabilities)
   const submitModel = submission.mode === 'sora2Model' ? sora2ModelVersion.value : submission.model
   const genericPayload = usesGenericVideoPanel.value
     ? buildGenericVideoPayload(genericVideoCapabilities.value, genericVideoForm.value)
     : {}
-  const resp = await AiLumaVideoApi.add({
+  const payload = {
     ...formState,
     ...(usesGenericVideoPanel.value ? { image_url: undefined, image_tail: undefined } : {}),
     ...genericPayload,
@@ -159,9 +158,22 @@ const createTask = async () => {
     mode: submission.mode,
     model: submitModel,
     catalogModel: selectedVideoModelId.value,
-  })
+  }
+  // Users can edit the next prompt while the previous task is entering the queue.
+  let edited = false
+  const stop = watch([formState, genericVideoForm, selectedVideoModelId, activeTab, () => pageState.activeVideo], () => {
+    edited = true
+  }, { deep: true, flush: 'sync', once: true })
+  try {
+    await AiLumaVideoApi.add(payload)
+  } finally {
+    stop()
+  }
+  markAccepted()
   window.$message?.success("添加任务成功!")
-  demoTab.value = "all";
+  demoTab.value = "all"
+  void getList(false)
+  if (edited) return
   formState.user_prompt = ""
   formState.negative_prompt = ""
   formState.image_url = ""
@@ -174,8 +186,6 @@ const createTask = async () => {
   genericVideoForm.value.headImage = ''
   genericVideoForm.value.tailImage = ''
   pageState.activeVideo = undefined
-  console.log("createTask", resp)
-  getList(false)
 }
 
 const queryState = reactive({
@@ -271,7 +281,7 @@ const finalizeDraft = async (item: lumaVideo.lumaInfo) => {
     window.$message?.success('已创建 1080p 正式视频任务，草稿预览仍保留')
     void getList(false)
   } catch (error: any) {
-    window.$message?.error(error?.message || '创建正式视频失败，请稍后重试')
+    showErrorOnce(error?.message || '创建正式视频失败，请稍后重试')
   } finally {
     finalizingDraftIds.value = finalizingDraftIds.value.filter(id => id !== item.id)
   }
@@ -957,11 +967,15 @@ const demoVideos = ref([
       </div>
     </template>
     <template #action>
+      <p v-if="submitError" class="video-submit-error" role="alert">{{ submitError }}</p>
       <div class="video-actions">
-        <button type="button" class="video-action" @click="createTask">
-          <SvgIcon icon="tabler:sparkles" />
-          <span>{{ pageState.activeVideo ? '续长视频' : (usesGenericVideoPanel && genericVideoForm.draft ? '生成 480p 草稿' : '生成视频') }}</span>
-          <small v-if="accountFeatures.personalKey">使用自有KEY</small>
+        <button type="button" class="video-action" :disabled="submitDisabled" :aria-busy="!!submitting" @click="createTask">
+          <span v-if="submitting">提交中…</span>
+          <template v-else>
+            <SvgIcon icon="tabler:sparkles" />
+            <span>{{ pageState.activeVideo ? '续长视频' : (usesGenericVideoPanel && genericVideoForm.draft ? '生成 480p 草稿' : '生成视频') }}</span>
+            <small v-if="accountFeatures.personalKey">使用自有KEY</small>
+          </template>
         </button>
       </div>
     </template>
@@ -1061,8 +1075,10 @@ const demoVideos = ref([
 .wavespeed-video-panel { gap: 0; }
 .video-actions { display: flex; gap: 8px; }
 .video-action { display: flex; width: 100%; min-height: 46px; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; border: 0; border-radius: 6px; color: #080808; background: #edcf83; font-size: 12px; font-weight: 750; cursor: pointer; transition: filter 160ms ease, transform 160ms ease; }
-.video-action:hover { filter: brightness(1.06); }
-.video-action:active { transform: scale(.985); }
+.video-action:disabled { cursor: default; opacity: .72; }
+.video-action:enabled:hover { filter: brightness(1.06); }
+.video-action:enabled:active { transform: scale(.985); }
+.video-submit-error { margin: 0 0 8px; color: #ffaaa3; font-size: 12px; overflow-wrap: anywhere; }
 .video-action small { font-size: 9px; font-weight: 600; opacity: .62; }
 .creation-model-select { padding: 2px 0 12px; border-bottom: 1px solid rgba(255,255,255,.07); }
 .video-mode-tabs { padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.07); }

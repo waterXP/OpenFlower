@@ -2,7 +2,7 @@ import type { Router } from 'vue-router'
 import { useAuthStoreWithout } from '@/store/modules/auth'
 import { ss } from '@/utils/storage'
 import { fetchInviteCodeAPI } from '@/api/user'
-import { isHomePath, normalizeConfiguredRouteName, ROUTE_PATHS } from './paths'
+import { isPlatformPath, isHomePath, normalizeConfiguredRouteName, ROUTE_PATHS } from './paths'
 
 export function setupPageGuard(router: Router) {
 	router.beforeEach(async (to, from) => {
@@ -19,7 +19,6 @@ export function setupPageGuard(router: Router) {
 
 		const protectedPrefixes = [ROUTE_PATHS.projects, '/explore', '/canvas', ROUTE_PATHS.chat, '/draw']
 		const isProtected = to.meta.requiresAuth === true
-			|| to.path === ROUTE_PATHS.image
 			|| protectedPrefixes.some(path => to.path.startsWith(path))
 
 		// 刷新时先恢复会话，避免失效的 token 导致首页与受保护页面循环跳转。
@@ -31,6 +30,11 @@ export function setupPageGuard(router: Router) {
 			}
 		}
 		const signedIn = Boolean(authStore.token && authStore.userInfo.username)
+		if (authStore.userInfo.km && isPlatformPath(to.path)) {
+			window.$message?.info('暂未开放')
+			return { path: ROUTE_PATHS.projects, replace: true }
+		}
+
 		if (isHome && signedIn)
 			return { path: ROUTE_PATHS.projects, query: to.query, replace: true }
 

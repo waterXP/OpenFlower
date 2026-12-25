@@ -2,7 +2,7 @@ import { isSeedance25CanvasMode } from './seedance25Canvas'
 
 export type ReferenceUpload = {
   files: File[]
-  slot: 'ref' | 'head' | 'tail'
+  slot: 'ref' | 'head' | 'tail' | 'video' | 'audio'
   limit: number
 }
 
@@ -27,21 +27,29 @@ type ReferenceNodeData = {
   videoGenInfo?: GenerationInfo
 }
 
+export function uploadedReferenceUrl(value: string) {
+  const result = String(value || '').trim()
+  const url = result.startsWith('/service_file/') ? new URL(result, location.origin).href : result
+  if (!/^https?:\/\//i.test(url)) throw new Error('上传未返回有效的素材地址')
+  return url
+}
+
+export function isReferenceImageFile(type: string, name = '') {
+  return type.startsWith('image/') || (!type && /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(name))
+}
+
 export async function uploadReferenceFiles(files: File[], remaining: number, upload: (file: File) => Promise<string>) {
-  if (!files.length || files.some(file => !file.type.startsWith('image/'))) throw new Error('请选择图片文件')
+  if (!files.length || files.some(file => !isReferenceImageFile(file.type, file.name))) throw new Error('请选择图片文件')
   if (files.length > remaining) throw new Error(`当前还可上传 ${Math.max(0, remaining)} 张图片，请重新选择`)
   const urls: string[] = []
   for (const file of files) {
-    const value = String(await upload(file) || '').trim()
-    const url = value.startsWith('/service_file/') ? new URL(value, location.origin).href : value
-    if (!/^https?:\/\//i.test(url)) throw new Error('上传未返回有效的图片地址')
-    urls.push(url)
+    urls.push(uploadedReferenceUrl(await upload(file)))
   }
   return [...new Set(urls)]
 }
 
 export function referenceUploadPatch(
-  kind: 'image' | 'video', data: ReferenceNodeData, slot: ReferenceUpload['slot'], urls: string[], limit: number,
+  kind: 'image' | 'video', data: ReferenceNodeData, slot: 'ref' | 'head' | 'tail', urls: string[], limit: number,
 ) {
   const key = kind === 'image' ? 'imgGenInfo' : 'videoGenInfo'
   const info = { ...data[key] }

@@ -11,39 +11,54 @@ fail() { printf '\033[1;31m[deploy:error]\033[0m %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'EOF'
 Usage:
+  ./scripts/deploy-openflower.sh --check
   ./scripts/deploy-openflower.sh --full
   ./scripts/deploy-openflower.sh --build-only
   ./scripts/deploy-openflower.sh --upload-only
   ./scripts/deploy-openflower.sh --config-only
 
 Modes:
+  --check        Validate local settings without building or connecting to the server.
   --full         Build, upload release and runtime config, reload PM2, verify and rollback on failure.
   --build-only   Build API/Web/Admin and create the release archive locally.
   --upload-only  Upload an existing archive, switch release, reload PM2 and verify.
   --config-only  Upload runtime config, reload PM2 and verify without changing the release.
 
-The server must already have Node.js 24.20.0, pnpm 12.3.4, PM2, Caddy, MySQL and Redis.
+The server requires Node.js >=24.20.0 <25, pnpm 12.3.4, PM2, a reverse proxy, MySQL and Redis.
 EOF
 }
 
 require_cmd() { command -v "$1" >/dev/null 2>&1 || fail "Missing command: $1"; }
-require_var() { [[ -n "${!1:-}" ]] || fail "Missing required env: $1"; }
 
-validate_runtime_secrets() {
-  node -e '
-    const jwt = (process.env.JWT_SECRET || "").trim();
-    if (/^(?:change[_-]me|replace[_-]with)/i.test(jwt) || jwt.length < 24) process.exit(1);
-  ' || fail "JWT_SECRET must be a non-placeholder secret of at least 24 characters"
-  KEY="$MODELSELL_CREDENTIAL_ENCRYPTION_KEY" node -e '
-    const raw = process.env.KEY || "";
-    if (/CHANGE_ME|replace-with/i.test(raw) || Buffer.from(raw, "base64").length !== 32) process.exit(1);
-  ' || fail "MODELSELL_CREDENTIAL_ENCRYPTION_KEY must be a base64-encoded 32-byte key"
+validate_runtime_secrets() (
+  export NODE_ENV=production JWT_SECRET MODELSELL_CREDENTIAL_ENCRYPTION_KEY
+  export CLIENT_HOME_PATH OPENFLOWER_ADMIN_EMAIL OPENFLOWER_ADMIN_USERNAME OPENFLOWER_ADMIN_PASSWORD
+  export OPENFLOWER_OSS_ENABLED OPENFLOWER_OSS_INTERNAL OPENFLOWER_OSS_REGION OPENFLOWER_OSS_BUCKET
+  export OPENFLOWER_OSS_ACCESS_KEY_ID OPENFLOWER_OSS_ACCESS_KEY_SECRET OPENFLOWER_OSS_ORIGIN OPENFLOWER_CDN_ORIGIN
+  node - "$ROOT_DIR/apps/api/src/config" <<'NODE'
+const { deploymentOss, httpsOrigin } = require(process.argv[2] + '/deployment-oss.ts');
+const { validateRuntimeSecrets } = require(process.argv[2] + '/runtime-security.ts');
+try {
+  httpsOrigin('CLIENT_HOME_PATH', process.env.CLIENT_HOME_PATH);
+  if (/CHANGE_ME|replace-with/i.test(process.env.MODELSELL_CREDENTIAL_ENCRYPTION_KEY)) {
+    throw new Error('MODELSELL_CREDENTIAL_ENCRYPTION_KEY contains a placeholder');
+  }
+  validateRuntimeSecrets();
+  const storage = deploymentOss();
+  if (storage && !storage.cdnOrigin) {
+    console.warn('OPENFLOWER_CDN_ORIGIN 未填，素材链接将使用 OSS 上传域名。私有 Bucket 需要可读的素材域名。');
+  }
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
 }
+NODE
+)
 
 validate_service_host() {
   local key="$1"
   local value="${!key:-}"
-  [[ "$value" =~ ^[A-Za-z0-9._:-]+$ ]] || fail "$key contains unsupported characters: $value"
+  [[ "$value" =~ ^[A-Za-z0-9._:-]+$ ]] || fail "$key contains unsupported characters"
 }
 
 remote_ssh() {
@@ -71,10 +86,21 @@ remote_scp() {
 
 init_context() {
   [[ -f "$DEPLOY_ENV_FILE" ]] || fail "Missing $DEPLOY_ENV_FILE. Copy deploy/.env.deploy.example first."
-  set -a
+  # Keep deployment secrets out of child processes such as the Web/Admin builds.
   # shellcheck disable=SC1090
   source "$DEPLOY_ENV_FILE"
-  set +a
+
+  # Only this invocation uses the project toolchains. Leave login shells unchanged.
+  if [[ -n "${DEPLOY_LOCAL_BIN:-}" ]]; then
+    [[ "$DEPLOY_LOCAL_BIN" == /* && "$DEPLOY_LOCAL_BIN" != *:* ]] || fail "DEPLOY_LOCAL_BIN must be one absolute directory"
+    for tool in node pnpm; do
+      [[ -f "$DEPLOY_LOCAL_BIN/$tool" && -x "$DEPLOY_LOCAL_BIN/$tool" ]] || fail "DEPLOY_LOCAL_BIN is missing executable $tool"
+    done
+    export PATH="$DEPLOY_LOCAL_BIN:$PATH"
+  fi
+  if [[ -n "${DEPLOY_REMOTE_BIN:-}" ]]; then
+    [[ "$DEPLOY_REMOTE_BIN" =~ ^/[a-zA-Z0-9_./+-]+$ ]] || fail "DEPLOY_REMOTE_BIN must be one absolute directory without shell characters"
+  fi
 
   # Normalize existing deployment configuration to the current runtime keys.
   OPENFLOWER_CORS_ORIGINS="${OPENFLOWER_CORS_ORIGINS-${OPENMOSAIC_CORS_ORIGINS-}}"
@@ -95,9 +121,21 @@ init_context() {
   DEPLOY_KEEP_RELEASES="${DEPLOY_KEEP_RELEASES:-5}"
   PUBLIC_API_BASE="${PUBLIC_API_BASE:-/api}"
 
-  for key in DEPLOY_HOST DEPLOY_REMOTE_DIR DEPLOY_PM2_APP_NAME DB_HOST DB_PORT DB_DATABASE DB_USER DB_PASS REDIS_HOST REDIS_PORT JWT_SECRET MODELSELL_CREDENTIAL_ENCRYPTION_KEY; do
-    require_var "$key"
+  local key missing=()
+  for key in DEPLOY_HOST DEPLOY_REMOTE_DIR DEPLOY_PM2_APP_NAME CLIENT_HOME_PATH DB_HOST DB_PORT DB_DATABASE DB_USER DB_PASS REDIS_HOST REDIS_PORT JWT_SECRET MODELSELL_CREDENTIAL_ENCRYPTION_KEY; do
+    [[ -n "${!key:-}" ]] || missing+=("$key")
   done
+  if [[ "${OPENFLOWER_OSS_ENABLED:-}" == true ]]; then
+    for key in OPENFLOWER_OSS_REGION OPENFLOWER_OSS_BUCKET OPENFLOWER_OSS_ACCESS_KEY_ID OPENFLOWER_OSS_ACCESS_KEY_SECRET; do
+      [[ -n "${!key:-}" ]] || missing+=("$key")
+    done
+  fi
+  [[ "${#missing[@]}" == 0 ]] || fail "缺少配置项 ${missing[*]}"
+  [[ "$DB_DATABASE" =~ ^[a-zA-Z0-9_]{1,64}$ ]] || fail "DB_DATABASE must contain 1-64 letters, digits or underscores"
+  for key in DEPLOY_PORT DEPLOY_APP_PORT DB_PORT REDIS_PORT; do
+    [[ "${!key}" =~ ^[0-9]{1,5}$ ]] && (( 10#${!key} >= 1 && 10#${!key} <= 65535 )) || fail "$key must be a port between 1 and 65535"
+  done
+  CLIENT_HOME_PATH="${CLIENT_HOME_PATH%/}"
 
   BUILD_DIR="$ROOT_DIR/build/openflower"
   ARCHIVE_NAME="openflower-release.tar.gz"
@@ -129,9 +167,11 @@ write_runtime_env() {
   local keys=(
     NODE_ENV PORT DB_HOST DB_PORT DB_DATABASE DB_USER DB_PASS DB_SYNC MYSQL_CONNECTION_LIMIT MYSQL_CONNECT_TIMEOUT MYSQL_QUEUE_LIMIT MYSQL_SLOW_QUERY_MS
     REDIS_HOST REDIS_PORT REDIS_USER REDIS_PASSWORD JWT_SECRET JWT_EXPIRESIN CLIENT_HOME_PATH OPENFLOWER_CORS_ORIGINS OPENFLOWER_SWAGGER_ENABLED
-    OPENFLOWER_ADMIN_EMAIL OPENFLOWER_ADMIN_PASSWORD OPENMOSAIC_CORS_ORIGINS OPENMOSAIC_SWAGGER_ENABLED OPENMOSAIC_ADMIN_EMAIL OPENMOSAIC_ADMIN_PASSWORD
-    OPENFLOWER_TURNSTILE_SITE_KEY OPENFLOWER_TURNSTILE_SECRET_KEY
+    OPENFLOWER_ADMIN_EMAIL OPENFLOWER_ADMIN_USERNAME OPENFLOWER_ADMIN_PASSWORD
+    OPENMOSAIC_CORS_ORIGINS OPENMOSAIC_SWAGGER_ENABLED OPENMOSAIC_ADMIN_EMAIL OPENMOSAIC_ADMIN_PASSWORD
+    OPENFLOWER_TURNSTILE_ENABLED OPENFLOWER_TURNSTILE_HOSTNAMES OPENFLOWER_TURNSTILE_SITE_KEY OPENFLOWER_TURNSTILE_SECRET_KEY
     OPENFLOWER_PRIVATE_MEDIA_DIR OPENFLOWER_MEDIA_ORIGIN
+    OPENFLOWER_OSS_ENABLED
     ALIYUN_CAPTCHA_ACCESS_KEY_ID ALIYUN_CAPTCHA_ACCESS_KEY_SECRET ALIYUN_CAPTCHA_SCENE_ID ALIYUN_CAPTCHA_ENDPOINT
     KM_API_BASE_URL KM_DINGTALK_CLIENT_ID KM_DINGTALK_REDIRECT_URI KM_REGISTER_URL KM_RESET_URL
     MODELSELL_CREDENTIAL_ENCRYPTION_KEY MODELSELL_SSO_BASE_URL MODELSELL_SSO_CLIENT_SECRET OPENFLOWER_MODELSELL_ORIGINS OPENFLOWER_MODELSELL_AGENT_ORIGINS
@@ -141,6 +181,8 @@ write_runtime_env() {
   PORT="$DEPLOY_APP_PORT"
   NODE_ENV=production
   DB_SYNC=false
+  OPENFLOWER_CORS_ORIGINS="${OPENFLOWER_CORS_ORIGINS:-${CLIENT_HOME_PATH:-}}"
+  OPENFLOWER_MEDIA_ORIGIN="${OPENFLOWER_MEDIA_ORIGIN:-${CLIENT_HOME_PATH:-}}"
   # Config-only releases and rollbacks may still run the previous API version.
   OPENMOSAIC_CORS_ORIGINS="${OPENFLOWER_CORS_ORIGINS-}"
   OPENMOSAIC_SWAGGER_ENABLED="${OPENFLOWER_SWAGGER_ENABLED-}"
@@ -156,9 +198,21 @@ write_runtime_env() {
   fi
   # Keep an existing binding set by PM2 when upgrading a legacy configuration.
   if [[ -n "${OPENFLOWER_BIND_HOST:-}" ]]; then keys+=(OPENFLOWER_BIND_HOST); fi
+  if [[ "${OPENFLOWER_OSS_ENABLED:-}" == true ]]; then
+    keys+=(OPENFLOWER_OSS_INTERNAL OPENFLOWER_OSS_REGION OPENFLOWER_OSS_BUCKET OPENFLOWER_OSS_ACCESS_KEY_ID OPENFLOWER_OSS_ACCESS_KEY_SECRET OPENFLOWER_OSS_ORIGIN OPENFLOWER_CDN_ORIGIN)
+  fi
   for key in "${keys[@]}"; do
-    KEY="$key" VALUE="${!key:-}" node -e \
-      'process.stdout.write(`${process.env.KEY}=${JSON.stringify(process.env.VALUE || "")}\n`)' >> "$target"
+    KEY="$key" VALUE="${!key:-}" node -e '
+      // dotenv preserves JSON escapes for quotes and backslashes. Keep such passwords literal.
+      const value = process.env.VALUE || "";
+      let encoded = JSON.stringify(process.env.VALUE || "");
+      if (/["\\]/.test(value)) {
+        const quote = ["\x27", "\x60"].find(q => !value.includes(q));
+        if (!quote || /[\r\n]/.test(value)) throw new Error("Unsupported quoting in " + process.env.KEY);
+        encoded = quote + value + quote;
+      }
+      process.stdout.write(`${process.env.KEY}=${encoded}\n`);
+    ' >> "$target"
   done
   # dotenv keeps backslashes in double-quoted JSON. Quote the compact JSON once instead.
   if [[ -n "${KM_MODEL_PREFERENCES:-}" ]]; then
@@ -239,9 +293,19 @@ EOF
 run_remote_deploy() {
   local apply_release="$1"
   local install_env="$2"
-  remote_ssh "REMOTE_DIR='$DEPLOY_REMOTE_DIR' PM2_APP_NAME='$DEPLOY_PM2_APP_NAME' APP_PORT='$DEPLOY_APP_PORT' ARCHIVE_PATH='$REMOTE_ARCHIVE' ENV_PATH='$REMOTE_ENV' RELEASE_ID='$RELEASE_ID' APPLY_RELEASE='$apply_release' INSTALL_ENV='$install_env' HEALTH_PATH='$DEPLOY_HEALTH_PATH' HEALTH_TIMEOUT='$DEPLOY_HEALTH_TIMEOUT' KEEP_RELEASES='$DEPLOY_KEEP_RELEASES' bash -s" <<'REMOTE_SCRIPT'
+  remote_ssh "REMOTE_DIR='$DEPLOY_REMOTE_DIR' REMOTE_BIN='${DEPLOY_REMOTE_BIN:-}' PM2_APP_NAME='$DEPLOY_PM2_APP_NAME' APP_PORT='$DEPLOY_APP_PORT' ARCHIVE_PATH='$REMOTE_ARCHIVE' ENV_PATH='$REMOTE_ENV' RELEASE_ID='$RELEASE_ID' APPLY_RELEASE='$apply_release' INSTALL_ENV='$install_env' HEALTH_PATH='$DEPLOY_HEALTH_PATH' HEALTH_TIMEOUT='$DEPLOY_HEALTH_TIMEOUT' KEEP_RELEASES='$DEPLOY_KEEP_RELEASES' bash -s" <<'REMOTE_SCRIPT'
 set -Eeuo pipefail
 trap 'rm -f "$ARCHIVE_PATH" "$ENV_PATH"' EXIT
+
+if [[ -n "${REMOTE_BIN:-}" ]]; then
+  for tool in node pnpm pm2; do
+    if [[ ! -f "$REMOTE_BIN/$tool" || ! -x "$REMOTE_BIN/$tool" ]]; then
+      echo "DEPLOY_REMOTE_BIN is missing executable $tool" >&2
+      exit 1
+    fi
+  done
+  export PATH="$REMOTE_BIN:$PATH"
+fi
 
 RELEASES_DIR="$REMOTE_DIR/releases"
 CURRENT_LINK="$REMOTE_DIR/current"
@@ -392,12 +456,16 @@ full_deploy() {
 main() {
   init_context
   case "${1:-}" in
+    --check)
+      write_runtime_env /dev/null
+      log "本地配置检查通过，未连接服务器或云服务"
+      ;;
     --full) full_deploy ;;
     --build-only) build_package ;;
     --upload-only) upload_release ;;
     --config-only) upload_config ;;
     -h|--help) usage ;;
-    *) usage; fail "Choose --full, --build-only, --upload-only or --config-only" ;;
+    *) usage; fail "Choose --check, --full, --build-only, --upload-only or --config-only" ;;
   esac
 }
 

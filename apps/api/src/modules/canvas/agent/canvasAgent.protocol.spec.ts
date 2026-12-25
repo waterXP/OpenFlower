@@ -86,3 +86,13 @@ describe('canvas Agent action validation', () => {
     }
   });
 });
+
+it('binds unique mention tokens to real typed nodes in the current prompt and drops extra fields', () => {
+  const turn = (mentions: unknown[]) => normalizeCanvasAgentTurn({ canvasId: 'c1', prompt: '参考@图片1 @文本1', context: { ...context, mentions } });
+  const image = { token: '@图片1', nodeId: 'n1' };
+  const text = { token: '@文本1', nodeId: 'n2' };
+  expect(turn([{ ...image, url: 'private' }, text]).context.mentions).toEqual([image, text]);
+  for (const invalid of [image, { ...text, nodeId: 'unknown' }, { ...text, token: '@文本2' }, { ...text, nodeId: 'n1' }]) {
+    expect(() => turn([image, invalid])).toThrow(BadRequestException);
+  }
+});

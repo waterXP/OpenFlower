@@ -31,6 +31,17 @@ function panel(overrides: Record<string, any> = {}) {
 }
 
 describe('Seedance 2.5 canvas request', () => {
+  it('hides the focus control when unsupported and keeps ordinary reference uploads', async () => {
+    const view = panel()
+    expect(view.find('.focus-pick-btn').exists()).toBe(true)
+    const option = { label: 'Seedance 2.5', value: 'seedance-2.5' }
+    await view.setProps({ modelOptions: [{ ...option, capabilities: { ...seedance25VideoCapabilities, supportsFocusEdit: false } }] })
+    expect(view.find('.focus-pick-btn').exists()).toBe(false)
+    expect(view.find('reference-image-upload-stub').exists()).toBe(true)
+    await view.setProps({ modelOptions: [{ ...option, capabilities: { ...seedance25VideoCapabilities, channel: 'km' } }] })
+    expect(view.find('.focus-pick-btn').exists()).toBe(false)
+  })
+
   it('previews local references on the page origin and submits their stored URLs', () => {
     const page = 'http://127.0.0.1:12002'
     const stored = 'http://localhost:12002'

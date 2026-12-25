@@ -1,3 +1,4 @@
+import { assertPlatformToolAllowed } from '../auth/km-billing';
 import { downloadPublicImage, downloadPublicMedia } from '@/common/utils/publicHttpTarget';
 import { resolveMediaPayer } from '@/modules/team/mediaPayer';
 import { Readable } from 'stream';
@@ -174,6 +175,7 @@ export class PicWishService {
   }
 
   async modifyPic(req: Request, jsonData, type) {
+    assertPlatformToolAllowed(req);
     if (type === 'inpaint' && jsonData?.layerDecomposition) {
       throw new HttpException('图层拆分请通过图片生成任务提交，以保留全部图层', HttpStatus.BAD_REQUEST);
     }
@@ -1204,6 +1206,7 @@ ${userInstr}
       canvasId?: string;
     },
   ) {
+    assertPlatformToolAllowed(req);
     let result: any = null;
     const normalizeHorizontal = (val: number) => {
       const raw = ((val % 360) + 360) % 360;
@@ -1312,6 +1315,7 @@ ${userInstr}
       generate_num?: number;
     },
   ) {
+    assertPlatformToolAllowed(req);
     try {
       await this.userConcurrencyService.assertCanStartTask(req.user.id);
       const f = String(params?.title || '')
@@ -1556,6 +1560,7 @@ ${userInstr}
       canvasId?: string;
     },
   ) {
+    assertPlatformToolAllowed(req);
     try {
       await this.userConcurrencyService.assertCanStartTask(req.user.id);
       const imageUrl = String(body?.imageUrl || '').trim();

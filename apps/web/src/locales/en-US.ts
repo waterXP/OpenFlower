@@ -492,6 +492,9 @@ export default {
       upload: 'Upload',
       download: 'Download',
       hd: 'HD',
+      videoEnhance: 'Upscale',
+      videoEnhanceHint: 'Create a higher-resolution copy of this video. Charged separately.',
+      videoEnhanceGuide: 'Upload or generate a video first, then choose Upscale and select the target resolution in the node toolbar.',
       upscale2x: 'Upscale 2x',
       upscale4x: 'Upscale 4x',
       segment: 'Segment',
@@ -617,6 +620,8 @@ export default {
     },
     collage: {
       ratio: 'Ratio',
+      addHint: 'To add images, return to the canvas and connect image nodes to the Collage node.',
+      loadFailed: 'Image failed to load. Check the original image and reopen the collage.',
     },
     split: {
       title: 'Split Image',

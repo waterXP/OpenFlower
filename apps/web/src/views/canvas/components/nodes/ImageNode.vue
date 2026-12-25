@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { NodeResizer } from '@vue-flow/node-resizer'
+import CanvasNodeToolbar from '../toolbar/CanvasNodeToolbar.vue'
 import { Handle, Position } from '@vue-flow/core'
-import { ref, computed, watch, inject, type Ref } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { NPopover, NTooltip } from 'naive-ui'
 import { t } from '@/locales'
 import { useAuthStore } from '@/store'
@@ -9,7 +10,7 @@ import { uploadFileDirect } from '@/api/directUpload'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { downloadCanvasImage } from '@/views/canvas/utils/downloadMedia'
 
-const props = defineProps<{ id: string; data: any; selected: boolean; selectedCount?: number; editable: boolean; hidden?: boolean; registerNodeEl?: (id: string, el: Element | null) => void }>()
+const props = defineProps<{ id: string; data: any; platformTools?: boolean; canExpand?: boolean; toolPending?: boolean; selected: boolean; editable: boolean; hidden?: boolean; registerNodeEl?: (id: string, el: Element | null) => void }>()
 const emit = defineEmits<{
   (e: 'start-edit-title'): void
   (e: 'commit-edit-title', ev: FocusEvent): void
@@ -92,10 +93,6 @@ function pointToContainerStyle(px: number, py: number) {
 }
 
 
-// Inject temporary watermark pending state from parent canvas
-const watermarkPendingNodeIds = inject<Ref<Set<string>>>('watermarkPendingNodeIds', ref(new Set()))
-const isWatermarkPending = computed(() => watermarkPendingNodeIds.value.has(props.id))
-
 function isOssLikeUrl(url: string) {
   if (!url || typeof url !== 'string') return false
   if (url.includes('x-oss-process=')) return true
@@ -146,12 +143,14 @@ async function directUploadToConfiguredStorage(file: File) {
   }
 }
 const images = computed<string[]>(() => Array.isArray((props.data||{}).contentImages) ? (props.data||{}).contentImages : [])
+const imageIdle = computed(() => !localUploading.value && !props.toolPending && !props.data?.isLoading && !props.data?.uploading)
+const showPlatformTools = computed(() => props.platformTools && imageIdle.value && !!String(props.data?.content || '').trim())
+const showExpand = computed(() => props.canExpand && imageIdle.value && !!String(props.data?.content || images.value[props.data?.primaryIndex] || images.value[0] || '').trim())
 const otherImages = computed<string[]>(() => images.value.filter(u => u !== (props.data||{}).content).slice(0, 3))
 const originalSrc = computed(() => previewMediaUrl(props.data?.content) || '')
 const mainThumb = computed(() => toThumb(originalSrc.value, 480))
 const otherThumbs = computed(() => otherImages.value.map(u => toThumb(previewMediaUrl(u) || '', 240)))
 const mainSrc = ref('')
-const showSelectedToolbar = computed(() => props.selectedCount == null || props.selectedCount <= 1)
 const progressPercent = computed(() => {
   const p = (props.data||{}).progress
   if (typeof p === 'number') {
@@ -470,8 +469,7 @@ const inpaintConfirmedDisplayRect = computed<InpaintDragRect | null>(() => {
   <div class="group node-card relative w-full min-h-[60px] h-full box-border bg-white dark:bg-[#181818] border rounded-lg shadow-md hover:shadow-lg p-0 flex flex-col gap-0 transition-shadow duration-200"
     :class="[selected ? 'border-[#666666] shadow-[0_0_10px_rgba(102,102,102,0.3)]' : 'border-[#e5e7eb] dark:border-[#333]']"
     :ref="el => registerNodeEl && registerNodeEl(id, el as any)">
-    <div v-if="selected && showSelectedToolbar" class="absolute -top-16 left-0 w-full flex items-center justify-center pointer-events-none z-50">
-      <div class="pointer-events-auto flex flex-nowrap items-center gap-1 px-2 py-1 bg-white dark:bg-[#181818] text-gray-700 dark:text-gray-200 border border-[#e5e7eb] dark:border-[#333] rounded-lg shadow-xl whitespace-nowrap animate-slide-up">
+    <CanvasNodeToolbar v-if="selected">
         <NTooltip trigger="hover" placement="bottom">
           <template #trigger>
             <button class="px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 hover:text-[#edcf83] transition-colors cursor-pointer flex items-center gap-1" @click.stop="emit('preview-image', (images.length ? images : [ (data||{}).content ]))">
@@ -489,7 +487,7 @@ const inpaintConfirmedDisplayRect = computed<InpaintDragRect | null>(() => {
           {{ t('canvas.nodes.download') }}
         </NTooltip>
         <div class="w-[1px] h-4 bg-gray-200 dark:bg-gray-700 mx-0.5"></div>
-        <NPopover trigger="hover" placement="bottom" :show-arrow="false" style="padding: 0; background: transparent; border: none; box-shadow: none;">
+        <NPopover v-if="showPlatformTools" trigger="hover" placement="bottom" :show-arrow="false" style="padding: 0; background: transparent; border: none; box-shadow: none;">
           <template #trigger>
             <NTooltip trigger="hover" placement="bottom">
               <template #trigger>
@@ -506,7 +504,7 @@ const inpaintConfirmedDisplayRect = computed<InpaintDragRect | null>(() => {
             <button class="px-3 py-1.5 text-xs text-gray-700 dark:text-white hover:bg-gray-100 dark:hover:bg-white/10 rounded text-left transition-colors whitespace-nowrap" @click.stop="emit('upscale', 4)">{{ t('canvas.nodes.upscale4x') }}</button>
           </div>
         </NPopover>
-        <NTooltip trigger="hover" placement="bottom">
+        <NTooltip v-if="showPlatformTools" trigger="hover" placement="bottom">
           <template #trigger>
             <button class="px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-1" @click.stop="emit('segment')">
               <SvgIcon icon="solar:scissors-square-linear" class="w-4 h-4" />
@@ -524,7 +522,7 @@ const inpaintConfirmedDisplayRect = computed<InpaintDragRect | null>(() => {
           </template>
           {{ t('canvas.nodes.crop') }}
         </NTooltip>
-        <NTooltip trigger="hover" placement="bottom">
+        <NTooltip v-if="showExpand" trigger="hover" placement="bottom">
           <template #trigger>
             <button class="px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-1" @click.stop="emit('expand')">
               <SvgIcon icon="tabler:arrows-diagonal-2" class="w-4 h-4" />
@@ -535,7 +533,7 @@ const inpaintConfirmedDisplayRect = computed<InpaintDragRect | null>(() => {
         </NTooltip>
 
 
-        <NTooltip trigger="hover" placement="bottom">
+        <NTooltip v-if="showPlatformTools" trigger="hover" placement="bottom">
           <template #trigger>
             <button class="px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-1" @click.stop="emit('multi-angle')">
               <SvgIcon icon="tabler:cube" class="w-4 h-4" />
@@ -544,7 +542,7 @@ const inpaintConfirmedDisplayRect = computed<InpaintDragRect | null>(() => {
           </template>
           {{ t('canvas.nodes.multiAngleAdjust') }}
         </NTooltip>
-        <NTooltip trigger="hover" placement="bottom">
+        <NTooltip v-if="showPlatformTools" trigger="hover" placement="bottom">
           <template #trigger>
             <button class="px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-white/10 transition-colors cursor-pointer flex items-center gap-1" @click.stop="emit('remove-watermark')">
               <SvgIcon icon="tabler:droplet-off" class="w-4 h-4" />
@@ -583,8 +581,7 @@ const inpaintConfirmedDisplayRect = computed<InpaintDragRect | null>(() => {
             </button>
           </div>
         </NPopover>
-      </div>
-    </div>
+    </CanvasNodeToolbar>
     <NodeResizer v-if="selected" class="node-resizer" :min-width="160" :min-height="60" />
     <Handle type="target" :position="Position.Left" @mousedown="emit('connect-start-left')" />
     <div
@@ -665,9 +662,9 @@ const inpaintConfirmedDisplayRect = computed<InpaintDragRect | null>(() => {
       </div>
 
 
-      <div v-if="(data || {}).isLoading || isWatermarkPending" class="glass-gradient">
+      <div v-if="(data || {}).isLoading || toolPending" class="glass-gradient">
         <div class="absolute inset-0 flex items-center justify-center">
-          <div class="text-white text-[18px] font-semibold">{{ progressLabel }}</div>
+          <div class="text-white text-[18px] font-semibold">{{ toolPending ? t('canvas.nodes.generating') : progressLabel }}</div>
         </div>
         <div class="beam-loading"></div>
       </div>

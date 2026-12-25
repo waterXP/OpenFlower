@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { NButton, NIcon, NSelect } from 'naive-ui'
-import { ArrowUpOutline, ChatbubbleEllipsesOutline, ChevronForwardOutline, CloseOutline, StopOutline, TrashOutline } from '@vicons/ionicons5'
+import { previewMediaUrl } from '@/utils/previewMediaUrl'
+import type { CanvasAgentMention } from '@/api/canvasAgent'
+import { plainMentionText } from '../../utils/mentionText'
+import { useMentionMenuNavigation } from '../../composables/useMentionMenuNavigation'
+import { useMentionMenuPosition } from '../../composables/useMentionMenuPosition'
+import { useCanvasAgentMentions } from '../../agent/useCanvasAgentMentions'
+import type { MentionNode } from '../../agent/canvasAgentMentions'
+import { AtOutline, DocumentTextOutline, FilmOutline, ImageOutline, MusicalNotesOutline, ReaderOutline, ArrowUpOutline, ChatbubbleEllipsesOutline, ChevronForwardOutline, CloseOutline, StopOutline, TrashOutline } from '@vicons/ionicons5'
 
 type AgentMessage = {
   id: string
@@ -17,32 +24,65 @@ const props = defineProps<{
   phase: string
   messages: AgentMessage[]
   model: string
-  models: Array<{ label: string; value: string }>
+  models: Array<{ label: string; value: string; vision?: boolean }>
+  nodes?: MentionNode[]
   selectedCount: number
   readonly?: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'close'): void
-  (event: 'send', prompt: string): void
+  (event: 'send', prompt: string, mentions?: CanvasAgentMention[]): void
   (event: 'stop'): void
   (event: 'clear'): void
   (event: 'update:model', model: string): void
 }>()
 
 const draft = ref('')
-const composer = ref<HTMLTextAreaElement | null>(null)
+const composer = ref<HTMLDivElement | null>(null)
+const menu = ref<HTMLElement | null>(null)
+const activeModel = computed(() => props.models.find(option => option.value && option.value === props.model))
+const supportsImages = computed(() => activeModel.value?.vision === true)
+const mentions = useCanvasAgentMentions(props, draft, composer, supportsImages)
+const { editor, range, options, hiddenImages, references } = mentions
+const { menuId, active, activeId, handleKey } = useMentionMenuNavigation(menu, options, mentions.insert, mentions.closeMenu)
+const mentionMenuStyle = useMentionMenuPosition(composer, menu, range)
+const icons = { image: ImageOutline, video: FilmOutline, music: MusicalNotesOutline, note: ReaderOutline, text: DocumentTextOutline }
 const messageList = ref<HTMLElement | null>(null)
 const followingLatest = ref(true)
-const availableModel = computed(() => props.models.some(option => option.value === props.model && Boolean(option.value)))
-const canSend = computed(() => !props.busy && !props.readonly && availableModel.value && Boolean(draft.value.trim()))
+const imageCount = computed(() => references.value.filter(ref => ref.item?.type === 'image').length)
+const incompatibleImages = computed(() => imageCount.value > 0 && !supportsImages.value)
+const modelOptions = computed(() => !imageCount.value ? props.models : props.models.map(option =>
+  option.vision ? option : { ...option, disabled: true, label: option.label + '（不支持图片附件）' }))
+const canSend = computed(() => !props.busy && !props.readonly && activeModel.value && !incompatibleImages.value && !mentions.invalid.value && Boolean(draft.value.trim()))
 const inputHint = computed(() => {
   if (props.readonly) return '当前画布为只读，暂时无法使用助手。'
   if (!props.models.length) return '暂无可用模型，请联系管理员配置。'
-  if (!availableModel.value) return '请选择一个可用模型。'
-  return ''
+  if (!activeModel.value) return '请选择一个可用模型。'
+  if (incompatibleImages.value) return '当前助手模型不支持图片附件，请切换模型或移除图片引用。'
+  if (mentions.invalid.value?.item?.unavailable) return `${mentions.invalid.value.token} 暂不可用，请等待上传完成或更换素材。`
+  if (mentions.invalid.value) return `${mentions.invalid.value.token} 已失效，请重新选择素材。`
+  if (mentions.error.value) return mentions.error.value
+  const hints = []
+  if (imageCount.value > 4) hints.push('助手最多查看 4 张图片，生成时按生成模型的限制使用。')
+  if (references.value.some(ref => ['music', 'video'].includes(ref.item?.type || ''))) hints.push('视频和音频可用于生成，助手暂不能直接分析其内容。')
+  return hints.join('')
 })
 const statusLabel = computed(() => props.phase || (props.busy ? '正在处理…' : '就绪'))
+const modelThemeOverrides = {
+  peers: {
+    InternalSelection: {
+      textColor: 'var(--agent-text)',
+      textColorDisabled: 'var(--agent-muted)',
+      placeholderColorDisabled: 'var(--agent-muted)',
+    },
+    InternalSelectMenu: {
+      optionTextColorActive: 'var(--agent-model-accent)',
+      optionTextColorPressed: 'var(--agent-model-accent)',
+      optionCheckColor: 'var(--agent-model-accent)',
+    },
+  },
+}
 const examples = [
   { title: '整理选中素材', prompt: '把选中的素材整理成清晰的布局，保留原有内容。' },
   { title: '生成海报', prompt: '参考选中的素材，帮我设计并生成一张海报。' },
@@ -51,20 +91,29 @@ const examples = [
 
 function send() {
   if (!canSend.value) return
-  const prompt = draft.value.trim()
+  const prompt = plainMentionText(draft.value.trim())
+  const refs = mentions.takeMentions()
   draft.value = ''
   followingLatest.value = true
-  emit('send', prompt)
+  if (refs.length) emit('send', prompt, refs)
+  else emit('send', prompt)
 }
 
 function onComposerKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+  if (editor.isComposing() || event.isComposing || event.keyCode === 229) {
+    event.stopPropagation()
+    return
+  }
+  if (handleKey(event)) return
+  if (event.key !== 'Enter') return editor.deleteChip(event)
+  if (event.shiftKey) return editor.lineBreak(event)
   event.preventDefault()
   send()
 }
 
 function chooseExample(prompt: string) {
   if (props.readonly) return
+  mentions.closeMenu()
   draft.value = prompt
   composer.value?.focus()
 }
@@ -134,7 +183,7 @@ watch(
       <div ref="messageList" class="canvas-agent-messages" role="log" aria-label="助手会话" aria-live="polite" @scroll="trackScroll">
         <div v-if="!messages.length" class="canvas-agent-empty">
           <h3>从一个想法开始</h3>
-          <p>选中素材后，告诉助手你想做什么。</p>
+          <p>选中素材或输入 @ 引用画布节点。</p>
           <button v-for="example in examples" :key="example.title" type="button" class="canvas-agent-example" :disabled="readonly" @click="chooseExample(example.prompt)">
             <span>{{ example.title }}</span><NIcon :size="14"><ChevronForwardOutline /></NIcon>
           </button>
@@ -161,7 +210,8 @@ watch(
         <NSelect
           id="canvas-agent-model"
           :value="model || null"
-          :options="models"
+          :options="modelOptions"
+          :theme-overrides="modelThemeOverrides"
           :disabled="busy || readonly || !models.length"
           :to="false"
           placement="top-start"
@@ -171,18 +221,56 @@ watch(
           @update:value="(value: string) => emit('update:model', value)"
         />
         <div class="canvas-agent-input-wrap">
-          <textarea
-            maxlength="8000"
+          <div v-if="range" ref="menu" :id="menuId" class="agent-mention-menu" :style="mentionMenuStyle" role="listbox" aria-label="画布素材" @mousedown.prevent>
+            <button
+              v-for="(item, i) in options" :key="item.nodeId" :id="`${menuId}-${i}`" type="button"
+              role="option" :aria-selected="active === i" tabindex="-1"
+              :title="item.name + ' · ' + item.nodeId" @mousemove="active = i" @click="mentions.insert(item)"
+            >
+              <span class="agent-mention-thumb" aria-hidden="true">
+                <NIcon :size="17"><component :is="icons[item.type]" /></NIcon>
+                <img v-if="item.type === 'image' && item.preview" :src="previewMediaUrl(item.preview)" :key="item.preview" alt="" loading="lazy" @error="($event.target as HTMLElement).hidden = true" />
+                <video v-else-if="item.type === 'video' && item.preview" :src="previewMediaUrl(item.preview)" :key="'video-' + item.preview" muted playsinline preload="metadata" @error="($event.target as HTMLElement).hidden = true" />
+              </span>
+              <span class="agent-mention-name">
+                <strong>{{ item.name }}</strong>
+                <small>{{ item.label }}<template v-if="item.unavailable"> · 暂不可用</template><template v-if="item.snippet && item.snippet !== item.name"> · {{ item.snippet }}</template></small>
+              </span>
+              <small v-if="item.selected" class="agent-mention-selected">已选中</small>
+            </button>
+            <p v-if="hiddenImages">当前助手模型不支持图片附件，可切换模型后引用图片。</p>
+            <p v-else-if="!options.length">{{ range.query ? '没有匹配的素材' : '画布上暂无可引用的素材' }}</p>
+          </div>
+          <div
             ref="composer"
-            v-model="draft"
             class="canvas-agent-input"
-            rows="3"
+            role="textbox"
+            aria-multiline="true"
             aria-label="发送给画布助手的消息"
-            :disabled="readonly"
-            :placeholder="busy ? '可以先写下一个想法…' : '描述你想完成的内容…'"
+            aria-autocomplete="list"
+            :aria-controls="range ? menuId : undefined"
+            :aria-activedescendant="activeId"
+            :contenteditable="!readonly"
+            :aria-readonly="!!readonly"
+            :data-placeholder="busy ? '可以先写下一个想法…' : '描述你的想法，输入 @ 引用素材…'"
+            :aria-expanded="!!range"
+            @input="editor.input"
+            @beforeinput="editor.beforeInput"
+            @compositionstart="editor.composition"
+            @compositionend="editor.composition"
+            @paste="editor.paste"
+            @copy="editor.copy"
+            @cut="editor.copy"
+            @drop.prevent
+            @click="mentions.closeMenu"
+            @keyup.left="mentions.closeMenu" @keyup.right="mentions.closeMenu"
+            @blur="mentions.closeMenu"
             @keydown="onComposerKeydown"
           />
           <div class="canvas-agent-composer-actions">
+            <button type="button" class="agent-mention-trigger" aria-label="引用画布素材" title="引用画布素材" :disabled="readonly" :aria-expanded="!!range" @mousedown.prevent @click="mentions.toggleMenu">
+              <NIcon :size="17"><AtOutline /></NIcon>
+            </button>
             <span class="canvas-agent-keyboard-hint">Enter 发送 · Shift+Enter 换行</span>
             <NButton v-if="busy" quaternary size="small" class="canvas-agent-stop" aria-label="停止助手" @click="emit('stop')">
               <template #icon><NIcon :size="14"><StopOutline /></NIcon></template>停止
@@ -200,10 +288,12 @@ watch(
   </Transition>
 </template>
 
+<style scoped src="../prompt/mentionChip.css"></style>
 <style scoped>
 .canvas-agent-panel {
   --agent-text: #333;
-  --agent-muted: #777;
+  --agent-muted: #666;
+  --agent-model-accent: #765d20;
   --agent-border: rgba(0, 0, 0, 0.08);
   --agent-subtle: rgba(0, 0, 0, 0.025);
   position: absolute;
@@ -224,9 +314,10 @@ watch(
   box-shadow: 0 12px 48px rgba(0, 0, 0, 0.16);
   pointer-events: auto;
 }
-:global(.dark) .canvas-agent-panel {
+.dark .canvas-agent-panel {
   --agent-text: #e4e4e2;
   --agent-muted: #94948e;
+  --agent-model-accent: var(--brand-accent, #edcf83);
   --agent-border: rgba(255, 255, 255, 0.09);
   --agent-subtle: rgba(255, 255, 255, 0.035);
   background: var(--brand-surface, #181816);
@@ -235,7 +326,7 @@ watch(
 .canvas-agent-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 12px 14px 16px; }
 .canvas-agent-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .canvas-agent-symbol { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 10px; color: #887037; background: var(--brand-accent-soft, rgba(237, 207, 131, 0.12)); }
-:global(.dark) .canvas-agent-symbol { color: var(--brand-accent, #edcf83); }
+.dark .canvas-agent-symbol { color: var(--brand-accent, #edcf83); }
 .canvas-agent-title h2 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.5; }
 .canvas-agent-title p { margin: 2px 0 0; color: var(--agent-muted); font-size: 11px; }
 .canvas-agent-header-actions { display: flex; flex-shrink: 0; gap: 2px; }
@@ -268,12 +359,31 @@ watch(
 .canvas-agent-tool-status { margin-left: auto; flex-shrink: 0; color: var(--agent-muted); font-size: 10px; }
 .canvas-agent-tool .canvas-agent-message-content { padding: 0 12px 10px; color: var(--agent-muted); font-size: 12px; }
 .canvas-agent-composer { flex-shrink: 0; padding: 12px 14px 14px; border-top: 1px solid var(--agent-border); }
-.canvas-agent-model-label { display: block; margin-bottom: 6px; color: var(--agent-muted); font-size: 10px; }
-.canvas-agent-input-wrap { margin-top: 10px; padding: 10px; border: 1px solid var(--agent-border); border-radius: 11px; background: var(--agent-subtle); transition: border-color 150ms; }
+.canvas-agent-model-label { display: block; margin-bottom: 6px; color: var(--agent-text); font-size: 12px; font-weight: 500; }
+.canvas-agent-input-wrap { position: relative; margin-top: 10px; padding: 10px; border: 1px solid var(--agent-border); border-radius: 11px; background: var(--agent-subtle); transition: border-color 150ms; }
+.agent-mention-trigger { display: grid; place-items: center; width: 26px; height: 26px; margin-right: auto; border-radius: 7px; color: var(--agent-muted); }
+.agent-mention-trigger:hover, .agent-mention-trigger[aria-expanded=true] { background: var(--agent-border); color: var(--agent-text); }
+.agent-mention-menu { position: absolute; inset: auto -1px calc(100% + 6px); z-index: 5; max-height: min(248px, 32dvh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 4px; background: white; border: 1px solid var(--agent-border); border-radius: 12px; box-shadow: 0 6px 24px #0002; }
+.dark .agent-mention-menu { background: var(--brand-surface, #181816); }
+.agent-mention-menu button { display: flex; align-items: center; width: 100%; padding: 7px 8px; gap: 10px; text-align: left; border-radius: 8px; }
+.agent-mention-menu button[aria-selected=true] { background: var(--agent-border); }
+.agent-mention-thumb { position: relative; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 6px; background: var(--agent-subtle); flex-shrink: 0; overflow: hidden; }
+.agent-mention-thumb img, .agent-mention-thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.agent-mention-name { min-width: 0; }
+.agent-mention-name strong, .agent-mention-name small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-mention-name strong { font-size: 12px; font-weight: 500; }
+.agent-mention-name small, .agent-mention-menu p { color: var(--agent-muted); font-size: 11px; }
+.agent-mention-menu p { padding: 12px; text-align: center; }
+.agent-mention-selected { flex-shrink: 0; margin-left: auto; color: var(--agent-model-accent); font-size: 11px; }
 .canvas-agent-input-wrap:focus-within { border-color: var(--brand-accent, #edcf83); }
-.canvas-agent-input { display: block; width: 100%; min-height: 66px; max-height: 160px; resize: vertical; border: 0; outline: 0; color: inherit; background: transparent; font: inherit; font-size: 13px; line-height: 1.7; }
-.canvas-agent-input::placeholder { color: var(--agent-muted); }
-.canvas-agent-input:disabled { cursor: not-allowed; }
+.canvas-agent-input { display: block; width: 100%; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; min-height: 66px; max-height: 160px; resize: vertical; border: 0; outline: 0; color: inherit; background: transparent; font: inherit; font-size: 13px; line-height: 1.7; }
+.canvas-agent-input:empty::before { content: attr(data-placeholder); pointer-events: none; color: var(--agent-muted); }
+.canvas-agent-input[aria-readonly=true] { cursor: not-allowed; }
+.canvas-agent-input :deep(.media-mention-chip) { position: relative; }
+.canvas-agent-input :deep(.media-mention-chip.is-unavailable) { border-color: #e88080; }
+.canvas-agent-input :deep(.agent-mention-remove) { position: absolute; left: 3px; width: 16px; height: 16px; border-radius: 50%; opacity: 0; background: #444; color: white; cursor: pointer; }
+.canvas-agent-input :deep(.agent-mention-remove::before) { content: '×'; }
+.canvas-agent-input :deep(.media-mention-chip:hover .agent-mention-remove) { opacity: 1; }
 .canvas-agent-composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; }
 .canvas-agent-keyboard-hint { color: var(--agent-muted); font-size: 9px; }
 .canvas-agent-stop { color: var(--agent-muted); }

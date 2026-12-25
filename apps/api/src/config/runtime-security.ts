@@ -2,11 +2,16 @@ type RuntimeEnvironment = Record<string, string | undefined>;
 
 export interface AdminBootstrap {
   email: string;
+  username: string;
   password: string;
 }
 
 export function googleOAuthEnabled(env: RuntimeEnvironment = process.env): boolean {
   return Boolean(env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim());
+}
+
+export function turnstileEnabled(env: RuntimeEnvironment = process.env): boolean {
+  return env.OPENFLOWER_TURNSTILE_ENABLED === 'true';
 }
 
 export function databaseSynchronizeEnabled(env: RuntimeEnvironment = process.env): boolean {
@@ -31,7 +36,11 @@ export function resolveAdminBootstrap(env: RuntimeEnvironment = process.env): Ad
   if (!email && !password) return null;
   if (!email || !password) throw new Error('OPENFLOWER_ADMIN_EMAIL and OPENFLOWER_ADMIN_PASSWORD must be provided together.');
   if (password.length < 12) throw new Error('OPENFLOWER_ADMIN_PASSWORD must contain at least 12 characters.');
-  return { email, password };
+  const username = env.OPENFLOWER_ADMIN_USERNAME?.trim();
+  if (username && !/^.{2,12}$/u.test(username)) {
+    throw new Error('OPENFLOWER_ADMIN_USERNAME must contain 2 to 12 characters.');
+  }
+  return { email, username: username || email.split('@')[0], password };
 }
 
 export function validateRuntimeSecrets(env: RuntimeEnvironment = process.env): void {
