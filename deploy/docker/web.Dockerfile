@@ -6,6 +6,7 @@ COPY apps/web/package.json apps/web/package.json
 COPY packages packages
 RUN pnpm install --filter @openflower/web... --frozen-lockfile
 COPY apps/web apps/web
+COPY apps/api/src/modules/modelDisplayConfig/km/displayNames.ts apps/api/src/modules/modelDisplayConfig/km/displayNames.ts
 COPY scripts/lib/license-assets.mjs scripts/lib/license-assets.mjs
 COPY LICENSE LICENSE.en NOTICE ./
 ARG VITE_GLOB_API_URL=/api

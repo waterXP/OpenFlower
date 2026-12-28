@@ -6,7 +6,7 @@ const voiceLabels = {
 };
 
 export default {
-  id: -1, displayName: '豆包 Seed TTS 2.0', provider: 'Doubao',
+  id: -1, provider: 'Doubao',
   capabilities: {
     protocol: 'openai_speech', maxTextLength: 2000,
     voices: Object.keys(voiceLabels), voiceLabels, defaultVoice: 'zh_female_vv_uranus_bigtts',

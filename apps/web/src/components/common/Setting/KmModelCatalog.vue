@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { NIcon, useMessage } from 'naive-ui'
 import { ChatbubblesOutline, ImageOutline, MusicalNotesOutline, RefreshOutline, VideocamOutline } from '@vicons/ionicons5'
 import { useAuthStore } from '@/store'
+import { modelDisplayName } from '@/utils/modelDisplayName'
 
 const auth = useAuthStore()
 const message = useMessage()
@@ -18,30 +19,6 @@ const groups = computed(() => categories.map(category => ({
   ...category,
   models: km.value?.models.filter(model => (model.type === 'speech' ? 'audio' : model.type) === category.type) ?? [],
 })).filter(group => group.models.length))
-
-// Some catalog entries use the API identifier as their display name.
-const labels: Record<string, string> = {
-  'deepseek-flash-official': 'DeepSeek Flash',
-  'deepseek-v4-pro-ga-260813': 'DeepSeek V4 Pro GA',
-  'deepseek-v4-pro': 'DeepSeek V4 Pro',
-  'claude-opus-4-6': 'Claude Opus 4.6',
-  'kimi-k3.1-pro': 'Kimi K3.1 Pro',
-  'doubao-seedream-5-0-pro-260628': 'Seedream 5.0 Pro',
-  'doubao-seedream-5-0-flash-260915': 'Seedream 5.0 Flash',
-  'gpt-image-2.5-sunburst': 'GPT Image 2.5 Sunburst',
-  'gpt-image-2.5-flare': 'GPT Image 2.5 Flare',
-  'gpt-image-2': 'GPT Image 2',
-  'qwen-image-2.0': 'Qwen Image 2.0',
-  'doubao-seedance-2-0-fast-260128': 'Seedance 2.0 Fast',
-  'doubao-seedance-2-0-mini-260615': 'Seedance 2.0 Mini',
-  'doubao-seedance-2-0-260128': 'Seedance 2.0',
-  'doubao-seedance-2-5-260628': 'Seedance 2.5',
-  'doubao-seedance-2-5-flash-261115': 'Seedance 2.5 Flash',
-}
-function displayName(model: { id: string; name: string }) {
-  if (model.name && model.name !== model.id) return model.name
-  return labels[model.id] || model.id
-}
 
 async function refresh() {
   if (refreshing.value) return
@@ -78,7 +55,7 @@ async function refresh() {
             <span>{{ group.models.length }}</span>
           </h4>
           <ul :aria-label="group.label">
-            <li v-for="model in group.models" :key="model.id" :title="model.id">{{ displayName(model) }}</li>
+            <li v-for="model in group.models" :key="model.id" :title="model.id">{{ modelDisplayName(model.id, model.name) }}</li>
           </ul>
         </div>
       </div>

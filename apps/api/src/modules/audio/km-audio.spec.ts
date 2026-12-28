@@ -41,7 +41,10 @@ it('follows the shared audio order even with reversed grants and local sort valu
   ]);
   (await scope.gateway.read()).models.reverse();
   await kmContext.run(scope, async () => {
-    expect((await service.list()).map(row => row.model)).toEqual([tts, asr]);
+    expect(await service.list()).toMatchObject([
+      { model: tts, displayName: '豆包语音合成 2.0' },
+      { model: asr, displayName: 'Muse 语音识别 1.0' },
+    ]);
   });
 });
 

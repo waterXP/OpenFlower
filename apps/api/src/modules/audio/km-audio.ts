@@ -13,10 +13,11 @@ export async function kmAudioCatalog(scope: KmScope, overrides: AudioModelEntity
   const available = orderedKmModels(models, [], overrides);
   return kmAudioDefinitions.flatMap((descriptor, index) => {
     if (mode && descriptor.mode !== mode) return [];
-    if (!available.some(entry => (entry.type === 'audio' || entry.type === 'speech') && entry.id === descriptor.model)) return [];
+    const grant = available.find(entry => (entry.type === 'audio' || entry.type === 'speech') && entry.id === descriptor.model);
+    if (!grant) return [];
     const row = overrides.find(item => item.model === descriptor.model && item.mode === descriptor.mode);
     return [{
-      ...descriptor, displayName: row?.displayName || descriptor.displayName,
+      ...descriptor, displayName: grant.name,
       icon: row?.icon, description: row?.description, visible: 1, enabled: 1, sort: index + 1,
       price: 0, billingSource: 'ai_paas',
     }];

@@ -9,7 +9,9 @@ import WishGridCard from '../src/components/common/WishGridCard.vue'
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('naive-ui', async importOriginal => ({ ...await importOriginal<typeof import('naive-ui')>(), useMessage: () => ({ success: vi.fn() }) }))
 vi.mock('@/utils/format', () => ({ copyText: vi.fn() }))
-vi.mock('@/store', () => ({ useAuthStore: () => ({ globalConfig: {} }) }))
+vi.mock('@/store', () => ({ useAuthStore: () => ({ globalConfig: {}, userInfo: { km: { models: [
+  { type: 'image', id: 'doubao-seedream-5-0-pro-260628', localModel: 'dola-seedream-5-0-pro-260628', name: '团队图片' },
+] } } }) }))
 vi.mock('@/utils/wishCommon', () => ({ downloadFileSimple: vi.fn(), removeImgUrl: (text: string) => text, removeSrefCref: (text: string) => text }))
 vi.mock('@/components/common/WishDrawCardLayout.vue', () => ({
   default: { template: '<div><slot name="content" /><slot name="rightSlider" /></div>' },
@@ -42,6 +44,24 @@ function preview(item: any, list = [item]) {
 }
 
 describe('image preview download selection', () => {
+  it.each(['doubao-seedream-5-0-pro-260628', 'dola-seedream-5-0-pro-260628'])('labels the saved image model %s', model => {
+    const item = { id: 1, model, imageUrls: [{ url: 'https://cdn.example.com/result.png' }] }
+    const { wrapper } = preview(item)
+    expect(wrapper.text()).toContain('团队图片')
+    expect(wrapper.text()).not.toContain(model)
+    expect(item.model).toBe(model)
+  })
+
+  it('labels the model on the image grid without exposing its date suffix', () => {
+    const wrapper = mount(WishGridCard, {
+      props: { isDraw: true, mode: 'dola-seedream-5-0-flash-260915' },
+      global: { stubs: { SvgIcon: true } },
+    })
+    wrappers.push(wrapper)
+    expect(wrapper.text()).toContain('Seedream 5.0 Flash')
+    expect(wrapper.text()).not.toContain('260915')
+  })
+
   it('renders single and multi-image thumbnails on the page origin without changing reference URLs', async () => {
     vi.stubGlobal('location', new URL('http://127.0.0.1:12002/image'))
     const url = 'http://localhost:12002/service_file/ship.png'

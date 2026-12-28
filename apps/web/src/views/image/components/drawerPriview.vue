@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { } from 'vue'
+import { computed } from 'vue'
+import { useAuthStore } from '@/store'
+import { modelDisplayName } from '@/utils/modelDisplayName'
 import {
 	getSeedInfo,
 	getDrawImg,
@@ -36,6 +38,12 @@ const props = withDefaults(
 const item = computed(() =>
 	props.list.find(entry => entry.id === props.item?.id) ?? props.item
 )
+const auth = useAuthStore()
+const modelLabel = computed(() => {
+  const id = item.value?.model
+  const model = auth.userInfo?.km?.models?.find(row => row.type === 'image' && (row.id === id || row.localModel === id))
+  return modelDisplayName(id, model?.name)
+})
 const imgSeedInfo = computed(() => item.value && getSeedInfo(item.value) || undefined)
 const fileInfo = computed(() => item.value && getFileInfo(item.value))
 const fileImg = computed(() => {
@@ -243,7 +251,7 @@ const cvOptions = () => {
 			</div>
 			<div class="w-full flex justify-between px-5 mt-4">
 				<span class="text-[#757B86] font-bold">模型来自</span>
-				<span>{{ item?.model }}</span>
+				<span>{{ modelLabel }}</span>
 			</div>
 			<div class="w-full flex justify-between px-5 mt-4">
 				<span class="text-[#757B86] font-bold">创建时间</span>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelDisplayName } from '@/utils/modelDisplayName'
 import { gptConfigType } from '@/store';
 import { NPopover, NAvatar } from "naive-ui";
 import { SvgIcon } from '@/components/common'
@@ -27,7 +28,7 @@ defineProps<{myItem:Chat.History,myObj?:gptConfigType}>()
             </li>
             <li >ID: {{myObj.model }}</li>
         </template>
-            <li v-else> {{ $t('mjset.model') }}: {{ myObj.model }}</li>
+            <li v-else> {{ $t('mjset.model') }} {{ modelDisplayName(myObj.model) }}</li>
             <li> {{ $t('mjchat.historyCnt') }}: {{ myObj.talkCount }}</li>
             <li> {{ $t('mjchat.historyTCnt') }}: {{ myObj.max_tokens }}</li>
             <li v-if="myObj.systemMessage">{{ $t('mjchat.role') }}: {{ myObj.systemMessage }}</li>

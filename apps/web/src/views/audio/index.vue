@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modelDisplayName } from '@/utils/modelDisplayName'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useAuthStore } from '@/store'
 import { useRouter } from 'vue-router'
@@ -178,7 +179,8 @@ function clearAudio() { uploadRequest++; readingAudio.value = false; form.audioD
 function copyTranscript(value: string) { copyText({ text: value }); message.success('文本已复制') }
 function generationLabel(item: AudioGeneration) {
   const label = modes.find(value => value.value === item.mode)?.label || '音频'
-  return `${label} · ${allModels.value.find(value => value.mode === item.mode && value.model === item.model)?.displayName || item.model}`
+  const displayName = allModels.value.find(value => value.mode === item.mode && value.model === item.model)?.displayName
+  return `${label} · ${modelDisplayName(item.model, displayName)}`
 }
 async function downloadAudio(item: AudioGeneration) {
   if (!item.audioUrl || downloading.has(item.id)) return

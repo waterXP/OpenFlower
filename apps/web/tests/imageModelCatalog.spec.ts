@@ -27,6 +27,13 @@ describe('backend-driven image model catalog', () => {
     expect(form.outputFormat).toBe('jpeg')
   })
 
+  it('keeps the dated model ID in the value only for KM image selections', () => {
+    const model = 'dola-seedream-5-0-pro-260628'
+    const [option] = resolveImageModelOptions([{ model, displayName: 'Seedream 5.0 Pro', capabilities: { channel: 'km' } }])
+    expect(option).toMatchObject({ label: 'Seedream 5.0 Pro', value: model })
+    expect(option.provider).not.toContain('260628')
+  })
+
   it('shows every backend row without matching a local model catalog', () => {
     const options = resolveImageModelOptions([
       {

@@ -97,7 +97,7 @@ const form = reactive<any>({
   capabilities: defaultCapabilities(props.scene),
 })
 
-type KmPreset = { model: string, upstream: string, capabilities: Record<string, any> }
+type KmPreset = { model: string, upstream: string, displayName: string, capabilities: Record<string, any> }
 const presets = ref<KmPreset[]>([])
 const currentPreset = computed(() => presets.value.find(p => p.model === form.model || p.upstream === form.model))
 
@@ -107,7 +107,7 @@ function applyPreset(model: string) {
   if (!editingId.value) {
     const row = rows.value.find(r => r.model === preset.model || r.model === preset.upstream)
     if (row) return openEdit(row)
-    if (form.model !== preset.model || !form.displayName) form.displayName = preset.upstream
+    if (form.model !== preset.model || !form.displayName) form.displayName = preset.displayName || preset.upstream
     form.model = preset.model
   }
   form.capabilities = { ...defaultCapabilities(props.scene), ...JSON.parse(JSON.stringify(preset.capabilities)) }
@@ -281,7 +281,7 @@ onMounted(loadList)
       <el-form label-width="120px" :model="form">
         <el-form-item v-if="presets.length" label="KM 能力预设">
           <el-select v-if="!editingId" :model-value="currentPreset?.model" filterable placeholder="选择模型，填入默认能力" style="width: 320px" @change="applyPreset">
-            <el-option v-for="preset in presets" :key="preset.model" :value="preset.model" :label="preset.upstream" />
+            <el-option v-for="preset in presets" :key="preset.model" :value="preset.model" :label="preset.displayName || preset.upstream" :title="preset.upstream" />
           </el-select>
           <el-button v-if="currentPreset" link type="primary" @click="applyPreset(form.model)">恢复模型默认能力</el-button>
           <div class="icon-tip">KM 已授权的模型自动使用预设。保存此配置可限制可用选项，删除配置后恢复预设。</div>

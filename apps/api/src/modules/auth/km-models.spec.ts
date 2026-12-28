@@ -1,5 +1,6 @@
 import axios from 'axios';
-import { kmCatalog, kmConnection, kmContext, KmScope, kmMediaContext } from './km-models';
+import { kmCatalog, kmConnection, kmContext, KmScope, kmMediaContext, orderedKmModels } from './km-models';
+import { kmPresets } from '../modelDisplayConfig/km';
 import { ModelDisplayConfigService } from '../modelDisplayConfig/modelDisplayConfig.service';
 import { ModelsService } from '../models/models.service';
 import { ModelsellExecutionContext } from '../modelsell/modelsell-context';
@@ -14,6 +15,52 @@ jest.mock('../chatgpt/km-chat-transport', () => ({
 const entry = (id: string, type = 'chat') => ({ id, type, name: id, systemCode: 'model-api' });
 const scope = (...models: ReturnType<typeof entry>[]): KmScope => ({
   owner: 2, jti: 'jti', gateway: { read: async () => ({ models }), modelKey: jest.fn(async () => 'fixture-private') } as any,
+});
+
+it.each([
+  ['chat', 'deepseek-flash-official', 'DeepSeek Flash'],
+  ['chat', 'deepseek-v4-pro-ga-260813', 'DeepSeek V4 Pro GA'],
+  ['chat', 'deepseek-v4-pro', 'DeepSeek V4 Pro'],
+  ['chat', 'claude-opus-4-6', 'Claude Opus 4.6'],
+  ['chat', 'kimi-k3.1-pro', 'Kimi K3.1 Pro'],
+  ['image', 'doubao-seedream-5-0-pro-260628', 'Seedream 5.0 Pro'],
+  ['image', 'gpt-image-2.5-sunburst', 'GPT Image 2.5 Sunburst'],
+  ['image', 'gpt-image-2', 'GPT Image 2'],
+  ['image', 'qwen-image-2.0', '千问 Image 2.0'],
+  ['image', 'doubao-seedream-5-0-flash-260915', 'Seedream 5.0 Flash'],
+  ['image', 'gpt-image-2.5-flare', 'GPT Image 2.5 Flare'],
+  ['image', 'gpt-image-2.6-sunburst', 'GPT Image 2.6 Sunburst'],
+  ['image', 'gpt-image-2.6-flare', 'GPT Image 2.6 Flare'],
+  ['image', 'qwen-image-2.0-pro', '千问 Image 2.0 Pro'],
+  ['image', 'gemini-3.1-flash-image-preview', 'Gemini 3.1 Flash'],
+  ['image', 'gemini-3-pro-image-preview', 'Nano Banana Pro'],
+  ['image', 'gemini-nano-banana-2.1', 'Nano Banana 2.1'],
+  ['video', 'doubao-seedance-2-0-260128', 'Seedance 2.0'],
+  ['video', 'doubao-seedance-2-0-fast-260128', 'Seedance 2.0 Fast'],
+  ['video', 'doubao-seedance-2-5-260628', 'Seedance 2.5'],
+  ['video', 'doubao-seedance-2-0-mini-260615', 'Seedance 2.0 Mini'],
+  ['video', 'doubao-seedance-2-5-flash-261115', 'Seedance 2.5 Flash'],
+  ['audio', 'seed-tts-2.0', '豆包语音合成 2.0'],
+  ['audio', 'muse-voice-transcribe-1.0', 'Muse 语音识别 1.0'],
+] as const)('labels %s model %s consistently without changing its ID', (scene, id, displayName) => {
+  const grant = { ...entry(id, scene), name: id + ' (upstream)' };
+  const [profile] = orderedKmModels([grant]);
+  expect(profile).toMatchObject({ id, name: displayName });
+  if (scene === 'audio') return;
+  const [item] = kmCatalog(scene, [grant], []);
+  expect(item).toMatchObject({ displayName, model: profile.localModel });
+  expect(kmPresets(scene).find(p => p.upstream === id)).toMatchObject({ displayName, model: item.model });
+  if (scene === 'video') expect(item.capabilities.runtimeModel).toBe(id);
+});
+
+it('replaces ID placeholders and keeps intentional administrator names across settings and menus', () => {
+  const video = entry('doubao-seedance-2-0-260128', 'video');
+  for (const displayName of [video.id, 'seedance-2.0', ' ', '团队视频']) {
+    const rows = [{ scene: 'video', model: 'seedance-2.0', displayName, enabled: 1, visible: 1 }] as any;
+    const expected = displayName === '团队视频' ? displayName : 'Seedance 2.0';
+    expect(kmCatalog('video', [video], rows)[0].displayName).toBe(expected);
+    expect(orderedKmModels([video], rows)[0].name).toBe(expected);
+  }
 });
 
 it('isolates simultaneous defaults without local keys and respects disabled rows', async () => {

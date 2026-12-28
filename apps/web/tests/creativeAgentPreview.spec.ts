@@ -40,3 +40,13 @@ it.each([
   const asset = { id: 'saved', kind: 'image' as const, name: '图片', url }
   expect(mount(AgentArtifact, { props: { asset } }).get('img').attributes('src')).toBe(url)
 })
+
+it('labels older agent results while keeping the original model on reuse', async () => {
+  const asset = { id: 'saved', kind: 'text' as const, name: '文案', model: 'deepseek-v4-pro-ga-260813', text: '雨天' }
+  const view = mount(AgentArtifact, { props: { asset } })
+  expect(view.get('footer small').text()).toBe('DeepSeek V4 Pro GA')
+  await view.setProps({ modelName: '团队对话' })
+  expect(view.get('footer small').text()).toBe('团队对话')
+  await view.get('button').trigger('click')
+  expect(view.emitted('reference')?.[0]).toEqual([asset])
+})

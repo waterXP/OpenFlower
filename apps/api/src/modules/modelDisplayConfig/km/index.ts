@@ -1,4 +1,5 @@
 import type { ModelDisplayScene } from '../modelDisplayConfig.entity';
+import { kmDisplayNames } from './displayNames';
 import seedTts20 from './audio/seed-tts-2.0';
 import museVoiceTranscribe10 from './audio/muse-voice-transcribe-1.0';
 import doubaoSeedream50Pro260628 from './image/doubao-seedream-5-0-pro-260628';
@@ -28,7 +29,7 @@ interface Definition {
   scene: ModelDisplayScene;
   upstream: string;
   model: string;
-  displayName?: string;
+  displayName: string;
   referenceUpload?: 'all' | 'images' | 'none';
   capabilities: Record<string, any>;
 }
@@ -44,12 +45,12 @@ export const kmDefinitions: readonly Definition[] = [
 
   doubaoSeedance20260128, doubaoSeedance20Fast260128, doubaoSeedance25260628,
   doubaoSeedance20Mini260615, doubaoSeedance25Flash261115,
-];
+].map(item => ({ ...item, displayName: kmDisplayNames[item.upstream] }));
 
-export const kmAudioDefinitions = [
+export const kmAudioDefinitions = ([
   { model: 'seed-tts-2.0', mode: 'tts', ...seedTts20 },
   { model: 'muse-voice-transcribe-1.0', mode: 'asr', ...museVoiceTranscribe10 },
-] as const;
+] as const).map(item => ({ ...item, displayName: kmDisplayNames[item.model] }));
 
 export function kmDefinition(scene: string, upstream: string) {
   return kmDefinitions.find(item => item.scene === scene && item.upstream === upstream);
@@ -61,7 +62,7 @@ export function kmDefinitionForModel(scene: ModelDisplayScene, model: string) {
 
 export function kmPresets(scene: ModelDisplayScene) {
   return kmDefinitions.filter(item => item.scene === scene).map(item => ({
-    model: item.model, upstream: item.upstream, capabilities: kmCapabilities(item),
+    model: item.model, upstream: item.upstream, displayName: item.displayName, capabilities: kmCapabilities(item),
   }));
 }
 

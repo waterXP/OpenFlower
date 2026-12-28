@@ -1033,6 +1033,7 @@ const demoVideos = ref([
                 <template v-slot="{ item }">
                   <videoCard
                     :item="item"
+                    :models="remoteModelConfigs"
                     :progress="getProgress(item)"
                     :finalizing-draft="finalizingDraftIds.includes(item.id)"
                     @delete="delTask(item.id)"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { } from 'vue'
+import { modelDisplayName } from '@/utils/modelDisplayName'
 import { useBasicLayout } from '@/hooks/useBasicLayout'
 const { isMobile } = useBasicLayout()
 import { useIsDark } from '@/hooks/useIsDark'
@@ -72,7 +72,7 @@ const isHovered = ref(false)
 				<div  v-show="isHovered"  class="flex justify-between flex-wrap h-[34px] absolute z-10 top-[10px] left-[10px]">
 
 					<div v-if="$props.isDraw" class="flex  bg-[#F4F5F5] dark:bg-[#353944] items-center justify-center primaryRadius px-[8px] ">
-						模型来自: <span class="">{{mode}}</span>
+						模型来自 <span>{{ modelDisplayName(mode) }}</span>
 					 </div>
 					<div
 						v-if="showTopRight"

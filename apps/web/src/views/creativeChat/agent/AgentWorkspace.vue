@@ -9,6 +9,7 @@ import { resolveCreativeUserId } from '../identity'
 import { safeMediaUrl } from '../generation'
 import Icon from '../CreativeIcon.vue'
 import AgentArtifact from './AgentArtifact.vue'
+import { modelDisplayName } from '@/utils/modelDisplayName'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { choosePlanner, loadAgentCatalog } from './catalog'
 import { canChangePlanner, useCreativeAgent } from './useCreativeAgent'
@@ -61,6 +62,11 @@ const modelOptions = computed(() => [
       })),
   })).filter(group => group.children.length),
 ])
+function modelLabel(id: string | undefined, tool: AgentStep['tool']) {
+  if (!id) return ''
+  const model = models.value.find(item => item.tool === tool && (item.model === id || item.capabilities.runtimeModel === id))
+  return modelDisplayName(id, model?.name)
+}
 const modelCount = computed(() => models.value.filter((model) => !model.disabledReason).length)
 const filteredSessions = computed(() =>
   [...sessions.value]
@@ -445,7 +451,7 @@ onMounted(loadModels)
                       }}</template></span
                     ><span class="ca-step-title"
                       ><strong>{{ step.title }}</strong
-                      ><small>{{ TOOL_LABELS[step.tool] }} · {{ step.model }}</small></span
+                      ><small>{{ TOOL_LABELS[step.tool] }} · {{ modelLabel(step.model, step.tool) }}</small></span
                     ><span class="ca-step-status">{{ stepLabel(step) }}</span>
                   </summary>
                   <div class="ca-step-detail">
@@ -480,7 +486,7 @@ onMounted(loadModels)
               </div>
               <div v-for="step in run.steps" :key="`outputs-${step.id}`" class="ca-results">
                 <p v-if="step.previewText" class="ca-stream-text">{{ step.previewText }}</p>
-                <AgentArtifact v-for="asset in step.outputs" :key="asset.id" :asset="asset" @reference="useAsset" />
+                <AgentArtifact v-for="asset in step.outputs" :key="asset.id" :asset="asset" :model-name="modelLabel(asset.model, step.tool)" @reference="useAsset" />
               </div>
               <p v-if="run.error" class="ca-run-error" role="status">{{ run.error }}</p>
               <div v-if="['review', 'paused'].includes(run.state)" class="ca-run-actions">

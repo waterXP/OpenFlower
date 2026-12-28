@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { modelDisplayName } from '@/utils/modelDisplayName'
+import type { ModelDisplayConfig } from '@/api/modelDisplayConfig'
 import { formatDate } from '@/utils/date'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { downloadVideoLastFrame, normalizeVideoLastFrameUrl } from '../videoLastFrame'
@@ -13,6 +15,7 @@ type VideoCreation = lumaVideo.lumaInfo & {
 
 const props = defineProps<{
   item: VideoCreation
+  models?: Pick<ModelDisplayConfig, 'model' | 'displayName' | 'capabilities'>[]
   progress?: number
   finalizingDraft?: boolean
 }>()
@@ -34,7 +37,13 @@ const finalizeDraft = () => {
 
 const lastFrameUrl = computed(() => previewMediaUrl(normalizeVideoLastFrameUrl((props.item.video_info as any)?.last_frame_url)))
 const prompt = computed(() => props.item.cnPrompt || props.item.user_prompt || '未命名视频')
-const modelName = computed(() => props.item.catalogModel || props.item.model || props.item.mode || 'AI Video')
+const modelName = computed(() => {
+  const { catalogModel, model, mode } = props.item
+  const id = catalogModel || model || mode || 'AI Video'
+  const config = props.models?.find(row => row.model === id)
+    ?? props.models?.find(row => row.capabilities?.runtimeModel === id)
+  return modelDisplayName(id, config?.displayName)
+})
 const detail = computed(() => {
   if (props.item.status === 'failed') return '生成失败'
   if (props.item.status === 'pending') return '排队中'

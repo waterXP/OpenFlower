@@ -132,11 +132,11 @@ it('stores encrypted credentials and returns only public profile and authorized 
   await gateway.save('jti', result.session);
   expect(records.get('km:session:jti')).not.toContain(token);
   const info = await gateway.read('jti');
-  expect(info.models).toEqual([{ id: 'gpt-image-2', localModel: 'gpt-image-2', name: 'Image', type: 'image', systemCode: 'model-api' }]);
+  expect(info.models).toEqual([{ id: 'gpt-image-2', localModel: 'gpt-image-2', name: 'GPT Image 2', type: 'image', systemCode: 'model-api' }]);
   expect(JSON.stringify(info)).not.toContain(token);
   const service = new ModelDisplayConfigService({ find: async () => [] } as any);
   await kmContext.run({ gateway, jti: 'jti', owner: 1 }, async () => {
-    expect(await service.clientList('image')).toMatchObject([{ model: model.modelKey }]);
+    expect(await service.clientList('image')).toMatchObject([{ model: model.modelKey, displayName: 'GPT Image 2' }]);
     expect(await service.clientList('video')).toEqual([]);
   });
   expect(await service.clientList('image')).toEqual([]);
@@ -236,7 +236,10 @@ it('keeps the local identity and nickname within the same organization and never
   const repo = {
     manager: { find: async (entity: any) => entity.name === 'AudioModelEntity'
       ? [{ model: 'seed-tts-2.0', mode: 'tts', visible: 1, enabled: 0 }]
-      : [{ model: model.modelKey, scene: 'image', visible: 0, enabled: 1 }] },
+      : [
+          { model: model.modelKey, scene: 'image', visible: 0, enabled: 1 },
+          { model: 'deepseek-flash-official', scene: 'chat', visible: 1, enabled: 1, displayName: '团队对话' },
+        ] },
     create: (v: any) => v,
     findOne: ({ where }) => users.get(where.kmSubject),
     save: (v: any) => {
@@ -267,7 +270,7 @@ it('keeps the local identity and nickname within the same organization and never
     expect(JSON.stringify(req.user)).not.toContain(token);
     return service.getInfo(req);
   };
-  expect(await signIn()).toMatchObject({ userInfo: { id: 1, username: '小明', km: { corpId: 'a', models: [{ id: 'deepseek-flash-official' }] } } });
+  expect(await signIn()).toMatchObject({ userInfo: { id: 1, username: '小明', km: { corpId: 'a', models: [{ id: 'deepseek-flash-official', name: '团队对话' }] } } });
   localUser(1).username = '';
   expect(await service.getInfo(req)).toMatchObject({ userInfo: { username: '小明' } });
   localUser(1).username = '新昵称';

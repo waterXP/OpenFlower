@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import MarkdownIt from 'markdown-it'
+import { modelDisplayName } from '@/utils/modelDisplayName'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import type { AgentAsset } from './types'
-const props = defineProps<{ asset: AgentAsset }>()
+const props = defineProps<{ asset: AgentAsset; modelName?: string }>()
 defineEmits<{ (event: 'reference', asset: AgentAsset): void }>()
 const copied = ref(false),
   copyError = ref('')
@@ -50,7 +51,7 @@ async function copyText() {
     <footer>
       <div>
         <strong>{{ asset.name }}</strong
-        ><small>{{ asset.model }}</small>
+        ><small>{{ modelDisplayName(asset.model, modelName) }}</small>
       </div>
       <div class="ca-artifact-actions">
         <button type="button" @click="$emit('reference', asset)">继续创作</button

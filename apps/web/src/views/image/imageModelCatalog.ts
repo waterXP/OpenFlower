@@ -12,6 +12,7 @@ export function defaultImageModel(available: string[], km = false): string {
 }
 
 export interface ImageModelCapabilities {
+  channel?: string
   ratios?: string[]
   sizes?: string[]
   maxRefImages?: number
@@ -105,7 +106,7 @@ export function resolveImageModelOptions(configs: ImageModelDisplayConfig[]): Im
     value: config.model,
     description: config.description || '',
     icon: String(config.icon || '').trim(),
-    provider: config.model,
+    provider: config.capabilities?.channel === 'km' ? '图片生成模型' : config.model,
   }))
 }
 

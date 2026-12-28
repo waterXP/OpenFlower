@@ -32,6 +32,12 @@ function unavailable(row: { enabled: number; visible: number }) {
   return !Number(row.enabled) || !Number(row.visible);
 }
 
+// Older admin forms copied the upstream ID into the display name field.
+function modelName(preset: string, custom: string | undefined, upstream: string, local: string) {
+  const name = custom?.trim();
+  return name && name !== upstream && name !== local ? name : preset;
+}
+
 // Only grants from the current organization participate. A restriction on either
 // the local alias or the upstream ID must also apply to the other spelling.
 export function orderedKmModels(
@@ -44,17 +50,20 @@ export function orderedKmModels(
     if (kmModelOrigins.has(entry.systemCode)) grants.set(entry.type + ':' + entry.id, entry);
   }
   const result: KmModel[] = [];
-  for (const { scene, upstream, model } of kmDefinitions) {
+  for (const { scene, upstream, model, displayName } of kmDefinitions) {
     const grant = grants.get(scene + ':' + upstream);
     if (!grant) continue;
-    if (overrides.some(row => (!row.scene || row.scene === scene)
-      && (row.model === model || row.model === upstream) && unavailable(row))) continue;
-    result.push({ ...grant, localModel: model });
+    const matches = overrides.filter(row => (!row.scene || row.scene === scene)
+      && (row.model === model || row.model === upstream));
+    if (matches.some(unavailable)) continue;
+    const row = matches.find(item => item.model === model) ?? matches[0];
+    result.push({ ...grant, localModel: model, name: modelName(displayName, row?.displayName, upstream, model) });
   }
-  for (const { model, mode } of kmAudioDefinitions) {
+  for (const { model, mode, displayName } of kmAudioDefinitions) {
     const grant = grants.get('audio:' + model) ?? grants.get('speech:' + model);
-    if (!grant || audioOverrides.some(row => row.mode === mode && row.model === model && unavailable(row))) continue;
-    result.push({ ...grant, localModel: model });
+    const row = audioOverrides.find(item => item.mode === mode && item.model === model);
+    if (!grant || (row && unavailable(row))) continue;
+    result.push({ ...grant, localModel: model, name: modelName(displayName, row?.displayName, model, model) });
   }
   return result;
 }
@@ -74,8 +83,7 @@ export function kmCatalog(scene: ModelDisplayScene, entries: KmModelGrant[], ove
     const definition = kmDefinition(scene, entry.id)!;
     const model = entry.localModel;
     const row = byId.get(model) || byId.get(entry.id);
-    const name = entry.name && entry.name !== entry.id ? entry.name : definition.displayName || entry.id;
-    rows.push({ ...row, id: row?.id ?? -(rows.length + 1), scene, model, displayName: row?.displayName || name,
+    rows.push({ ...row, id: row?.id ?? -(rows.length + 1), scene, model, displayName: entry.name,
       sort: rows.length + 1, enabled: 1, visible: 1, capabilities: kmCapabilities(definition, row?.capabilities),
       categoryId: row?.categoryId ?? 1 } as ModelDisplayConfigEntity);
   }

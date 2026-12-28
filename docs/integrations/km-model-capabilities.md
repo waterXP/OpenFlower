@@ -2,6 +2,8 @@
 
 模型能力文件位于 [apps/api/src/modules/modelDisplayConfig/km](../../apps/api/src/modules/modelDisplayConfig/km)。每个上游模型 ID 对应一个文件。同系列模型复用 [defaults.ts](../../apps/api/src/modules/modelDisplayConfig/km/defaults.ts) 的通道参数，在各自的文件中声明差异。
 
+[模型显示名称](../../apps/api/src/modules/modelDisplayConfig/km/displayNames.ts)以完整上游 ID 为索引，供模型列表、画布和历史作品共用。新增模型时在这里填写简短名称。后台自定义名称优先，旧配置中用模型 ID 填充的名称会自动使用预设。调整名称不会改变请求参数、授权范围或历史记录中的标识。
+
 ## 如何配置
 
 1. 将适配好的模型登记到 [统一模型清单](../../apps/api/src/modules/modelDisplayConfig/km/index.ts)。各环境按同一份文件的顺序展示组织已授权、后台已启用且可见的模型。每类的第一个可用模型是默认项。没有后台记录时直接使用文件预设，无需初始化数据库。
