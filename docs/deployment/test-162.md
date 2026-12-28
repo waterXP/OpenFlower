@@ -2,7 +2,7 @@
 
 连上能访问 `172.16.9.162` 的内网后，可直接打开[用户端](http://172.16.9.162:18081/)、[管理后台](http://172.16.9.162:18081/admin/)和[配置接口](http://172.16.9.162:18081/api/config/queryFronet)。浏览页面无需 SSH。上传和发布需要单独授权的 SSH 公钥。
 
-**这台机器使用已初始化的 Docker Compose 项目 `openflower-test`。** `npm run deploy` 和 `deploy/.env.deploy.local` 属于另一套 PM2 流程。不要在 162 上重复建库、执行 `test.sh prepare`，或用仓库的通用 Compose 模板覆盖现有配置。
+**这台机器使用已初始化的 Docker Compose 项目 `openflower-test`。** `npm run deploy:pro` 和 `deploy/.env.deploy.local` 用于正式环境的 PM2 发布。不要在 162 上重复建库、执行 `test.sh prepare`，或用仓库的通用 Compose 模板覆盖现有配置。
 
 ## 日常发版
 
@@ -10,9 +10,9 @@
 
 | 命令 | 行为 |
 | --- | --- |
-| `npm run deploy:test` | 构建并更新 Web、Admin、API。API 编译产物与服务器一致时跳过重建 |
-| `npm run deploy:test -- --web-only` | 只更新 Web 和 Admin，所有容器保持运行 |
-| `npm run deploy:test -- --build-only` | 只生成本地发布包和 SHA-256 校验文件，不连接服务器。可与 `--web-only` 合用 |
+| `npm run deploy:tst` | 构建并更新 Web、Admin、API。API 编译产物与服务器一致时跳过重建 |
+| `npm run deploy:tst -- --web-only` | 只更新 Web 和 Admin，所有容器保持运行 |
+| `npm run deploy:tst -- --build-only` | 只生成本地发布包和 SHA-256 校验文件，不连接服务器。可与 `--web-only` 合用 |
 
 SSH 和 SCP 只使用本机的 `~/.ssh/id_rsa`。发版前确认对应公钥已在测试机上获准。
 
@@ -84,7 +84,7 @@ ssh -F deploy/test-162/ssh_config -N -o ExitOnForwardFailure=yes \
 
 ```bash
 set -euo pipefail
-npm run deploy:test -- --build-only
+npm run deploy:tst -- --build-only
 work="$PWD/build/test-162.提交号.随机后缀"
 rev=$(tar -xOzf "$work/update.tgz" COMMIT)
 ```

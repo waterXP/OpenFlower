@@ -10,6 +10,14 @@ import { runInNewContext } from 'node:vm';
 const root = resolve(import.meta.dirname, '..');
 const read = (path) => readFileSync(resolve(root, path), 'utf8');
 
+test('full deployments require an explicit target and bare npm run deploy is disabled', () => {
+  const { scripts } = JSON.parse(read('package.json'));
+  for (const name of ['predeploy', 'deploy', 'postdeploy']) assert.ok(!Object.hasOwn(scripts, name));
+  assert.equal(scripts['deploy:tst'], 'bash scripts/deploy-test.sh');
+  assert.equal(scripts['deploy:pro'], 'bash scripts/deploy-openflower.sh --full');
+  assert.equal(scripts['deploy:test'], scripts['deploy:tst']);
+});
+
 test('Compose defines internal data services and health checks', () => {
   const compose = read('deploy/compose.yml');
   for (const service of ['mysql:', 'redis:', 'api:', 'web:']) assert.match(compose, new RegExp(service));

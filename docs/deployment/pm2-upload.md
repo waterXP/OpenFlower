@@ -82,12 +82,14 @@ location /api/ {
 
 ## 使用方法
 
+正式环境全量发布使用 `npm run deploy:pro`，会从当前工作区构建，包括未提交的代码改动。发布前请核对工作区和部署目标。项目未定义 `npm run deploy`。发布到 [162 测试环境](test-162.md) 请用 `npm run deploy:tst`。
+
 ```bash
 # 仅检查本机配置项和格式，不验证网络、账号权限或数据库结构
 bash scripts/deploy-openflower.sh --check
 
-# 本地构建 + 上传代码和配置 + 发布
-pnpm run deploy
+# 正式环境全量发布，包含代码和运行配置
+npm run deploy:pro
 
 # 只在本地构建发布包
 pnpm deploy:build

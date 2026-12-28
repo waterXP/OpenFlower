@@ -32,7 +32,11 @@ design/         Brand source files and design materials
 
 ## Quick start: local development
 
-Use Node.js **24.20.0**, pnpm **12.3.4** and Docker with Compose v2. These examples use nvm. Start Docker first. If you already have a checkout, start from the third command in the repository root.
+**On a Mac already configured for native MySQL and Redis**, run `npm run dev` from the repository root. The script prefers the local Node and pnpm tools, reads `.local/mysql.cnf` and `.local/redis.conf`, and starts any services and apps missing from this checkout. `Ctrl-C` stops the apps started in this terminal and leaves MySQL and Redis running.
+
+If you manage the data services separately, run `npm run dev:apps` to start only API, Web and Admin.
+
+**For a new Docker setup**, use Node.js **24.20.0**, pnpm **12.3.4** and Docker with Compose v2. These examples use nvm. Start Docker first. If you already have a checkout, start from the third command in the repository root.
 
 ```bash
 git clone https://github.com/modelsell/OpenFlower.git
@@ -43,7 +47,7 @@ npm install --global pnpm@12.3.4
 pnpm install --frozen-lockfile
 pnpm dev:setup
 pnpm dev:services
-pnpm dev
+pnpm dev:apps
 ```
 
 `pnpm dev:setup` creates local configuration from the three applications' `.env.example` files. It generates random database, Redis, JWT, and administrator secrets, plus a credential encryption key, and writes files with mode `600`. **It only creates missing files, never overwrites existing configuration, and never prints passwords.** For an existing environment, review ports and settings in the [environment guide](docs/development/environment.md).
@@ -76,6 +80,8 @@ Stop the applications with `Ctrl-C`. Run `pnpm dev:services:stop` to stop MySQL 
 | `pnpm test:runtime` | Verify the full API, authentication, and queues using temporary MySQL / Redis services |
 | `pnpm test:database` | Verify legacy table cleanup, refusal conditions, and restoration using temporary MySQL |
 | `pnpm audit --audit-level low` | Check known security advisories for locked dependencies |
+| `npm run deploy:tst` | Publish the local HEAD to the [162 test environment](docs/deployment/test-162.md). Add `-- --web-only` to update only Web and Admin. |
+| `npm run deploy:pro` | Build from the working tree, including uncommitted code changes, and deploy the release and runtime configuration to [production](docs/deployment/pm2-upload.md). |
 | `pnpm deploy:build` | Load the local deployment configuration and build the release package in `build/openflower/` |
 
 Docker integration tests do not read application `.env` files or connect to existing business databases. CI requires type checks for all applications, tests, builds and the dependency audit to pass. See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -87,6 +93,8 @@ The image workspace and canvas use the [ModelSell image API](https://modelsell.c
 Deploy the API and Web together. The `SeedSeedream55ModelDisplayConfig1794700800000` migration adds controls while preserving existing administrator settings. The model uses `imgSeedreamUrl` and `imgSeedreamToken`. Set `imgSeedream55Price` for platform pricing. Users' own ModelSell credentials take precedence and ModelSell bills those requests.
 
 ## Deployment and databases
+
+The project leaves `npm run deploy` undefined to prevent accidental releases. Choose `deploy:tst` for testing or `deploy:pro` for production.
 
 - [PM2 deployment](docs/deployment/pm2-upload.md): for initialized servers, including version checks, release switching, and rollback.
 - [Database maintenance](docs/maintenance/database.md): development initialization, historical migration constraints, and manual legacy table cleanup.

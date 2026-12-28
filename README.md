@@ -32,7 +32,11 @@ design/        品牌源文件和设计资料
 
 ## 快速开始：本地开发
 
-需要 Node.js **24.20.0**、pnpm **12.3.4** 和支持 Compose v2 的 Docker。以下示例使用 nvm，请先启动 Docker。已有源码的用户可在项目根目录从第三条命令开始。
+**已配置本机 MySQL 和 Redis 的 Mac** 在项目根目录执行 `npm run dev` 即可。脚本优先使用项目自带的 Node 和 pnpm，读取 `.local/mysql.cnf` 和 `.local/redis.conf`，启动当前项目尚未运行的服务和应用。按 `Ctrl-C` 停止本次启动的应用，MySQL 和 Redis 继续运行。
+
+如果已自行管理数据库，执行 `npm run dev:apps` 只启动 API、用户端和管理端。
+
+**首次使用 Docker 配置开发环境** 需要 Node.js **24.20.0**、pnpm **12.3.4** 和支持 Compose v2 的 Docker。以下示例使用 nvm，请先启动 Docker。已有源码的用户可在项目根目录从第三条命令开始。
 
 ```bash
 git clone https://github.com/modelsell/OpenFlower.git
@@ -43,7 +47,7 @@ npm install --global pnpm@12.3.4
 pnpm install --frozen-lockfile
 pnpm dev:setup
 pnpm dev:services
-pnpm dev
+pnpm dev:apps
 ```
 
 `pnpm dev:setup` 从三个应用的 `.env.example` 生成本地配置，随机生成数据库、Redis、JWT、管理员密码和凭证加密密钥，文件权限为 `600`。**它只创建缺失文件，不覆盖已有配置，也不打印密码。** 已有开发环境请按[环境说明](docs/development/environment.md)核对端口和配置。
@@ -76,7 +80,8 @@ pnpm dev
 | `pnpm test:runtime` | 在自动创建的临时 MySQL / Redis 中验证完整 API、鉴权和队列 |
 | `pnpm test:database` | 在临时 MySQL 中验证旧表清理、拒绝条件和恢复 |
 | `pnpm audit --audit-level low` | 检查锁定依赖的已知安全公告 |
-| `npm run deploy:test` | 将本地 HEAD 发布至 [162 测试环境](docs/deployment/test-162.md)，加 `-- --web-only` 仅更新前后台 |
+| `npm run deploy:tst` | 将本地最新提交发布至 [162 测试环境](docs/deployment/test-162.md)，加 `-- --web-only` 仅更新用户端和管理端 |
+| `npm run deploy:pro` | 从当前工作区构建并发布到[正式环境](docs/deployment/pm2-upload.md)，包含未提交的代码改动，并更新运行配置 |
 | `pnpm deploy:build` | 读取本地部署配置，生成发布包到 `build/openflower/` |
 
 Docker 集成测试不读取应用 `.env`，也不连接现有业务数据库。CI 要求所有应用的类型检查、测试、构建和依赖审计通过。详见[贡献指南](CONTRIBUTING.md)。
@@ -88,6 +93,8 @@ Docker 集成测试不读取应用 `.env`，也不连接现有业务数据库。
 部署时请同时更新 API 和 Web。迁移 `SeedSeedream55ModelDisplayConfig1794700800000` 添加模型和控件，并保留管理员已有配置。模型复用 `imgSeedreamUrl` 和 `imgSeedreamToken`，用户自有 ModelSell 凭证优先使用。后台通过 `imgSeedream55Price` 配置平台订阅价格，自有凭证由 ModelSell 计费。
 
 ## 部署与数据库
+
+为避免误发，项目未定义 `npm run deploy`。完整发布时请明确选择测试环境 `deploy:tst` 或正式环境 `deploy:pro`。
 
 - [162 内网测试环境](docs/deployment/test-162.md)提供访问地址、新设备 SSH 配置、Docker Compose 发版和回滚步骤。
 - [PM2 部署](docs/deployment/pm2-upload.md)：适用于已初始化的服务器，包含版本检查、发布切换和回滚。

@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-  echo 'npm run deploy:test -- [--web-only] [--build-only]'
+  echo 'npm run deploy:tst -- [--web-only] [--build-only]'
   echo '默认发布本地 HEAD 到 162 测试机。--web-only 只更新前后台，--build-only 仅在本地打包。'
 }
 
