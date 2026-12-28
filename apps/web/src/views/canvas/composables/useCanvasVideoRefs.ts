@@ -1,6 +1,6 @@
 import { ref, type Ref, watch } from 'vue'
 import { hasMeaningfulVideoGenInfoChange } from './utils/videoGenInfo'
-import { isSeedance25CanvasMode, type Seedance25CanvasOptions } from './utils/seedance25Canvas'
+import { isSeedance20CanvasMode, isSeedance25CanvasMode, type Seedance25CanvasOptions } from './utils/seedance25Canvas'
 import { resolveConnectedAudioMetas } from './utils/canvasAudioReferences'
 import type { SeedanceReferenceAudioMeta } from './utils/seedanceReferenceAudio'
 
@@ -98,28 +98,15 @@ export function useCanvasVideoRefs(deps: {
   function onVideoDropToRefs(i?: number) {
     const url = videoDragUrl.value
     if (!url) return
-    if (videoDragSource.value === 'head') { videoHeadImage.value = null }
-    if (videoDragSource.value === 'tail') { videoTailImage.value = null }
-    if (videoDragSource.value === 'refs' && videoDragIndex.value !== null) {
-      const list = [...videoRefImages.value]
-      const [item] = list.splice(videoDragIndex.value as number, 1)
-      const ins = typeof i === 'number' ? i : list.length
-      list.splice(ins, 0, item)
-      videoRefImages.value = list.slice(0, (
-        isSeedance25CanvasMode(deps.videoMode.value) ? 30 : deps.videoMode.value === 'sora2' ? 1 : (
-          deps.videoMode.value === 'viduq2' ? 7 : (
-            (deps.videoMode.value === 'seedance-lite' || deps.videoMode.value === 'seedance-pro') ? 4 : 5)))
-      )
-    } else {
-      const list = [...videoRefImages.value]
-      const ins = typeof i === 'number' ? i : list.length
-      if (!list.includes(url)) { list.splice(ins, 0, url) }
-      videoRefImages.value = list.slice(0, (
-        isSeedance25CanvasMode(deps.videoMode.value) ? 30 : deps.videoMode.value === 'sora2' ? 1 : (
-          deps.videoMode.value === 'viduq2' ? 7 : (
-            (deps.videoMode.value === 'seedance-lite' || deps.videoMode.value === 'seedance-pro') ? 4 : 5)))
-      )
-    }
+    if (videoDragSource.value === 'head') videoHeadImage.value = null
+    if (videoDragSource.value === 'tail') videoTailImage.value = null
+    const list = [...videoRefImages.value]
+    if (videoDragSource.value === 'refs' && videoDragIndex.value !== null) list.splice(videoDragIndex.value, 1)
+    if (!list.includes(url)) list.splice(i ?? list.length, 0, url)
+    const mode = deps.videoMode.value
+    const limit = isSeedance25CanvasMode(mode) ? 30 : isSeedance20CanvasMode(mode) ? 9
+      : mode === 'sora2' ? 1 : mode === 'viduq2' ? 7 : ['seedance-lite', 'seedance-pro'].includes(mode) ? 4 : 5
+    videoRefImages.value = list.slice(0, limit)
     updateVideoGenInfo(); clearVideoDrag()
   }
 
@@ -133,7 +120,7 @@ export function useCanvasVideoRefs(deps: {
     const id = deps.videoActiveNodeId.value
     const mode = deps.videoMode.value
     const enabled = (isSeedance25CanvasMode(mode) && deps.videoInputType?.value !== 'head-tail')
-      || (['seedance-2.0', 'seedance-2.0-fast'].includes(mode) && deps.videoSeedanceAdvancedEnabled.value)
+      || (isSeedance20CanvasMode(mode) && deps.videoSeedanceAdvancedEnabled.value)
     if (!id || !enabled || !deps.getConnectedAudioMetas) return ''
     return JSON.stringify({ id, mode, connected: deps.getConnectedAudioMetas(id) })
   }, (snapshot) => {

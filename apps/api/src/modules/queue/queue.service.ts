@@ -1591,7 +1591,8 @@ export class QueueService implements OnApplicationBootstrap {
             // Do not copy signed URLs or inline file content into canvas errors.
             if (kmMediaContext.getStore()) {
               const media = /data:(video|audio|image)\//i.exec(upstreamMsg)?.[1]
-                || (/resource download failed/i.test(upstreamMsg) ? /(video|audio|image)_url/i.exec(upstreamMsg)?.[1] : undefined);
+                || (/resource download failed|must be a public http\(s\) url|upload the file to \/v1\/uploads/i.test(upstreamMsg)
+                  ? /(video|audio|image)_url/i.exec(upstreamMsg)?.[1] : undefined);
               if (media || /X-Tos-/i.test(upstreamMsg)) {
                 const label = { video: '视频', audio: '音频', image: '图' }[media?.toLowerCase() || 'image'];
                 Logger.error(`Seedance 参考${label}读取失败`, 'QueueService');

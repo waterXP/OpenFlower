@@ -35,7 +35,7 @@
 在 API 本地 `.env` 或目标环境专用的 `deploy/.env.deploy.local` 里填入个人设置的快照，使用单引号包住 JSON。PM2 部署不会自动复制开发机的个人偏好。将示例中的 `<kmSubject>` 替换为该用户在 OpenFlower 的 `users.kmSubject`。只填写已保存并启用的上游模型 ID，按偏好排序，不填写地址或密钥。
 
 ```dotenv
-KM_MODEL_PREFERENCES='{"<kmSubject>":{"chat":["deepseek-flash-official"],"image":["doubao-seedream-5-0-pro-260628"],"video":["doubao-seedance-2-0-fast-260128"]}}'
+KM_MODEL_PREFERENCES='{"<kmSubject>":{"chat":["deepseek-flash-official"],"image":["doubao-seedream-5-0-pro-260628"],"video":["doubao-seedance-2-0-260128","doubao-seedance-2-0-fast-260128","doubao-seedance-2-5-260628","doubao-seedance-2-0-mini-260615","doubao-seedance-2-5-flash-261115"]}}'
 ```
 
 三个数组都要填写，空数组会停用对应类别。读取时会剔除重复项和当前组织未授权的模型。创作菜单还会过滤未适配的协议，并保留后台的启用、可见和排序设置。创作助手优先选用每类中排在最前且适合任务的模型，不再额外加入音频、音乐或 3D 工具。修改 KM Media 个人设置后需更新这份快照，API 进程重新加载环境变量后生效。
@@ -50,15 +50,17 @@ KM_MODEL_PREFERENCES='{"<kmSubject>":{"chat":["deepseek-flash-official"],"image"
 |---|---|
 | 对话、新建会话、提示词优化 | 使用有权限且启用的首个模型。有本地排序时优先按排序，否则依次优先 `deepseek-flash-official`、其他 DeepSeek 和目录首项。Claude 使用 Messages 接口，其余使用兼容 Chat Completions 的接口 |
 | 画布图片生成 | GPT Image 2、2.5、2.6、部分 Gemini、Seedream 5 和千问 Image 2.0。千问标准版支持文生图和 1–3 张参考图编辑，可选 1K 或 2K 方图。Pro 版仍仅开放文生图。Gemini 预览版按像素尺寸提交，Nano Banana 2.1 按比例和分辨率档位提交。Gemini 和 GPT Image 2.6 限一张参考图。GPT Image 2.6 支持多部分表单编辑，暂不支持蒙版、标注、流式或 SVG 输出 |
-| 画布视频生成 | Seedance 2.0、2.0 Fast、2.5，按目录真实 ID 提交并轮询任务。自动时长按 4 秒处理，2.5 渠道将旧版 480p 请求归一为 720p，暂不支持草稿、编辑、延长 |
+| 画布视频生成 | Seedance 2.0、2.0 Fast、2.0 Mini、2.5、2.5 Flash，按目录真实 ID 提交并轮询任务。自动时长按 4 秒处理，2.5 渠道将旧版 480p 请求归一为 720p，暂不支持草稿、编辑、延长 |
 | 音频工作室 · 文字转语音 | `seed-tts-2.0` 走 `/v1/audio/speech`，默认 Vivi 和 WAV。音频存入用户私有目录。音色 ID 参考[火山引擎音色列表](https://docs.volcengine.com/docs/doubao-voice/tone-list-3?lang=zh) |
 | 音频工作室 · 语音转文字 | `muse-voice-transcribe-1.0` 走 `/v1/audio/transcriptions`，浏览器按 [Muse 输入要求](https://dev.meta.ai/docs/speech-to-text) 先转为 24 kHz 单声道 16 位 PCM WAV。本应用限制 24 MB、8 分钟。仅接收上传文件。上游请求超时后不自动重试，避免重复计费 |
 
 上述 Seedance 渠道提交参考图和首尾帧时，优先复用图片模型提供的原始链接。服务端在当前用户已完成、未删除的图片生成记录中精确匹配 `/service_file/` 地址。仅当对应的 `originalUrl` 是可识别的火山 TOS HTTPS 签名链接、且有效期还剩 10 分钟以上时，才在提交视频模型时使用该链接。画布继续保存持久化地址，模型拒绝请求后不会自动重复提交。
 
-千问 Image 2.0 标准版、Seedream 5 图片生成和没有可复用链接的 Seedance 视频生成采用相同的本地参考图处理方式。服务端只读取 `localhostLink` 或 `localProxyLink` 指向的本机或内网 IP 下的 `/service_file/` 图片，将其作为完整的 Data URL 提交。其他公网链接、已有 Data URL 和 Seedance 的 `asset://` 引用沿用原值。画布和任务记录仍保存原地址。本地图片支持 PNG、JPEG、WebP，千问单张最多 10 MB，其他模型单张须小于 30 MB。为限制单次请求的内存使用，OpenFlower 将本次读取的原图总大小限制在 64 MB 以内。
+服务端只读取 `localhostLink` 或 `localProxyLink` 指向的本机或内网 IP 下的 `/service_file/` 图片。本地图片支持 PNG、JPEG、WebP，千问单张最多 10 MB，其他模型单张须小于 30 MB。单次读取的原图总大小限制在 64 MB 以内。千问 Image 2.0 标准版和 Seedream 5 仍以完整的 Data URL 提交参考图。
 
-Seedance 2.0、2.0 Fast 和 2.5 通过 KM 网关提交时，服务端在原生参数校验后读取同一范围内的本地 MP4、MOV、MP3 和 WAV 文件。网关请求的 `video_url.url` 和 `audio_url.url` 保留完整的 MIME 前缀和 Base64 内容。画布、历史记录、公网链接及已有的 `asset://` 引用保持不变。包含图片、音频、视频和其他参数的 JSON 请求总大小不得超过 64 MB，超过时需减少或压缩素材。此转换仅适用于 KM 网关。
+Seedance 2.0 Mini 的本地参考图、首尾帧、视频和音频需要公网链接。服务端校验所有素材后，用当前模型凭证将文件提交到网关的 `POST /v1/uploads`。表单包含 `model` 和 `file`，返回的 `url` 经校验后填入对应素材字段。相同文件在一次任务中只上传一次。上传失败时不会创建视频任务。Seedance 2.5 Flash 的本地图片、视频、音频均使用带 MIME 前缀的 Base64 Data URL。
+
+Seedance 2.0、2.0 Fast 和 2.5 仍将本地参考图和首尾帧上传到网关，本地 MP4、MOV、MP3 和 WAV 文件使用 Data URL。测试网关的 2.0 Fast 目前会拒绝内联音视频。画布、历史记录、公网链接及已有的 `asset://` 引用保持不变。包含图片、音频、视频和其他参数的 JSON 请求总大小不得超过 64 MB，超过时需减少或压缩素材。此转换仅适用于 KM 网关。
 
 服务端发起生成时，按当前会话和组织从 `/api/aiznt/list` 返回的前 10 条记录中选择首个已启用且未脱敏的 Key。费用由 AI-PaaS 结算，已接入路径跳过本地积分。缺少 Key、模型无权限或支付人和登录人不一致时拒绝提交。图片、视频队列仅携带随机引用，凭证在 Redis 中加密保存两小时，过期后无法再凭此引用查询上游。对话使用当前请求的凭证。
 

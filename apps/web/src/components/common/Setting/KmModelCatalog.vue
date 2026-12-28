@@ -34,8 +34,10 @@ const labels: Record<string, string> = {
   'gpt-image-2': 'GPT Image 2',
   'qwen-image-2.0': 'Qwen Image 2.0',
   'doubao-seedance-2-0-fast-260128': 'Seedance 2.0 Fast',
+  'doubao-seedance-2-0-mini-260615': 'Seedance 2.0 Mini',
   'doubao-seedance-2-0-260128': 'Seedance 2.0',
   'doubao-seedance-2-5-260628': 'Seedance 2.5',
+  'doubao-seedance-2-5-flash-261115': 'Seedance 2.5 Flash',
 }
 function displayName(model: { id: string; name: string }) {
   if (model.name && model.name !== model.id) return model.name

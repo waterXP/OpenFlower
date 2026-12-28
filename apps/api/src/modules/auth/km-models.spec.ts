@@ -37,14 +37,30 @@ it('rejects unauthorized models and other owners before fetching keys', async ()
   expect(session.gateway.modelKey).not.toHaveBeenCalled();
 });
 
-it('pins video credentials across polling and rejects mismatched or expired bindings', async () => {
+it.each([
+  ['doubao-seedance-2-0-mini-260615', 'seedance-2.0-mini', 'Seedance 2.0 Mini'],
+  ['doubao-seedance-2-5-flash-261115', 'seedance-2.5-flash', 'Seedance 2.5 Flash'],
+])('keeps %s distinct from the standard models and requires an explicit grant', async (id, model, displayName) => {
+  const video = { ...entry(id, 'video'), systemCode: 'model-info' };
+  const standard = entry('doubao-seedance-2-0-260128', 'video');
+  expect(kmCatalog('video', [video, standard], []).map(row => row.model)).toEqual(['seedance-2.0', model]);
+  expect(kmCatalog('video', [video], [])[0]).toMatchObject({ model, displayName });
+  expect(kmCatalog('video', [video], [{ model, enabled: 1, visible: 0 } as any])).toEqual([]);
+  await expect(kmConnection(scope(standard), 2, 'video', model)).rejects.toThrow('未授权');
+  await expect(kmConnection(scope(standard, video), 2, 'video', model)).resolves.toMatchObject({
+    baseUrl: 'https://model-info.forwe.store', km: { upstream: id, model },
+  });
+});
+
+it.each(['doubao-seedance-2-0-260128', 'doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-5-flash-261115'])(
+  'pins %s credentials across polling and rejects mismatched or expired bindings', async id => {
   const old = process.env.MODELSELL_CREDENTIAL_ENCRYPTION_KEY;
   process.env.MODELSELL_CREDENTIAL_ENCRYPTION_KEY = 'test';
   try {
     const rows = new Map();
     const context = new ModelsellExecutionContext();
     const runner = new ModelsellJobRunner({} as any, context, { getClient: () => rows } as any);
-    const video = entry('doubao-seedance-2-0-260128', 'video');
+    const video = entry(id, 'video');
     const model = kmCatalog('video', [video], [])[0];
     expect(model.capabilities.runtimeModel).toBe(video.id);
     const job: any = await kmContext.run(scope(video), () => runner.withKmModel(2, 'video', model.model, async () => {

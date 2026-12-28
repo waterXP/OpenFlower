@@ -57,7 +57,8 @@ export function kmCatalog(scene: ModelDisplayScene, entries: Entry[], overrides:
     if (row && (!Number(row.enabled) || !Number(row.visible))) continue;
     const definition = kmDefinition(scene, entry.id);
     const capabilities = definition ? kmCapabilities(definition, row?.capabilities) : { ...row?.capabilities };
-    rows.push({ ...row, id: row?.id ?? -(rows.length + 1), scene, model, displayName: row?.displayName || entry.name,
+    const name = entry.name && entry.name !== entry.id ? entry.name : definition?.displayName || entry.id;
+    rows.push({ ...row, id: row?.id ?? -(rows.length + 1), scene, model, displayName: row?.displayName || name,
       sort: row?.sort ?? (10000 + (hasModelPreferences ? rows.length : preference(scene, entry.id))), enabled: 1, visible: 1, capabilities,
       categoryId: row?.categoryId ?? 1 } as ModelDisplayConfigEntity);
   }

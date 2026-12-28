@@ -78,9 +78,10 @@ describe('Seedance 2.5 queued generation', () => {
 
     test.each([
       ['The parameter content[1].video_url.url specified in the request is not valid: resource download failed', '视频'],
+      ['content[1].image_url.url must be a public http(s) url; upload the file to /v1/uploads first', '图'],
       ['video_url: data:video/mp4;base64,secret', '视频'],
       ['audio_url: data:audio/mpeg;base64,secret', '音频'],
-    ])('sanitizes rejected video and audio references without retrying (%#)', async (message, label) => {
+    ])('sanitizes rejected media references without retrying (%#)', async (message, label) => {
       const { service, upstream } = fixture();
       const log = jest.spyOn(Logger, 'error').mockImplementation(() => {});
       upstream.mockRejectedValue(new Error(message));

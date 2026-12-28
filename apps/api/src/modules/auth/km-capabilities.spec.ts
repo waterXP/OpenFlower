@@ -63,6 +63,8 @@ it('allows narrower local settings without inventing channel capabilities', () =
 
 it.each([
   ['doubao-seedance-2-0-fast-260128', 9, 1, 15, ['480p', '720p']],
+  ['doubao-seedance-2-0-mini-260615', 9, 1, 15, ['480p', '720p']],
+  ['doubao-seedance-2-5-flash-261115', 30, 10, 30, ['720p', '1080p']],
   ['doubao-seedance-2-0-260128', 9, 1, 15, ['480p', '720p', '1080p', '4k']],
   [video, 30, 10, 30, ['720p', '1080p']],
 ] as const)('routes %s to the editable video panel', (id, images, media, max, resolutions) => {

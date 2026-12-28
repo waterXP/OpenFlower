@@ -1,3 +1,4 @@
+import { promises as dns } from 'node:dns';
 import { mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +13,7 @@ describe('KM Seedance local reference media', () => {
   const image = origin + '/service_file/cabin.png';
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
   const embedded = 'data:image/png;base64,' + png.toString('base64');
+  const uploaded = 'https://cdn.example/ref.png?signature=a%2Bb';
   const mp3 = Buffer.from('49443304000000000000fffb9000', 'hex');
   const audio = origin + '/service_file/clip.mp3';
   const embeddedAudio = 'data:audio/mpeg;base64,' + mp3.toString('base64');
@@ -26,9 +28,10 @@ describe('KM Seedance local reference media', () => {
   } as any;
   let directory: string;
   let post: jest.SpyInstance;
+  let upload: jest.SpyInstance;
 
   const submit = (data: Partial<SeedanceVideoRequest>, model = 'doubao-seedance-2-0-260128') =>
-    kmMediaContext.run({ km: { upstream: model } } as any, () =>
+    kmMediaContext.run({ km: { upstream: model }, baseUrl: config.seedanceUrl, apiKey: config.seedanceToken } as any, () =>
       Utils.seedanceCreateVideo(globalConfig, { model, prompt: '咖啡馆', ...data }));
 
   beforeEach(() => {
@@ -37,6 +40,8 @@ describe('KM Seedance local reference media', () => {
     writeFileSync(join(directory, 'clip.mp3'), mp3);
     writeFileSync(join(directory, 'scene.mp4'), mp4);
     jest.spyOn(WishUtils, 'getLocalStoragePath').mockReturnValue(directory);
+    jest.spyOn(dns, 'lookup').mockResolvedValue([{ address: '8.8.8.8', family: 4 }] as any);
+    upload = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ url: uploaded }));
     post = jest.spyOn(requests, 'baseRequest').mockResolvedValue({ id: 'fixture' });
   });
 
@@ -46,25 +51,76 @@ describe('KM Seedance local reference media', () => {
   });
 
   it.each(['doubao-seedance-2-0-260128', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-5-260628'])(
-    'embeds only the local reference in the outgoing %s request', async model => {
+    'uploads local and inline copies once, then sends the returned URL in the %s request', async model => {
       const signed = 'https://images.example/service_file/cabin.png?signature=abc%2B123';
       const images = [image, signed, 'asset://abc', embedded];
       await submit({ images }, model);
+      expect(upload).toHaveBeenCalledTimes(1);
+      const [endpoint, options] = upload.mock.calls[0];
+      expect(endpoint).toBe('https://gateway.invalid/v1/uploads');
+      expect(options).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer fixture' } });
+      expect(options.body.get('model')).toBe(model);
+      const file = options.body.get('file');
+      expect(file.type).toBe('image/png');
+      expect(Buffer.from(await file.arrayBuffer())).toEqual(png);
       expect(post).toHaveBeenCalledTimes(1);
       expect(post.mock.calls[0][0].data.content).toEqual([
         { type: 'text', text: '咖啡馆' },
-        ...[embedded, signed, 'asset://abc', embedded].map(url => ({ type: 'image_url', role: 'reference_image', image_url: { url } })),
+        ...[uploaded, signed, 'asset://abc', uploaded].map(url => ({ type: 'image_url', role: 'reference_image', image_url: { url } })),
       ]);
-      expect(images[0]).toBe(image);
+      expect(images).toEqual([image, signed, 'asset://abc', embedded]);
     },
   );
+
+  it('uploads Mini image, video and audio with the chosen model, preserving public references', async () => {
+    const model = 'doubao-seedance-2-0-mini-260615';
+    const urls = [uploaded, 'https://cdn.example/video.mp4', 'https://cdn.example/audio.mp3'];
+    for (const url of urls) upload.mockResolvedValueOnce(Response.json({ url }));
+    const images = [image, 'https://cdn.example/public.png', embedded];
+    await submit({ images, reference_video_urls: [video], reference_audio_urls: [audio] }, model);
+    expect(upload).toHaveBeenCalledTimes(3);
+    for (const [i, [endpoint, options]] of upload.mock.calls.entries()) {
+      expect(endpoint).toBe('https://gateway.invalid/v1/uploads');
+      expect(options.body.get('model')).toBe(model);
+      const file = options.body.get('file');
+      expect(file.type).toBe(['image/png', 'video/mp4', 'audio/mpeg'][i]);
+      expect(Buffer.from(await file.arrayBuffer())).toEqual([png, mp4, mp3][i]);
+    }
+    const payload = post.mock.calls[0][0].data;
+    expect(payload).toMatchObject({ model, resolution: '480p' });
+    expect(payload.content.slice(1).map(item => item[item.type].url)).toEqual([urls[0], images[1], ...urls]);
+    expect(images[0]).toBe(image);
+  });
+
+  it('never submits a Mini task or leaks gateway errors when a media upload fails', async () => {
+    upload.mockRejectedValueOnce(new Error('private URL'));
+    await expect(submit({ reference_video_urls: [video] }, 'doubao-seedance-2-0-mini-260615'))
+      .rejects.toThrow(/^参考视频上传失败，请稍后重试$/);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed Mini audio before uploading any assets', async () => {
+    await expect(submit({ images: [image], audio_url: 'data:audio/wav;base64,AAAA' }, 'doubao-seedance-2-0-mini-260615'))
+      .rejects.toThrow(/音频/);
+    expect(upload).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('keeps Flash image, video and audio inline without using the upload service', async () => {
+    const model = 'doubao-seedance-2-5-flash-261115';
+    await submit({ images: [image], reference_video_urls: [video], reference_audio_urls: [audio] }, model);
+    expect(upload).not.toHaveBeenCalled();
+    const payload = post.mock.calls[0][0].data;
+    expect(payload).toMatchObject({ model, resolution: '720p' });
+    expect(payload.content.slice(1).map(item => item[item.type].url)).toEqual([embedded, embeddedVideo, embeddedAudio]);
+  });
 
   it('accepts canvas references from the alternate loopback name on the same port', async () => {
     const alias = (url: string) => url.replace('localhost', '127.0.0.1');
     await submit({ images: [alias(image)], reference_video_urls: [alias(video)], reference_audio_urls: [alias(audio)] }, 'doubao-seedance-2-5-260628');
     const blocks = post.mock.calls[0][0].data.content;
     expect(blocks).toEqual(expect.arrayContaining([
-      expect.objectContaining({ image_url: { url: embedded } }),
+      expect.objectContaining({ image_url: { url: uploaded } }),
       expect.objectContaining({ video_url: { url: embeddedVideo } }),
       expect.objectContaining({ audio_url: { url: embeddedAudio } }),
     ]));
@@ -72,11 +128,45 @@ describe('KM Seedance local reference media', () => {
 
   it('preserves first and last frame order and handles encoded filenames', async () => {
     writeFileSync(join(directory, '尾帧.jpg'), Buffer.from('ffd8ffdb', 'hex'));
+    const last = 'https://cdn.example/last.jpg';
+    upload.mockResolvedValueOnce(Response.json({ url: uploaded })).mockResolvedValueOnce(Response.json({ url: last }));
     await submit({ head_image: image, tail_image: origin + '/service_file/' + encodeURIComponent('尾帧.jpg') });
+    expect(upload.mock.calls[1][1].body.get('file').type).toBe('image/jpeg');
     expect(post.mock.calls[0][0].data.content.slice(1)).toEqual([
-      { type: 'image_url', role: 'first_frame', image_url: { url: embedded } },
-      { type: 'image_url', role: 'last_frame', image_url: { url: 'data:image/jpeg;base64,/9j/2w==' } },
+      { type: 'image_url', role: 'first_frame', image_url: { url: uploaded } },
+      { type: 'image_url', role: 'last_frame', image_url: { url: last } },
     ]);
+  });
+
+  it.each([
+    Response.json({ error: 'secret' }, { status: 403 }),
+    Response.json({ key: 'no-url' }),
+    Response.json({ url: 'http://127.0.0.1/ref.png' }),
+    Response.json({ url: 'data:image/png;base64,secret' }),
+  ])('stops before task submission when the image upload fails or returns an invalid URL (%#)', async response => {
+    upload.mockResolvedValueOnce(response);
+    await expect(submit({ images: [image] })).rejects.toThrow(/^参考图上传失败/);
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('does not reupload public images or asset references', async () => {
+    await submit({ images: ['https://cdn.example/file.png', 'asset://abc'] });
+    expect(upload).not.toHaveBeenCalled();
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the image on the client if another local reference fails validation', async () => {
+    await expect(submit({ images: [image], reference_video_urls: [origin + '/service_file/missing.mp4'] })).rejects.toThrow(/参考视频/);
+    expect(upload).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('does not retry or expose a failed upload to the video task', async () => {
+    upload.mockRejectedValueOnce(new Error('network failure with secret URL'));
+    await expect(submit({ images: [image] })).rejects.toThrow(/^参考图上传失败，请稍后重试$/);
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled();
   });
 
   it.each(['doubao-seedance-2-0-260128', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-5-260628'])(
@@ -86,7 +176,7 @@ describe('KM Seedance local reference media', () => {
       expect(post).toHaveBeenCalledTimes(1);
       expect(post.mock.calls[0][0].data.content).toEqual([
         { type: 'text', text: '咖啡馆' },
-        { type: 'image_url', role: 'reference_image', image_url: { url: embedded } },
+        { type: 'image_url', role: 'reference_image', image_url: { url: uploaded } },
         { type: 'audio_url', role: 'reference_audio', audio_url: { url: embeddedAudio } },
       ]);
       expect(referenceAudioUrls).toEqual([audio]);
@@ -117,7 +207,7 @@ describe('KM Seedance local reference media', () => {
       { type: 'audio_url', role: 'reference_audio', audio_url: { url: audio } },
     ] }, 'doubao-seedance-2-5-260628');
     expect(post.mock.calls[0][0].data.content).toEqual([
-      { type: 'image_url', role: 'reference_image', image_url: { url: embedded } },
+      { type: 'image_url', role: 'reference_image', image_url: { url: uploaded } },
       { ...content[0], video_url: { url: embeddedVideo } }, content[1],
       { ...content[2], video_url: { url: 'data:video/quicktime;base64,' + mov.toString('base64') } }, content[3],
       { type: 'audio_url', role: 'reference_audio', audio_url: { url: embeddedAudio } },
@@ -193,16 +283,17 @@ describe('KM Seedance local reference media', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('embeds native content from the configured proxy without modifying saved content', async () => {
+  it('uploads native content from the configured proxy without modifying saved content', async () => {
     const url = config.localProxyLink + '/service_file/cabin.png?v=3';
     const item = { type: 'image_url', role: 'reference_image', image_url: { url } } as const;
     await submit({ content: [{ type: 'text', text: '咖啡馆' }, item] });
-    expect(post.mock.calls[0][0].data.content[1]).toEqual({ ...item, image_url: { url: embedded } });
+    expect(post.mock.calls[0][0].data.content[1]).toEqual({ ...item, image_url: { url: uploaded } });
     expect(item.image_url.url).toBe(url);
   });
 
   it('leaves other Seedance channels unchanged', async () => {
     await Utils.seedanceCreateVideo(globalConfig, { model: 'doubao-seedance-2-0-260128', prompt: '咖啡馆', images: [image], reference_video_urls: [video] });
+    expect(upload).not.toHaveBeenCalled();
     expect(post.mock.calls[0][0].data.content[1].image_url.url).toBe(image);
     expect(post.mock.calls[0][0].data.content[2].video_url.url).toBe(video);
   });
@@ -217,6 +308,7 @@ describe('KM Seedance local reference media', () => {
         truncateSync(path, 30 * 1024 * 1024);
       }
       await expect(submit({ images: [origin + '/service_file/' + filename] })).rejects.toThrow(/参考图/);
+      expect(upload).not.toHaveBeenCalled();
       expect(post).not.toHaveBeenCalled();
     },
   );

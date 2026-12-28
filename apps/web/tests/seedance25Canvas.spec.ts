@@ -54,6 +54,26 @@ function createConnections(initialInfo: Record<string, any> = {}) {
 }
 
 describe('Seedance 2.5 canvas options', () => {
+  it('keeps up to nine Mini reference images and separates first and last frame inputs', () => {
+    const refs = createConnections({ mode: 'seedance-2.0-mini', videoInputType: 'reference' })
+    const urls = mediaUrls('image', 10)
+    for (const url of urls) refs.connect('image', url)
+    expect(refs.target.data.videoGenInfo.referenceImages).toEqual(urls.slice(0, 9))
+    const frames = createConnections({ mode: 'seedance-2.0-mini', videoInputType: 'head-tail' })
+    frames.connect('image', urls[0])
+    frames.connect('image', urls[1])
+    expect(frames.target.data.videoGenInfo).toMatchObject({ headImage: urls[0], tailImage: urls[1], referenceImages: [] })
+  })
+
+  it.each(['seedance-2.0-mini', 'seedance-2.5-flash'])('retains connected media for %s', (mode) => {
+    const { connect, target } = createConnections({ mode, videoInputType: 'reference', seedanceAdvancedEnabled: true })
+    connect('music', 'https://example.com/ref.wav')
+    connect('video', 'https://example.com/ref.mp4')
+    expect(target.data.videoGenInfo).toMatchObject({
+      audioUrl: 'https://example.com/ref.wav', referenceVideos: ['https://example.com/ref.mp4'],
+    })
+  })
+
   it.each(['seedance-2.5', 'doubao-seedance-2-5-260628', 'doubao-seedance-2-5-260628-max', ' SEEDANCE-2.5 '])('recognizes %s without changing other Seedance versions', (model) => {
     expect(isSeedance25CanvasMode(model)).toBe(true)
     expect(isSeedance25CanvasMode('seedance-2.0')).toBe(false)

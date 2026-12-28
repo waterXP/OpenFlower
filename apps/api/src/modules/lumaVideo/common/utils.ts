@@ -1263,7 +1263,7 @@ export default class Utils {
         ? buildSeedance20Payload(request)
         : buildSeedanceNativePayload({ ...request, watermark: request.watermark ?? false });
 
-    const payload = km ? await kmSeedancePayload(nativePayload, GlobalConfigService) : nativePayload;
+    const payload = km ? await kmSeedancePayload(nativePayload, GlobalConfigService, km) : nativePayload;
     videoProviderLogger.debug(`[Seedance创建视频] 请求URL: ${url}`, 'seedanceCreateVideo');
     videoProviderLogger.debug('seedance_submit', { model: payload.model, contentTypes: payload.content.map(item => item.type) });
     const resp: any = unwrapSeedanceResponse(await baseRequest<any>({ url, method: 'POST', data: payload, headers }));

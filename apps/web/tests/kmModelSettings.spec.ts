@@ -52,6 +52,14 @@ describe('KM model settings', () => {
     expect(home).toContain('/user-center')
   })
 
+  it('labels Mini and Flash when the directory only supplies IDs', async () => {
+    const ids = ['doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-5-flash-261115']
+    auth.userInfo = { km: { models: ids.map(id => ({ id, name: id, type: 'video' })) } }
+    const page = await render()
+    expect(page.findAll('li[title]').map(row => row.text())).toEqual(['Seedance 2.0 Mini', 'Seedance 2.5 Flash'])
+    page.unmount()
+  })
+
   it('groups models in settings, retaining model identifiers and upstream ordering', async () => {
     const page = await render()
     expect(page.text()).not.toMatch(/自有KEY|平台订阅/)

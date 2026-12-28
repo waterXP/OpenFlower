@@ -12,8 +12,10 @@ import gemini31FlashImagePreview from './image/gemini-3.1-flash-image-preview';
 import gemini3ProImagePreview from './image/gemini-3-pro-image-preview';
 import geminiNanoBanana21 from './image/gemini-nano-banana-2.1';
 import doubaoSeedance20Fast260128 from './video/doubao-seedance-2-0-fast-260128';
+import doubaoSeedance20Mini260615 from './video/doubao-seedance-2-0-mini-260615';
 import doubaoSeedance20260128 from './video/doubao-seedance-2-0-260128';
 import doubaoSeedance25260628 from './video/doubao-seedance-2-5-260628';
+import doubaoSeedance25Flash261115 from './video/doubao-seedance-2-5-flash-261115';
 import deepseekFlashOfficial from './chat/deepseek-flash-official';
 import deepseekV4Pro from './chat/deepseek-v4-pro';
 import deepseekV4ProGa260813 from './chat/deepseek-v4-pro-ga-260813';
@@ -24,6 +26,8 @@ interface Definition {
   scene: ModelDisplayScene;
   upstream: string;
   model: string;
+  displayName?: string;
+  referenceUpload?: 'all' | 'images' | 'none';
   capabilities: Record<string, any>;
 }
 
@@ -32,6 +36,7 @@ const definitions: Definition[] = [
   gptImage26Sunburst, gptImage26Flare, qwenImage20, qwenImage20Pro,
   gemini31FlashImagePreview, gemini3ProImagePreview, geminiNanoBanana21,
   doubaoSeedance20Fast260128, doubaoSeedance20260128, doubaoSeedance25260628,
+  doubaoSeedance20Mini260615, doubaoSeedance25Flash261115,
   deepseekFlashOfficial, deepseekV4Pro, deepseekV4ProGa260813, claudeOpus46, kimiK31Pro,
 ];
 

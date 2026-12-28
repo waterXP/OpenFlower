@@ -41,7 +41,7 @@ function localMediaFilename(url: string, bases: string[], kind: MediaKind) {
   throw new BadRequestException(`模型无法访问该本地参考${label}，请重新上传或使用公网地址`);
 }
 
-function matchesMediaHeader(bytes: Buffer, mime: string) {
+export function matchesMediaHeader(bytes: Buffer, mime: string) {
   const prefix = bytes.toString('latin1', 0, 12);
   if (mime === 'audio/mpeg') return (bytes.length >= 10 && prefix.startsWith('ID3'))
     || (bytes.length >= 4 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0 && (bytes[1] & 0x06) !== 0);

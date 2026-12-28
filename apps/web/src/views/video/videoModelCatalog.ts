@@ -29,12 +29,17 @@ export function resolveVideoModelOptions(configs: ModelDisplayConfig[]): Creatio
 }
 
 export function resolveVideoModelSubmission(modelId: string, hasImage = false, capabilities?: VideoRuntimeCapabilities): VideoModelSubmission {
+  // Older canvas nodes can have only the catalog alias, without runtime capabilities.
+  const variant = modelId === 'seedance-2.0-mini' ? 'doubao-seedance-2-0-mini-260615'
+    : modelId === 'seedance-2.5-flash' ? 'doubao-seedance-2-5-flash-261115' : undefined
   if (capabilities?.runtimeMode) {
     return {
       mode: capabilities.runtimeMode,
-      model: String(capabilities.runtimeModel || modelId),
+      model: String(capabilities.runtimeModel || variant || modelId),
     }
   }
+  if (variant || modelId === 'doubao-seedance-2-0-mini-260615')
+    return { mode: 'seedanceModel', model: variant || modelId }
   const normalizedModelId = modelId.toLowerCase().replace(/[ _-]+/g, '')
   if (/^(?:doubao)?seedance2[. ]?5/.test(normalizedModelId)) {
     return { mode: 'seedanceModel' as lumaVideo.lumaPlatform, model: modelId }

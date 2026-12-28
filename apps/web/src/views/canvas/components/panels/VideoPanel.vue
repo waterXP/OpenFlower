@@ -18,7 +18,8 @@ import { formatAudioDuration, formatAudioSize, normalizeSeedanceReferenceAudioMe
 import { resolveLobeIconUrl } from '@/utils/lobeIcon'
 import GenericVideoPanel from '@/views/video/components/GenericVideoPanel.vue'
 import { buildGenericVideoPayload, createGenericVideoForm, normalizeGenericVideoCapabilities, seedance25VideoCapabilities, validateGenericVideoForm } from '@/views/video/genericVideoPanel'
-import { isSeedance25CanvasMode, normalizeSeedance25Options, type Seedance25CanvasOptions } from '../../composables/utils/seedance25Canvas'
+import { resolveVideoModelSubmission } from '@/views/video/videoModelCatalog'
+import { isSeedance20CanvasMode, isSeedance25CanvasMode, normalizeSeedance25Options, type Seedance25CanvasOptions } from '../../composables/utils/seedance25Canvas'
 
 type ModelOption = { label: string; value: string; icon?: string; desc?: string; eta?: string; capabilities?: Record<string, any> }
 type SubjectOption = { id: string; name: string; desc?: string; voice_id?: string; images: string[]; scope: 'mine' | 'team'; assetId: string }
@@ -34,6 +35,8 @@ const mentionTarget = ref<HTMLElement | null>(null)
 
 // ── 输入模式：首尾帧 vs 参考图 ──
 const inputType = ref<'head-tail' | 'reference'>(props.videoInputType || 'reference')
+const isSeedance20Mode = computed(() => isSeedance20CanvasMode(props.mode))
+const limitedResolution = computed(() => props.mode === 'seedance-2.0-fast' || props.mode === 'seedance-2.0-mini')
 const isSeedance25Mode = computed(() => isSeedance25CanvasMode(props.mode))
 
 // 参考素材也可以只支持视频或音频。
@@ -48,8 +51,8 @@ const isNoImageSupport = computed(() => !ui.value.supportHead && !hasReferenceIn
 
 // 生效的输入模式（结合模型能力自动锁定）
 const effectiveInputType = computed(() => {
-  // Seedance 2.0 / Fast 开启全能模式时，生成方式高亮"全能模式"
-  if (['seedance-2.0', 'seedance-2.0-fast'].includes(String(props.mode || '')) && !!props.seedanceAdvancedEnabled) return 'advanced'
+  // Seedance 2.0 系列 开启全能模式时，生成方式高亮"全能模式"
+  if (isSeedance20Mode.value && !!props.seedanceAdvancedEnabled) return 'advanced'
   if (isHeadTailOnly.value) return 'head-tail'
   if (isRefOnly.value || isNoImageSupport.value) return 'reference'
   return inputType.value
@@ -111,8 +114,8 @@ const inputTypeOptions = computed(() => {
     { label: '首尾帧', value: 'head-tail', disabled: !ui.value.supportHead },
     { label: isSeedance25Mode.value || maxRefVideos.value || maxRefAudios.value ? '参考素材' : '参考图', value: 'reference', disabled: !hasReferenceInput.value },
   ]
-  // Seedance 2.0 / Fast 额外提供"全能模式"（多参考图/视频/音频）
-  if (['seedance-2.0', 'seedance-2.0-fast'].includes(String(props.mode || ''))) {
+  // Seedance 2.0 系列 额外提供"全能模式"（多参考图/视频/音频）
+  if (isSeedance20Mode.value) {
     opts.push({ label: '全能模式', value: 'advanced', disabled: false })
   }
   return opts
@@ -168,8 +171,8 @@ const configSummary = computed(() => {
 // 分辨率选项（按模型动态生成）
 function filterResolutionOptionsForMode(options: {label:string;value:string;disabled?:boolean}[]) {
   if (isSeedance25Mode.value && selectedCapabilities.value.supportsDraft && props.seedanceOptions?.draft) return [{ label: '480p', value: '480p' }]
-  if (props.mode === 'seedance-2.0-fast') {
-    return options.filter((option) => String(option.value || '').toLowerCase() !== '1080p')
+  if (limitedResolution.value) {
+    return options.filter(option => ['480p', '720p'].includes(option.value.toLowerCase()))
   }
   return options
 }
@@ -234,7 +237,7 @@ const durationOptions = computed<Array<{ label: string; value: string; disabled?
   }
   if (pk === 'seedance') {
     // Seedance 2.0: 支持 4~15s
-    if (props.mode === 'seedance-2.0' || props.mode === 'seedance-2.0-fast') return Array.from({ length: 12 }, (_, i) => ({ label: `${i + 4}s`, value: String(i + 4) }))
+    if (isSeedance20Mode.value) return Array.from({ length: 12 }, (_, i) => ({ label: `${i + 4}s`, value: String(i + 4) }))
     return [{label:'5s',value:'5'},{label:'10s',value:'10'}]
   }
   if (pk === 'minimax') return [
@@ -645,7 +648,6 @@ const isKlingAudioCapable = computed(() => isKling26.value)
 
 const MODEL_UI: Record<string, { showAspect: boolean; durationControl: 'none'|'select'|'buttons'|'input'; resolutionKind: 'none'|'seedance'|'wan'|'vidu'|'minimax'|'veo'; supportHead: boolean; supportTail: boolean; supportRefs: boolean; refsLimit: number; priceKind: 'seedance'|'wan'|'vidu'|'kling'|'minimax'|'minimax-s2v'|null }> = {
   'seedance-2.0': { showAspect: true, durationControl: 'select', resolutionKind: 'seedance', supportHead: true, supportTail: true, supportRefs: true, refsLimit: 9, priceKind: 'seedance' },
-  'seedance-2.0-fast': { showAspect: true, durationControl: 'select', resolutionKind: 'seedance', supportHead: true, supportTail: true, supportRefs: true, refsLimit: 9, priceKind: 'seedance' },
   'seedance-lite': { showAspect: true, durationControl: 'select', resolutionKind: 'seedance', supportHead: true, supportTail: true, supportRefs: true, refsLimit: 4, priceKind: 'seedance' },
   'seedance-pro': { showAspect: true, durationControl: 'select', resolutionKind: 'seedance', supportHead: true, supportTail: true, supportRefs: false, refsLimit: 0, priceKind: 'seedance' },
   'wan2.7': { showAspect: true, durationControl: 'select', resolutionKind: 'wan', supportHead: true, supportTail: true, supportRefs: true, refsLimit: 3, priceKind: 'wan' },
@@ -671,7 +673,7 @@ const MODEL_UI: Record<string, { showAspect: boolean; durationControl: 'none'|'s
   'minimax-s2v-01': { showAspect: true, durationControl: 'none', resolutionKind: 'none', supportHead: false, supportTail: false, supportRefs: true, refsLimit: 1, priceKind: 'minimax-s2v' },
 }
 const ui = computed(() => {
-  const base = (isSeedance25Mode.value ? { showAspect: true, durationControl: 'select' as const, resolutionKind: 'seedance' as const, supportHead: true, supportTail: true, supportRefs: true, refsLimit: 30, priceKind: null } : MODEL_UI[props.mode]) || { showAspect: true, durationControl: 'input' as const, resolutionKind: 'none' as const, supportHead: false, supportTail: false, supportRefs: true, refsLimit: 5, priceKind: null }
+  const base = (isSeedance25Mode.value ? { showAspect: true, durationControl: 'select' as const, resolutionKind: 'seedance' as const, supportHead: true, supportTail: true, supportRefs: true, refsLimit: 30, priceKind: null } : MODEL_UI[isSeedance20Mode.value ? 'seedance-2.0' : props.mode]) || { showAspect: true, durationControl: 'input' as const, resolutionKind: 'none' as const, supportHead: false, supportTail: false, supportRefs: true, refsLimit: 5, priceKind: null }
   const caps = selectedCapabilities.value || {}
   return {
     ...base,
@@ -690,7 +692,6 @@ const viduAudio = ref(true)
 watch(() => props.mode, (m) => {
   viduAudio.value = (m === 'viduq3-pro' || m === 'viduq3-turbo')
 }, { immediate: true })
-const isSeedance20Mode = computed(() => ['seedance-2.0', 'seedance-2.0-fast'].includes(String(props.mode || '')))
 const seedance20GenerateAudio = computed(() => props.seedanceGenerateAudio !== undefined ? props.seedanceGenerateAudio : true)
 const seedance20AdvancedEnabled = computed(() => !!props.seedanceAdvancedEnabled)
 const showAspect = computed(() => ui.value.showAspect)
@@ -708,7 +709,7 @@ const aspectOptions = computed(() => {
     return [{ label: '16:9', value: '16:9' }, { label: '9:16', value: '9:16' }, { label: '1:1', value: '1:1' }]
   }
   // Seedance 系列（2.0 / Lite / Pro）：支持含 21:9 电影画幅在内的六种比例
-  if (m === 'seedance-2.0' || m === 'seedance-2.0-fast' || m === 'seedance-lite' || m === 'seedance-pro') {
+  if (isSeedance20CanvasMode(m) || m === 'seedance-lite' || m === 'seedance-pro') {
     return [{ label: '3:4', value: '3:4' }, { label: '4:3', value: '4:3' }, { label: '16:9', value: '16:9' }, { label: '9:16', value: '9:16' }, { label: '1:1', value: '1:1' }, { label: '21:9', value: '21:9' }]
   }
   // Wan2.7：支持五种比例（不含 21:9）
@@ -1069,10 +1070,10 @@ function buildRequest() {
     body.mode = 'viduModule'
     return { mode: 'viduModule', body }
   }
-  if (props.mode === 'seedance-2.0' || props.mode === 'seedance-2.0-fast') {
-    const modelValue = props.mode === 'seedance-2.0-fast' ? 'starvideo2.0-fast' : 'starvideo2.0'
+  if (isSeedance20Mode.value) {
+    const modelValue = resolveVideoModelSubmission(props.mode).model
     const clean = (u: any) => String(u || '').replace(/`/g, '').trim()
-    const resolution = props.mode === 'seedance-2.0-fast' && String(props.resolution || '').toLowerCase() === '1080p' ? '720p' : (props.resolution || '720p')
+    const resolution = limitedResolution.value && String(props.resolution || '').toLowerCase() === '1080p' ? '720p' : (props.resolution || '720p')
     const body: any = { user_prompt: `${prompt}`, cnPrompt: prompt, enPrompt: prompt, model: modelValue, ratio: aspect, aspect_ratio: aspect, duration: seconds, seconds, resolution, generate_audio: !!seedance20GenerateAudio.value }
     if (seedance20AdvancedEnabled.value) {
       const audioMetas = normalizeSeedanceReferenceAudioMetas(props.referenceAudioMetas || [], isSeedance25Mode.value ? 10 : 3)

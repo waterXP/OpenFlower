@@ -31,6 +31,27 @@ function panel(overrides: Record<string, any> = {}) {
 }
 
 describe('Seedance 2.5 canvas request', () => {
+  it.each([
+    ['seedance-2.0-mini', 'doubao-seedance-2-0-mini-260615', '480p'],
+    ['seedance-2.5-flash', 'doubao-seedance-2-5-flash-261115', '720p'],
+  ])('uses the runtime ID for %s with KM reference media', (mode, runtimeModel, resolution) => {
+    const capabilities = {
+      channel: 'km', runtimeMode: 'seedanceModel', runtimeModel, inputSchema: 'generic-video',
+      supportsRefImages: true, maxRefImages: 9, supportsRefVideo: true, maxRefVideos: 1,
+      supportsAudio: true, maxRefAudios: 1, resolutions: [resolution], durations: [4, 5], taskTypes: [],
+    }
+    const view = panel({
+      mode, resolution, seconds: 4, seedanceAdvancedEnabled: true, videoInputType: 'reference',
+      refImages: ['https://example.com/ref.png'], refVideos: ['https://example.com/ref.mp4'],
+      referenceAudioMetas: [{ url: 'https://example.com/ref.wav', duration: 4 }],
+      modelOptions: [{ label: mode, value: mode, capabilities }],
+    })
+    expect((view.vm as any).buildRequest()).toMatchObject({ mode: 'seedanceModel', body: {
+      model: runtimeModel, resolution, seconds: 4, images: ['https://example.com/ref.png'],
+      reference_video_urls: ['https://example.com/ref.mp4'], audio_url: 'https://example.com/ref.wav',
+    } })
+  })
+
   it('hides the focus control when unsupported and keeps ordinary reference uploads', async () => {
     const view = panel()
     expect(view.find('.focus-pick-btn').exists()).toBe(true)

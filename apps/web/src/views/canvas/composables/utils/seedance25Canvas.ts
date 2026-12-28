@@ -7,6 +7,10 @@ export type Seedance25CanvasOptions = {
   draft: boolean
 }
 
+export function isSeedance20CanvasMode(model: unknown): boolean {
+  return model === 'seedance-2.0' || model === 'seedance-2.0-fast' || model === 'seedance-2.0-mini'
+}
+
 export function isSeedance25CanvasMode(model: unknown): boolean {
   return /(?:^|-)seedance[-.]2[-.]5(?:$|-)/i.test(String(model || '').trim())
 }

@@ -1,4 +1,4 @@
-import { isSeedance25CanvasMode } from './seedance25Canvas'
+import { isSeedance20CanvasMode, isSeedance25CanvasMode } from './seedance25Canvas'
 
 export type ReferenceUpload = {
   files: File[]
@@ -83,7 +83,7 @@ export function restoreVideoImages(connected: string[], data: ReferenceNodeData,
   const switching = info.videoInputType !== 'head-tail'
   const headImage = switching ? all[0] || null : info.headImage && all.includes(info.headImage) ? info.headImage : null
   const tailImage = switching ? all[1] || null : info.tailImage && all.includes(info.tailImage) ? info.tailImage : null
-  const referenceImages = isSeedance25CanvasMode(info.mode) ? [] : all.filter(u => u !== headImage && u !== tailImage)
+  const referenceImages = isSeedance25CanvasMode(info.mode) || isSeedance20CanvasMode(info.mode) ? [] : all.filter(u => u !== headImage && u !== tailImage)
   return { headImage, tailImage, referenceImages }
 }
 

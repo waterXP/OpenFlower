@@ -133,7 +133,8 @@ import { useCanvasSelection } from './composables/useCanvasSelection'
 import { useCanvasAssets, readMediaDuration, readAudioDurationFromUrl } from './composables/useCanvasAssets'
 import { useSubjectLibrary } from './composables/useSubjectLibrary'
 import { cleanUrl } from './composables/utils/cleanUrl'
-import { isSeedance25CanvasMode, normalizeSeedance25Options, type Seedance25CanvasOptions } from './composables/utils/seedance25Canvas'
+import { resolveVideoModelSubmission } from '@/views/video/videoModelCatalog'
+import { isSeedance20CanvasMode, isSeedance25CanvasMode, normalizeSeedance25Options, type Seedance25CanvasOptions } from './composables/utils/seedance25Canvas'
 import { buildCanvasSeedanceDraftTask, buildCanvasSeedanceFinalSource } from './composables/utils/seedanceDraftCanvas'
 import { createCanvasSeedanceDraftFinalHandler, createCanvasSeedanceFinalRetryHandler } from './composables/useCanvasSeedanceDraftFinal'
 import { normalizeSeedanceReferenceAudioMetas, validateSeedanceReferenceAudios, type SeedanceReferenceAudioMeta } from './composables/utils/seedanceReferenceAudio'
@@ -6796,9 +6797,10 @@ async function sendVideoGen(payload?: any) {
   const subjectRef = subjects.length ? (subjects[0].images && subjects[0].images[0] ? String(subjects[0].images[0]) : '') : ''
   const isViduMode = String(videoMode.value || '').startsWith('viduq2') || String(videoMode.value || '').startsWith('viduq3')
   const subjectsList = isViduMode ? buildViduSubjectsList(subjects) : []
-  const isSeedance20Mode = String(videoMode.value || '') === 'seedance-2.0' || String(videoMode.value || '') === 'seedance-2.0-fast'
+  const isSeedance20Mode = isSeedance20CanvasMode(videoMode.value)
+  const seedanceFrames = (isSeedance20Mode || isSeedance25) && videoInputType.value === 'head-tail'
   const compiledVideoRefs = (isSeedance20Mode || isSeedance25)
-    ? compileReferencePrompt({ prompt: finalVideoPrompt, imageUrls: videoRefImages.value || [], videoUrls: isSeedance25 && videoInputType.value === 'head-tail' ? [] : videoRefVideos.value || [], audioUrls: isSeedance25 && videoInputType.value === 'head-tail' ? [] : (videoSeedanceAdvancedEnabled.value || isSeedance25) ? (videoReferenceAudioUrls.value || []) : [] })
+    ? compileReferencePrompt({ prompt: finalVideoPrompt, imageUrls: seedanceFrames ? [] : videoRefImages.value || [], videoUrls: seedanceFrames ? [] : videoRefVideos.value || [], audioUrls: seedanceFrames ? [] : (videoSeedanceAdvancedEnabled.value || isSeedance25) ? (videoReferenceAudioUrls.value || []) : [] })
     : null
   if (compiledVideoRefs?.invalidTokens.length) {
     try { ms.warning(formatInvalidReferenceMessage(compiledVideoRefs.invalidTokens)) } catch {}
@@ -6863,8 +6865,7 @@ async function sendVideoGen(payload?: any) {
         payload.body.reference_audio_metas = videoReferenceAudioMetas.value
       }
     }
-    // ★ Seedance 2.0 / 2.0 Fast：发送前实时从连线获取参考视频（最多3个）补充到 payload
-    if (isSeedance20Mode) {
+    if (isSeedance20Mode && !seedanceFrames) {
       if (videoSeedanceAdvancedEnabled.value) await syncSeedanceAdvancedAudioFromConnections(id)
       if (videoActiveNodeId.value !== id || currentCanvasId.value !== requestCanvasId) return
       if (compiledVideoRefs) {
@@ -6904,7 +6905,7 @@ async function sendVideoGen(payload?: any) {
     }
     // ★ 焦点芯片：将 sourceUrl（源图片）注入到参考图字段
     const chipImages = videoFocusRefsData.map((c: any) => String(c.sourceUrl || '')).filter(Boolean)
-    if (chipImages.length > 0 && !(isSeedance25 && videoInputType.value === 'head-tail')) {
+    if (chipImages.length > 0 && !seedanceFrames) {
       if (Array.isArray(payload.body.images)) {
         // 模型已有 images 数组（vidu, seedance, keling, veo 等）：追加到末尾
         const existingSet = new Set(payload.body.images)
@@ -6989,12 +6990,12 @@ async function sendVideoGen(payload?: any) {
   updateVideoGenInfo()
   if (compiledVideoRefs) persistCompiledReferenceInfo('video', id, finalVideoPrompt, compiledVideoRefs.referenceMap)
   if (isSeedance20Mode) {
-    const seedanceResolution = videoMode.value === 'seedance-2.0-fast' && String(videoResolution.value || '').toLowerCase() === '1080p' ? '720p' : (videoResolution.value || '720p')
+    const seedanceResolution = ['seedance-2.0-fast', 'seedance-2.0-mini'].includes(videoMode.value) && String(videoResolution.value || '').toLowerCase() === '1080p' ? '720p' : (videoResolution.value || '720p')
     const body: any = {
       user_prompt: finalVideoPrompt,
       cnPrompt: finalVideoPrompt,
       enPrompt: finalVideoPrompt,
-      model: videoMode.value === 'seedance-2.0-fast' ? 'starvideo2.0-fast' : 'starvideo2.0',
+      model: resolveVideoModelSubmission(videoMode.value).model,
       ratio: videoAspect.value,
       aspect_ratio: videoAspect.value,
       duration: videoSeconds.value,
@@ -7007,7 +7008,10 @@ async function sendVideoGen(payload?: any) {
     if (imgs.length) body.images = imgs
     const vids = (seedance20RefVideos || []).filter(Boolean).slice(0, 3)
     if (vids.length) body.reference_video_urls = vids
-    if (videoSeedanceAdvancedEnabled.value) {
+    if (seedanceFrames) {
+      if (videoHeadImage.value) body.head_image = videoHeadImage.value
+      if (videoTailImage.value) body.tail_image = videoTailImage.value
+    } else if (videoSeedanceAdvancedEnabled.value) {
       await syncSeedanceAdvancedAudioFromConnections(id)
       if (videoActiveNodeId.value !== id || currentCanvasId.value !== requestCanvasId) return
       const audioMetas = normalizeCanvasReferenceAudioMetas(videoReferenceAudioMetas.value)
@@ -7044,7 +7048,7 @@ function applyVideoModelDefaults(m: string) {
   if (m === 'minimax-hailuo-2.3') { videoSeconds.value = 6; videoResolution.value = '768P' as any }
   if (m === 'minimax-hailuo-2.3-fast') { videoSeconds.value = 6; videoResolution.value = '768P' as any }
   if (m && m.startsWith('kling-')) { videoSeconds.value = 5 }
-  if (!isSeedance25CanvasMode(m) && m !== 'wan2.6' && m !== 'wan2.7' && m !== 'happyhorse' && m !== 'seedance-2.0' && m !== 'seedance-2.0-fast') { videoRefVideos.value = []; videoWanShotType.value = 'single'; videoWanPromptExtend.value = false; videoWanAudioUrl.value = '' }
+  if (!isSeedance25CanvasMode(m) && m !== 'wan2.6' && m !== 'wan2.7' && m !== 'happyhorse' && !isSeedance20CanvasMode(m)) { videoRefVideos.value = []; videoWanShotType.value = 'single'; videoWanPromptExtend.value = false; videoWanAudioUrl.value = '' }
   // VideoPanel corrects unsupported input modes. Keep the current queue until then.
   const id = videoActiveNodeId.value
   if (id) {
@@ -7382,7 +7386,7 @@ function propagateImageToConnectedImages(imageNodeId: string) {
     } else {
       videoHeadImage.value = head
       videoTailImage.value = tail
-      videoRefImages.value = isSeedance25CanvasMode(videoMode.value) ? [] : refs.filter((u: string) => u !== (head || '') && u !== (tail || ''))
+      videoRefImages.value = isSeedance25CanvasMode(videoMode.value) || isSeedance20CanvasMode(videoMode.value) ? [] : refs.filter((u: string) => u !== (head || '') && u !== (tail || ''))
     }
   }
 }

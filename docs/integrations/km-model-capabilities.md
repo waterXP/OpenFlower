@@ -18,12 +18,12 @@
 | GPT Image 2.5 Sunburst、Flare | 最多 10 张参考图，支持质量、比例和尺寸，可选 PNG、JPEG 或 WebP。 |
 | GPT Image 2 | 最多 10 张参考图，提供质量、比例和尺寸，网关决定输出格式。 |
 | Qwen Image 2.0 | 支持文生图，也可按上传顺序传入 1–3 张参考图，每张最多 10 MB。可选 1K 或 2K 方图、反向提示词、提示词改写和水印。Pro 版本的 KM 预设仍仅开放文生图。 |
-| Seedance 2.0 Fast、2.0 | 最多 9 张图片、1 段视频和 1 段音频，时长 4–15 秒。Fast 支持 480p、720p，标准版还支持 1080p、4K。 |
-| Seedance 2.5 | 最多 30 张图片、10 段视频和 10 段音频，时长 4–30 秒，支持 720p、1080p。首帧决定画幅。KM 通道不开放草稿、编辑或延长。 |
+| Seedance 2.0 Mini、2.0 Fast、2.0 | 最多 9 张图片、1 段视频和 1 段音频，时长 4–15 秒。Mini 和 Fast 支持 480p、720p，标准版还支持 1080p、4K。 |
+| Seedance 2.5、2.5 Flash | 最多 30 张图片、10 段视频和 10 段音频，时长 4–30 秒，支持 720p、1080p。首帧决定画幅。KM 通道不开放草稿、编辑或延长。 |
 | DeepSeek Flash、V4 Pro 及其 GA 标识 | 开放工具与思考强度。仅 Flash 开放图片输入。V4 Pro 不会自动切换到其他模型读图。 |
 | Claude Opus 4.6、Kimi K3.1 Pro | 均开放图片输入和工具调用。Claude 通过 Messages 接口开启自适应思考。 |
 
-仅在构造上游请求时，把本站内网地址对应的 PNG、JPEG 或 WebP 文件转为内联图片。画布和历史记录保留原地址。Seedance 网关同样将本站本地 MP4、MOV 视频和 MP3、WAV 音频转为完整的 Data URL。公网链接和已有的 `asset://` 引用保留原值。包含所有内联素材的 JSON 请求最大为 64 MB。
+Seedance 2.0 Mini（`doubao-seedance-2-0-mini-260615`）使用上传接口返回的公网链接，2.5 Flash（`doubao-seedance-2-5-flash-261115`）使用 Data URL。两者的时长、分辨率和素材数量选项分别沿用 2.0 Fast 和 2.5 预设。测试环境已验证 4 秒参考图和音视频联合参考任务，Mini 使用 480p，Flash 使用 720p。素材转换只影响上游请求，详见 [KM 接入说明](./km-media.md)。
 
 ## 更新依据与验证
 

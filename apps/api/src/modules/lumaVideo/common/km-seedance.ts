@@ -1,8 +1,11 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException } from '@nestjs/common';
 import { inlineLocalImages } from '@/common/utils/localReferenceImage';
-import { inlineLocalMedia } from '@/common/utils/localReferenceMedia';
-import { maxAttachmentBytes } from '@/common/utils/attachmentPolicy';
+import { inlineLocalMedia, matchesMediaHeader } from '@/common/utils/localReferenceMedia';
+import { maxAttachmentBytes, rasterImageType } from '@/common/utils/attachmentPolicy';
+import { validatePublicHttpUrl } from '@/common/utils/publicHttpTarget';
+import type { KmConnection } from '@/modules/auth/km-models';
 import type { GlobalConfigService } from '@/modules/globalConfig/globalConfig.service';
+import { kmDefinition } from '../../modelDisplayConfig/km';
 import { isSeedance25Model } from './seedanceModel';
 import type { buildSeedanceNativePayload, SeedanceVideoRequest } from './seedanceRequest';
 
@@ -21,8 +24,51 @@ export function kmSeedanceInput(input: Record<string, any> & { model: string }) 
     generate_audio: input.generate_audio ?? true, watermark: false } satisfies SeedanceVideoRequest & { seconds: number };
 }
 
+type UploadGateway = Pick<KmConnection, 'baseUrl' | 'apiKey'>;
+
+type ReferenceType = 'image_url' | 'audio_url' | 'video_url';
+const labels = { image_url: '参考图', audio_url: '参考音频', video_url: '参考视频' };
+const extensions: Record<ReferenceType, Record<string, string>> = {
+  image_url: { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/webp': 'webp' },
+  audio_url: { 'audio/mpeg': 'mp3', 'audio/wav': 'wav' },
+  video_url: { 'video/mp4': 'mp4', 'video/quicktime': 'mov' },
+};
+
+function referenceFile(type: ReferenceType, source: string) {
+  const header = /^data:([a-z]+\/[\w.+-]+);base64,/i.exec(source);
+  const mime = header?.[1].toLowerCase().replace('image/jpg', 'image/jpeg').replace('audio/mp3', 'audio/mpeg');
+  const extension = extensions[type][mime];
+  if (!extension) throw new BadRequestException(labels[type] + '格式不支持，请重新上传');
+  const bytes = Buffer.from(source.slice(header[0].length), 'base64');
+  if (type === 'image_url' && bytes.length >= 30 * 1024 * 1024) throw new BadRequestException('单张参考图必须小于 30 MB，请压缩后重试');
+  if (type === 'audio_url' && bytes.length > 15 * 1024 * 1024) throw new BadRequestException('单段参考音频不能超过 15 MB');
+  if (type === 'image_url' ? rasterImageType(bytes) !== mime : !matchesMediaHeader(bytes, mime)) {
+    throw new BadRequestException(labels[type] + '格式与文件内容不符，请重新上传');
+  }
+  return new File([bytes], 'reference.' + extension, { type: mime });
+}
+
+async function uploadReference(file: File, type: ReferenceType, model: string, gateway: UploadGateway) {
+  const form = new FormData();
+  form.append('model', model);
+  form.append('file', file);
+  try {
+    const response = await fetch(gateway.baseUrl + '/v1/uploads', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60_000), body: form,
+      headers: { Authorization: 'Bearer ' + gateway.apiKey, Accept: 'application/json' },
+    });
+    if (response.ok) {
+      const { url } = await response.json();
+      if (typeof url === 'string' && url.length <= 8192) return await validatePublicHttpUrl(url);
+    }
+  } catch {
+    // Never echo gateway errors, credentials or temporary URLs into a task.
+  }
+  throw new BadGatewayException(labels[type] + '上传失败，请稍后重试');
+}
+
 // Only forward fields supported by KM Media's Seedance gateway.
-export async function kmSeedancePayload(input: ReturnType<typeof buildSeedanceNativePayload>, config: GlobalConfigService) {
+export async function kmSeedancePayload(input: ReturnType<typeof buildSeedanceNativePayload>, config: GlobalConfigService, gateway: UploadGateway) {
   const { model, resolution, duration, ratio, generate_audio } = input;
   const content = input.content.slice();
   if (!isSeedance25Model(model) && ['video_url', 'audio_url'].some(type => content.filter(item => item.type === type).length > 1)) {
@@ -56,6 +102,24 @@ export async function kmSeedancePayload(input: ReturnType<typeof buildSeedanceNa
       content[i] = { ...item, [type]: { url } };
       remaining = available - url.length;
     }
+  }
+  // Transport is fixed by the upstream model, never by user-supplied panel settings.
+  const policy = kmDefinition('video', model)?.referenceUpload ?? 'images';
+  if (policy === 'none') return payload;
+  const files = new Map<string, { file: File; type: ReferenceType; indices: number[] }>();
+  for (const [i, item] of content.entries()) {
+    const type = item.type;
+    if (type !== 'image_url' && !(policy === 'all' && (type === 'audio_url' || type === 'video_url'))) continue;
+    const source = item[type].url;
+    if (!/^data:/i.test(source)) continue;
+    const existing = files.get(source);
+    if (existing && existing.type === type) existing.indices.push(i);
+    else files.set(source, { file: referenceFile(type, source), type, indices: [i] });
+  }
+  // Validate every attachment before uploading. Never save temporary URLs to the original task.
+  for (const { file, type, indices } of files.values()) {
+    const url = await uploadReference(file, type, model, gateway);
+    for (const i of indices) content[i] = { ...content[i], [type]: { url } };
   }
   return payload;
 }

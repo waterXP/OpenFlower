@@ -3,7 +3,7 @@ import { compileReferencePrompt } from '../composables/useReferenceMentions'
 import type { ModelDisplayConfig } from '@/api/modelDisplayConfig'
 import { buildGenericVideoPayload, cleanVideoMediaUrls, createGenericVideoForm, normalizeGenericVideoCapabilities, seedance25VideoCapabilities, validateGenericVideoForm, type GenericVideoCapabilities } from '@/views/video/genericVideoPanel'
 import { resolveVideoModelSubmission } from '@/views/video/videoModelCatalog'
-import { isSeedance25CanvasMode, normalizeSeedance25Options } from '../composables/utils/seedance25Canvas'
+import { isSeedance20CanvasMode, isSeedance25CanvasMode, normalizeSeedance25Options } from '../composables/utils/seedance25Canvas'
 import { normalizeSeedanceReferenceAudioMetas, validateSeedanceReferenceAudios } from '../composables/utils/seedanceReferenceAudio'
 
 export type CanvasAgentVideoRequest = {
@@ -33,7 +33,8 @@ type Protocol = { family: Family; mode: string; head: boolean; tail: boolean; im
 function protocolFor(model: string): Protocol | null {
   const make = (family: Family, mode: string, head: boolean, tail: boolean, images: number, videos = 0, audios = 0, seconds = 5, resolution = '720p'): Protocol => ({ family, mode, head, tail, images, videos, audios, seconds, resolution })
   if (isSeedance25CanvasMode(model)) return make('seedance', 'seedanceModel', true, true, 30, 10, 10, -1)
-  if (['seedance-2.0', 'seedance-2.0-fast'].includes(model)) return make('seedance', 'seedanceModel', true, true, 9, 3, 3)
+  if (model === 'seedance-2.0-mini') return make('seedance', 'seedanceModel', true, true, 9, 1, 1)
+  if (isSeedance20CanvasMode(model)) return make('seedance', 'seedanceModel', true, true, 9, 3, 3)
   if (['seedance-lite', 'seedance-pro'].includes(model)) return make('seedance', 'seedanceModel', true, true, model === 'seedance-lite' ? 4 : 0)
   if (['grok-imagine-video', 'grok-imagine-video-1.5-preview'].includes(model)) return make('grok', 'grokModel', false, false, 1, 1, 0, 6, '480p')
   if (['veo3.1', 'veo3.1-pro', 'veo3.1-components'].includes(model)) return make('veo', 'veoModel', false, false, 5, 1, 0, 8)
@@ -174,7 +175,7 @@ export function buildCanvasAgentVideoRequest(input: CanvasAgentVideoInput): Canv
   const resolution = input.resetModelParameters
     ? chooseDefault(caps?.resolutions || raw.resolutions, protocol?.resolution || '720p', value => {
       if (protocol?.family === 'grok') return ['480p', '720p'].includes(value.toLowerCase())
-      if (model === 'seedance-2.0-fast') return value.toLowerCase() !== '1080p'
+      if (model === 'seedance-2.0-fast' || model === 'seedance-2.0-mini') return ['480p', '720p'].includes(value.toLowerCase())
       if (protocol?.family === 'minimax' && model.includes('hailuo') && seconds === 10) return value.toUpperCase() !== '1080P'
       return true
     }, '分辨率')
@@ -255,7 +256,7 @@ export function buildCanvasAgentVideoRequest(input: CanvasAgentVideoInput): Canv
     if (tail) body.tail_image = tail
     if (refs.length) body.images = refs
     if (videos.length) body.reference_video_urls = videos
-    if (['seedance-2.0', 'seedance-2.0-fast'].includes(model)) {
+    if (isSeedance20CanvasMode(model)) {
       body.generate_audio = info.seedanceGenerateAudio ?? info.generateAudio ?? true
       if (audios.length && info.seedanceAdvancedEnabled) {
         const metas = audios.map(url => audioMetas.find(item => item.url === url) || { url })

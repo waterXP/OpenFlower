@@ -14,6 +14,23 @@ function build(model: string, options: Record<string, any> = {}) {
 }
 
 describe('canvas agent video requests', () => {
+  it.each([
+    ['seedance-2.0-mini', 'doubao-seedance-2-0-mini-260615'],
+    ['seedance-2.5-flash', 'doubao-seedance-2-5-flash-261115'],
+  ])('keeps the selected %s gateway model and references in assistant requests', (model, runtimeModel) => {
+    const capabilities = {
+      channel: 'km', runtimeMode: 'seedanceModel', inputSchema: 'generic-video', runtimeModel,
+      supportsRefImages: true, maxRefImages: 9, supportsRefVideo: true, maxRefVideos: 1,
+      supportsAudio: true, maxRefAudios: 1, resolutions: ['720p'], durations: [4], taskTypes: [],
+      supportsDraft: false, supportsAutomaticDuration: false, outputFormats: [],
+    }
+    const result = build(model, { config: config(model, capabilities), imageRefs: [image(1)], videoRefs: [video(1)], audioRefs: [audio(1)] })
+    expect(result).toMatchObject({ mode: 'seedanceModel', catalogModel: model, body: {
+      model: runtimeModel, seconds: 4, images: [image(1)], reference_video_urls: [video(1)], audio_url: audio(1),
+    } })
+    expect(result.body).not.toHaveProperty('draft')
+  })
+
   it('reuses Seedance 2.5 generic edit semantics and preserves options, saved uploads and new references', () => {
     const result = build('seedance-2.5', {
       config: config('seedance-2.5', { ...seedance25VideoCapabilities, runtimeModel: 'doubao-seedance-2-5-260628' }),
