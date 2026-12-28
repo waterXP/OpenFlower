@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { brandImage } from '@openflower/ui/home'
+import { useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { NSelect } from 'naive-ui'
 import { v4 as newId } from 'uuid'
@@ -39,6 +40,7 @@ const references = ref<AgentAsset[]>([]),
 const sidebarOpen = ref(false),
   search = ref(''),
   timeline = ref<HTMLElement>(),
+  conversation = ref<HTMLElement>(),
   input = ref<HTMLTextAreaElement>(),
   fileInput = ref<HTMLInputElement>()
 const following = ref(true)
@@ -304,14 +306,23 @@ async function upload(files: FileList | null) {
     if (fileInput.value) fileInput.value.value = ''
   }
 }
+let lastScrollTop = 0
 function onScroll() {
   const el = timeline.value
-  if (el) following.value = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+  // A queued scroll event can arrive after media has already increased scrollHeight.
+  if (!el || el.scrollTop === lastScrollTop) return
+  lastScrollTop = el.scrollTop
+  following.value = el.scrollHeight - el.scrollTop - el.clientHeight < 120
 }
 function scrollToBottom() {
-  if (timeline.value && following.value)
-    timeline.value.scrollTop = activeSession.value?.runs.length ? timeline.value.scrollHeight : 0
+  const el = timeline.value
+  if (!el || !following.value) return
+  el.scrollTop = activeSession.value?.runs.length ? el.scrollHeight : 0
+  lastScrollTop = el.scrollTop
 }
+useResizeObserver([timeline, conversation], () => {
+  if (conversation.value) scrollToBottom()
+})
 watch(
   () => [
     activeSession.value?.runs.length,
@@ -419,7 +430,7 @@ onMounted(loadModels)
             </button>
           </div>
         </section>
-        <div v-else class="ca-conversation">
+        <div v-else ref="conversation" class="ca-conversation">
           <section v-for="run in activeSession?.runs" :key="run.id" class="ca-run" :data-run-state="run.state">
             <div class="ca-user">
               <p>{{ run.prompt }}</p>

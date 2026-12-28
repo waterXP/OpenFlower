@@ -181,6 +181,59 @@ describe('Bounded durable creative Agent', () => {
     const second = makeOutput('text', '标题', 'writer', { text: '二' })
     expect(first.id).not.toBe(second.id)
   })
+  it('keeps the restored error in view as media loads until the reader scrolls up', async () => {
+    mockChatCatalog()
+    const run = {
+      id: 'run', model: 'deepseek-flash-official', prompt: '星际飞船', state: 'paused', error: '方案执行失败',
+      messages: [], steps: [], references: [],
+    }
+    storage.values.set('user:42', {
+      version: 1, activeId: 'chat', sessions: [{ id: 'chat', title: '星际飞船', runs: [run] }],
+    })
+    const observers = new Map<Element, () => void>()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private notify: () => void) {}
+      observe(target: Element) { observers.set(target, this.notify) }
+      disconnect() { observers.clear() }
+    })
+    const wrapper = shallowMount(AgentWorkspace, { global: { stubs: { RouterLink: true } } })
+    try {
+      const timeline = wrapper.get('.ca-timeline')
+      const el = timeline.element
+      let height = 900, top = 0
+      Object.defineProperties(el, {
+        clientHeight: { value: 500 },
+        scrollHeight: { get: () => height },
+        scrollTop: { get: () => top, set: (value: number) => { top = Math.min(value, height - 500) } },
+      })
+      await flushPromises()
+      const content = wrapper.get('.ca-conversation').element
+      expect(wrapper.get('.ca-run-error').text()).toBe(run.error)
+      expect(el.scrollTop).toBe(400)
+      height += 500
+      observers.get(content)?.()
+      expect(el.scrollTop).toBe(900)
+      // A scroll event from the previous automatic scroll may arrive after layout grows.
+      height += 300
+      await timeline.trigger('scroll')
+      observers.get(content)?.()
+      expect(el.scrollTop).toBe(1200)
+      el.scrollTop = 350
+      await timeline.trigger('scroll')
+      height += 200
+      observers.get(content)?.()
+      expect(el.scrollTop).toBe(350)
+      el.scrollTop = 1400
+      await timeline.trigger('scroll')
+      height += 200
+      observers.get(content)?.()
+      expect(el.scrollTop).toBe(1600)
+      expect(callChat).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+    expect(observers.size).toBe(0)
+  })
   it('shows the KM default on the resume button before retrying a saved GPT failure', async () => {
     mockChatCatalog()
     const paused = {
