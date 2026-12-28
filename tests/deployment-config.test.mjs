@@ -99,7 +99,6 @@ test('PM2 deployment keeps server and runtime credentials in an ignored local en
     'KM_DINGTALK_REDIRECT_URI',
     'KM_REGISTER_URL',
     'KM_RESET_URL',
-    'KM_MODEL_PREFERENCES',
     'OPENFLOWER_TURNSTILE_ENABLED',
     'OPENFLOWER_TURNSTILE_HOSTNAMES',
     'OPENFLOWER_TURNSTILE_SITE_KEY',
@@ -107,6 +106,8 @@ test('PM2 deployment keeps server and runtime credentials in an ignored local en
   ]) {
     assert.ok(example.includes(`${key}=`), `missing deployment variable: ${key}`);
   }
+  assert.doesNotMatch(example, /KM_MODEL_PREFERENCES/);
+  assert.doesNotMatch(read('apps/api/.env.example'), /KM_MODEL_PREFERENCES/);
   assert.doesNotMatch(example, /BEGIN [A-Z ]+PRIVATE KEY|sk-[A-Za-z0-9_-]{20,}/);
 });
 
@@ -174,7 +175,7 @@ test('PM2 reuses only the local public DingTalk ID and keeps deployment override
   assert.equal(custom.OPENFLOWER_TURNSTILE_ENABLED, 'true');
   assert.equal(custom.OPENFLOWER_TURNSTILE_HOSTNAMES, 'studio.example.com');
   assert.equal(custom.KM_DINGTALK_REDIRECT_URI, 'https://studio.example.com/auth/dingtalk/callback');
-  assert.deepEqual(JSON.parse(custom.KM_MODEL_PREFERENCES), preferences);
+  assert.equal(custom.KM_MODEL_PREFERENCES, undefined);
 });
 
 test('offline deployment check validates the site and enabled OSS without printing credentials', t => {
@@ -201,7 +202,7 @@ test('offline deployment check validates the site and enabled OSS without printi
   assert.throws(() => check('DB_DATABASE=my-db'), /DB_DATABASE/);
   assert.throws(() => check('OPENFLOWER_ADMIN_EMAIL=user@example.com'), /OPENFLOWER_ADMIN_PASSWORD/);
   assert.throws(() => check('OPENFLOWER_ADMIN_EMAIL=user@example.com\nOPENFLOWER_ADMIN_PASSWORD=fixture-password\nOPENFLOWER_ADMIN_USERNAME=long-user-name'), /OPENFLOWER_ADMIN_USERNAME/);
-  assert.throws(() => check("KM_MODEL_PREFERENCES='invalid-json'"), /KM_MODEL_PREFERENCES/);
+  assert.doesNotThrow(() => check("KM_MODEL_PREFERENCES='invalid-json'"));
   assert.throws(() => check('OPENFLOWER_OSS_ACCESS_KEY_SECRET='), /OPENFLOWER_OSS_ACCESS_KEY_SECRET/);
   assert.throws(() => check('OPENFLOWER_OSS_REGION=cn-hangzhou'), /OPENFLOWER_OSS_REGION/);
   assert.throws(() => check('OPENFLOWER_OSS_INTERNAL=tru'), /OPENFLOWER_OSS_INTERNAL/);

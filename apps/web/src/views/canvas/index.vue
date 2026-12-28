@@ -112,6 +112,7 @@ import { getDefaultSizeForMode } from './composables/useCanvasImageRefs'
 import { useCanvasImageRefs } from './composables/useCanvasImageRefs'
 import { createSeedreamImageOptions, defaultImageModel, getSeedream55Background, isDolaSeedreamModel, isSeedream55, isSeedreamImageModel, validateLatestImageReferences } from '@/views/image/imageModelCatalog'
 import { DEFAULT_TEXT_MODEL, defaultTextModel } from './utils/textModel'
+import { newCanvasModelDefaults } from './utils/newCanvasModelDefaults'
 import { createGptImage26Options, isGptImage26Model, validateGptImage26Options } from '@/views/image/gptImage26Options'
 import { useCanvasVideoRefs } from './composables/useCanvasVideoRefs'
 import { buildImageMentionOptions, buildVideoMentionOptions, buildAudioMentionOptions, compileReferencePrompt, parseReferenceTokens, rewriteReferenceTokensForQueueChange, type MediaMentionOption } from './composables/useReferenceMentions'
@@ -5057,6 +5058,7 @@ function createCanvasNodeId() {
 }
 function createNodeAt(type: 'text' | 'image' | 'video' | 'comment' | 'note' | 'music', payload: { title?: string; content?: string; prompt?: string; threadId?: string | number; resolved?: boolean; count?: number; avatar?: string; openTrigger?: number; color?: string }, opts?: { screenPos?: { x: number; y: number }; flowPos?: { x: number; y: number }; customId?: string }) {
   const id = String(opts?.customId || createCanvasNodeId())
+  const defaults = newCanvasModelDefaults(authStore.userInfo.km?.models, lastImageDefaults.value, lastVideoDefaults.value?.mode || 'veo3.1')
   // flowPos 已是 flow 坐标（调用方在同步阶段算好，避免异步漂移）；否则把屏幕坐标用 screenToFlowCoordinate 换算
   // 注意：必须用 screenToFlowCoordinate（会扣除画布容器 DOM 偏移），不能用 project（只做 viewport 变换、漏减偏移导致落点偏移）
   const base = (opts?.screenPos || lastPoint.value) || { x: window.innerWidth / 2, y: window.innerHeight / 2 }
@@ -5072,9 +5074,9 @@ function createNodeAt(type: 'text' | 'image' | 'video' | 'comment' | 'note' | 'm
       content: (type === 'note') ? ((payload.content && String(payload.content).trim() !== '') ? payload.content as any : t('canvas.nodes.enterContent')) : (payload.content || ''),
       ...(type === 'note' ? { color: payload.color || '#FFF8B3' } : {}),
       ...(type === 'comment' ? { threadId: payload.threadId, resolved: !!payload.resolved, count: Number(payload.count || 0), avatar: payload.avatar || '', openTrigger: payload.openTrigger } : {}),
-      ...(type === 'video' ? { videoGenInfo: { prompt: payload.prompt || '', headImage: null, tailImage: null, referenceImages: [], referenceVideos: [], shotType: 'single', promptExtend: false, audioUrl: '', mode: (lastVideoDefaults.value?.mode || 'veo3.1'), aspect: (lastVideoDefaults.value?.aspect || '16:9'), seconds: Number((lastVideoDefaults.value?.seconds ?? 15)), resolution: (lastVideoDefaults.value?.resolution || '720p'), soraVersion: (lastVideoDefaults.value?.soraVersion || 'sora-2'), soraHd: !!(lastVideoDefaults.value?.soraHd || false), videoInputType: 'reference', time: Date.now() } } : {}),
-      ...(type === 'image' ? { imgGenInfo: { prompt: payload.prompt || '', ...lastImageDefaults.value, referenceImages: [], styleReferenceImages: [], characterReferenceImages: [], omniReferenceImages: [], refWeightIw: 1, styleWeightSw: 0, characterWeightCw: 0, omniWeightOw: 0, time: Date.now() }, multiAngle: defaultImageAngleValue() } : {}),
-      ...(type === 'text' ? { llmInfo: { prompt: payload.prompt || '', model: DEFAULT_TEXT_MODEL, time: Date.now() } } : {}),
+      ...(type === 'video' ? { videoGenInfo: { prompt: payload.prompt || '', headImage: null, tailImage: null, referenceImages: [], referenceVideos: [], shotType: 'single', promptExtend: false, audioUrl: '', mode: defaults.video, aspect: (lastVideoDefaults.value?.aspect || '16:9'), seconds: Number((lastVideoDefaults.value?.seconds ?? 15)), resolution: (lastVideoDefaults.value?.resolution || '720p'), soraVersion: (lastVideoDefaults.value?.soraVersion || 'sora-2'), soraHd: !!(lastVideoDefaults.value?.soraHd || false), videoInputType: 'reference', time: Date.now() } } : {}),
+      ...(type === 'image' ? { imgGenInfo: { prompt: payload.prompt || '', ...defaults.image, referenceImages: [], styleReferenceImages: [], characterReferenceImages: [], omniReferenceImages: [], refWeightIw: 1, styleWeightSw: 0, characterWeightCw: 0, omniWeightOw: 0, time: Date.now() }, multiAngle: defaultImageAngleValue() } : {}),
+      ...(type === 'text' ? { llmInfo: { prompt: payload.prompt || '', model: defaults.text, time: Date.now() } } : {}),
       ...(type === 'music' ? { musicGenInfo: { title: '', prompt: payload.prompt || '', musicUrl: payload.content || '', category: t('canvas.nodes.musicCategory.modern'), modelVersion: 'v6', mv: 'chirp-hawk', time: Date.now() } } : {}),
     },
   }
@@ -8292,8 +8294,8 @@ function agentModelFor(type: 'text' | 'image' | 'video', requested: string | und
   const options = agentCatalogs.value[type === 'text' ? 'chat' : type]
   const available = options.map(item => item.model)
   const value = requested || (available.includes(previous) ? previous
-    : type === 'text' ? defaultTextModel(available)
-    : type === 'image' ? defaultImageModel(available) : available[0])
+    : authStore.userInfo.km || type === 'video' ? available[0]
+    : type === 'text' ? defaultTextModel(available) : defaultImageModel(available))
   const config = options.find(item => item.model === value)
   if (!config) throw new Error('该生成模型未启用，请在模型配置中检查')
   return config
@@ -8424,6 +8426,7 @@ const agentExecutor = createCanvasAgentExecutor({
 const canvasAgent = useCanvasAgent({
   getIdentity: agentIdentity,
   getModelIds: () => agentModelOptions.value.map(option => option.value),
+  isKm: () => !!authStore.userInfo.km,
   executor: agentExecutor,
   assertReady: assertAgentReady,
   confirmReferenceChanges: changes => window.confirm(`助手准备改动引用的原节点\n\n${changes.join('\n')}\n\n确定继续吗？`),

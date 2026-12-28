@@ -1,4 +1,5 @@
 import { parseCorsOrigins } from '@/config/runtime-security';
+import { type KmModelGrant, kmModelOrigins, orderedKmModels } from './km-models';
 import { prepareLoopback } from './km-loopback';
 import { BadGatewayException, BadRequestException, ForbiddenException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
@@ -37,14 +38,14 @@ export function kmConfig() {
 }
 
 export function normalizeModels(rows: any[]) {
-  const models = new Map<string, { id: string; name: string; type: string; systemCode: string }>();
+  const models = new Map<string, KmModelGrant>();
   for (const row of rows) {
     const id = text(row?.modelKey, row?.modelCode, row?.modelName);
     const systemCode = text(row?.primarySystemCode).toLowerCase();
     if (
       !id ||
       blocked.has(id.toLowerCase()) ||
-      !['model-info', 'model-api'].includes(systemCode) ||
+      !kmModelOrigins.has(systemCode) ||
       [false, 0, '0', 'false'].includes(row.enabled) ||
       /^(inactive|disabled)$/i.test(text(row.status)) ||
       /^invalid$/i.test(text(row.availabilityStatus))
@@ -79,49 +80,6 @@ function profile(data: any) {
 }
 type Pending = { issuer: string; access: string; user: Profile; organizations: { corpId: string; corpName: string }[] };
 type Session = { issuer: string; access: string; user: Profile; models: ReturnType<typeof normalizeModels>; checked: number; unavailable: boolean };
-
-// Apply the saved order to the current grants, never to the shared upstream cache.
-function selectModels(subject: string, catalog: Session['models']) {
-  const raw = process.env.KM_MODEL_PREFERENCES?.trim();
-  const defaults = { models: catalog, hasModelPreferences: false };
-  if (!raw) return defaults;
-  let profiles: Record<string, Record<string, unknown>>;
-  try {
-    profiles = JSON.parse(raw);
-  } catch {
-    throw new ServiceUnavailableException('模型偏好配置无效');
-  }
-  if (!profiles || typeof profiles !== 'object' || Array.isArray(profiles)) {
-    throw new ServiceUnavailableException('模型偏好配置无效');
-  }
-  const saved = profiles[subject];
-  if (saved === undefined) return defaults;
-  const byId = new Map(catalog.map(entry => [entry.type + ':' + entry.id, entry]));
-  const models: Session['models'] = [];
-  for (const type of ['chat', 'image', 'video']) {
-    const ids = saved?.[type];
-    if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string' && id.trim())) {
-      throw new ServiceUnavailableException('模型偏好配置无效');
-    }
-    for (const id of new Set(ids)) {
-      const entry = byId.get(type + ':' + id);
-      if (entry) models.push(entry);
-    }
-  }
-  // Existing preference snapshots only cover chat, image and video.
-  const audio = catalog.filter(entry => entry.type === 'audio' || entry.type === 'speech');
-  if (saved.audio === undefined) models.push(...audio);
-  else {
-    if (!Array.isArray(saved.audio) || !saved.audio.every(id => typeof id === 'string' && id.trim())) {
-      throw new ServiceUnavailableException('音频模型偏好配置无效');
-    }
-    for (const id of new Set(saved.audio)) {
-      const entry = audio.find(item => item.id === id);
-      if (entry) models.push(entry);
-    }
-  }
-  return { models, hasModelPreferences: true };
-}
 
 async function request(path: string, access = '', corpId = '', body?: object) {
   const url = base();
@@ -311,6 +269,6 @@ export class KmGateway {
       session = (await this.complete(session.access, user)).session;
       await this.cache.set('km:session:' + jti, encryptModelsellApiKey(JSON.stringify(session)), { XX: true, KEEPTTL: true });
     }
-    return { ...session.user, ...selectModels(this.subject(session.user), session.models), unavailable: session.unavailable };
+    return { ...session.user, models: orderedKmModels(session.models), unavailable: session.unavailable };
   }
 }

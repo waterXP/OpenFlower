@@ -1,4 +1,7 @@
 import { KmGateway } from './km-gateway';
+import { orderedKmModels } from './km-models';
+import { ModelDisplayConfigEntity } from '../modelDisplayConfig/modelDisplayConfig.entity';
+import { AudioModelEntity } from '../audio/audioModel.entity';
 import { IsNull } from 'typeorm';
 import { randomUUID, randomBytes, randomInt } from 'crypto';
 import { LoginByPhoneDto } from './dto/loginByPhone.dt';
@@ -189,6 +192,15 @@ export class AuthService {
     const claims = req.user as { km?: boolean; jti?: string };
     if (claims.km) {
       const km = await this.km.read(claims.jti);
+      if (km.models.length) {
+        const where = [{ enabled: 0 }, { visible: 0 }];
+        const select = { model: true, enabled: true, visible: true };
+        const [hidden, hiddenAudio] = await Promise.all([
+          this.userEntity.manager.find(ModelDisplayConfigEntity, { select: { ...select, scene: true }, where }),
+          this.userEntity.manager.find(AudioModelEntity, { select: { ...select, mode: true }, where }),
+        ]);
+        km.models = orderedKmModels(km.models, hidden, hiddenAudio);
+      }
       return { ...result, userInfo: { ...result.userInfo, id, km, username: result.userInfo.username || km.displayName, email: km.email, phone: km.mobile } };
     }
     return result;

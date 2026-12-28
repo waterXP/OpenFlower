@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { NIcon, useMessage } from 'naive-ui'
-import { ChatbubblesOutline, ImageOutline, MicOutline, MusicalNotesOutline, RefreshOutline, VideocamOutline } from '@vicons/ionicons5'
+import { ChatbubblesOutline, ImageOutline, MusicalNotesOutline, RefreshOutline, VideocamOutline } from '@vicons/ionicons5'
 import { useAuthStore } from '@/store'
 
 const auth = useAuthStore()
@@ -13,11 +13,10 @@ const categories = [
   { type: 'image', label: '图片', icon: ImageOutline },
   { type: 'video', label: '视频', icon: VideocamOutline },
   { type: 'audio', label: '音频', icon: MusicalNotesOutline },
-  { type: 'speech', label: '语音', icon: MicOutline },
 ]
 const groups = computed(() => categories.map(category => ({
   ...category,
-  models: km.value?.models.filter(model => model.type === category.type) ?? [],
+  models: km.value?.models.filter(model => (model.type === 'speech' ? 'audio' : model.type) === category.type) ?? [],
 })).filter(group => group.models.length))
 
 // Some catalog entries use the API identifier as their display name.

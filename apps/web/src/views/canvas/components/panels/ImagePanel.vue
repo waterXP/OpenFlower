@@ -178,7 +178,7 @@ watch([modelOptionsResolved, () => props.activeId, () => props.mode, () => props
   ([options, id, mode, readonly, loading]) => {
     if (!id || readonly || loading || !remoteModelConfigs.value.length || selectedModel.value) return
     if (mode && mode !== 'flux' && mode !== DEFAULT_CANVAS_IMAGE_MODEL) return
-    const preferred = defaultImageModel(options.map(option => option.value))
+    const preferred = defaultImageModel(options.map(option => option.value), !!authStore.userInfo.km)
     if (!preferred) return
     emit('update:mode', preferred)
     emit('update:size', getDefaultSizeForMode(preferred))

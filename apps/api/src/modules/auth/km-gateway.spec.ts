@@ -132,7 +132,7 @@ it('stores encrypted credentials and returns only public profile and authorized 
   await gateway.save('jti', result.session);
   expect(records.get('km:session:jti')).not.toContain(token);
   const info = await gateway.read('jti');
-  expect(info.models).toEqual([{ id: 'gpt-image-2', name: 'Image', type: 'image', systemCode: 'model-api' }]);
+  expect(info.models).toEqual([{ id: 'gpt-image-2', localModel: 'gpt-image-2', name: 'Image', type: 'image', systemCode: 'model-api' }]);
   expect(JSON.stringify(info)).not.toContain(token);
   const service = new ModelDisplayConfigService({ find: async () => [] } as any);
   await kmContext.run({ gateway, jti: 'jti', owner: 1 }, async () => {
@@ -145,45 +145,65 @@ it('stores encrypted credentials and returns only public profile and authorized 
   expect(records.has('km:session:jti')).toBe(false);
 });
 
-it('uses the saved model order for one KM identity and rejects stale choices before requesting a key', async () => {
-  const seedream = 'doubao-seedream-5-0-pro-260628';
-  const gemini = 'gemini-3-pro-image-preview';
-  catalog.data.modelList = [model, { ...model, modelKey: seedream }, { ...model, modelKey: gemini },
-    { ...model, modelKey: 'gpt-5-mini', modelType: 'chat' }];
+it('applies the same project order to existing sessions across accounts and ignores legacy preferences', async () => {
+  const video = [
+    'doubao-seedance-2-0-260128', 'doubao-seedance-2-0-fast-260128', 'doubao-seedance-2-5-260628',
+    'doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-5-flash-261115',
+  ];
+  catalog.data.modelList = [
+    ...[...video].reverse().map(modelKey => ({ ...model, modelKey, modelType: 'video' })),
+    { ...model, modelKey: 'future-chat', modelType: 'chat' },
+    { ...model, modelKey: 'deepseek-v4-pro', modelType: 'image' },
+    { ...model, modelKey: 'deepseek-flash-official', modelType: 'chat', enabled: false },
+  ];
   const result = await gateway.login(credentials);
   if (!('session' in result)) throw new Error();
   await gateway.save('jti', result.session);
   const subject = gateway.subject(result.session.user);
-  const prefs = { chat: [], image: [model.modelKey, 'missing', model.modelKey, seedream], video: [gemini] };
-  process.env.KM_MODEL_PREFERENCES = JSON.stringify({ [subject]: prefs });
-  const profile = await gateway.read('jti');
-  expect(profile).toMatchObject({ hasModelPreferences: true });
-  expect(profile.models.map(m => m.id)).toEqual([model.modelKey, seedream]);
+  const legacy = { chat: [], image: [], video: [video[4]] };
+  for (const raw of [JSON.stringify({ [subject]: legacy }), '{', '']) {
+    process.env.KM_MODEL_PREFERENCES = raw;
+    const profile = await gateway.read('jti');
+    expect(profile.models.map(m => m.id)).toEqual(video);
+    expect(profile).not.toHaveProperty('hasModelPreferences');
+  }
+  await gateway.save('other', { ...result.session, user: { ...result.session.user, corpId: 'b' } });
+  expect((await gateway.read('other')).models.map(m => m.id)).toEqual(video);
   const service = new ModelDisplayConfigService({ find: async () => [] } as any);
   const scope = { gateway, jti: 'jti', owner: 1 };
   await kmContext.run(scope, async () => {
-    expect((await service.clientList('image')).map(m => m.model)).toEqual([model.modelKey, 'dola-seedream-5-0-pro-260628']);
+    expect((await service.clientList('video')).map(m => m.model)).toEqual([
+      'seedance-2.0', 'seedance-2.0-fast', 'seedance-2.5', 'seedance-2.0-mini', 'seedance-2.5-flash',
+    ]);
     expect(await service.clientList('chat')).toEqual([]);
     const key = jest.spyOn(gateway, 'modelKey');
     await expect(kmConnection(scope, 1, 'image', 'nano-banana-pro')).rejects.toThrow('未授权');
     expect(key).not.toHaveBeenCalled();
   });
-  for (const change of [{ corpId: 'b' }, { userId: '43' }]) {
-    await gateway.save('other', { ...result.session, user: { ...result.session.user, ...change } });
-    expect((await gateway.read('other')).models).toHaveLength(4);
-  }
-  delete process.env.KM_MODEL_PREFERENCES;
-  expect((await gateway.read('jti')).models).toHaveLength(4);
 });
 
-it('does not restore the whole catalog when a personal model list is malformed', async () => {
-  const result = await gateway.login(credentials);
-  if (!('session' in result)) throw new Error();
-  await gateway.save('jti', result.session);
-  process.env.KM_MODEL_PREFERENCES = JSON.stringify({ [gateway.subject(result.session.user)]: { image: 'bad' } });
-  await expect(gateway.read('jti')).rejects.toThrow('模型偏好');
-  process.env.KM_MODEL_PREFERENCES = '{';
-  await expect(gateway.read('jti')).rejects.toThrow('模型偏好');
+it('refreshes revoked grants and resolves the local default independently for each organization', async () => {
+  const video = (modelKey: string) => ({ ...model, modelType: 'video', modelKey });
+  const standard = video('doubao-seedance-2-0-260128');
+  const fast = video('doubao-seedance-2-0-fast-260128');
+  catalog.data.modelList = [fast, standard];
+  const login = await gateway.login(credentials);
+  if (!('session' in login)) throw new Error();
+  await gateway.save('refresh', { ...login.session, checked: 0 });
+  catalog.data.modelList = [fast];
+  const first = await gateway.read('refresh');
+  expect(first.models).toMatchObject([{ id: fast.modelKey, localModel: 'seedance-2.0-fast' }]);
+
+  organizations = [{ corpId: 'b' }];
+  catalog.data.modelList = [standard];
+  const other = await gateway.login(credentials);
+  if (!('session' in other)) throw new Error();
+  await gateway.save('another', other.session);
+  expect((await gateway.read('another')).models).toMatchObject([{ id: standard.modelKey, localModel: 'seedance-2.0' }]);
+  expect((await gateway.read('refresh')).models).toEqual(first.models);
+  const key = jest.spyOn(gateway, 'modelKey');
+  await expect(kmConnection({ gateway, jti: 'refresh', owner: 1 }, 1, 'video', 'seedance-2.0')).rejects.toThrow('未授权');
+  expect(key).not.toHaveBeenCalled();
 });
 
 it('does not substitute default models on catalog failure or expired user credentials', async () => {
@@ -209,7 +229,14 @@ it('filters disabled, duplicate, unsupported and delisted catalog rows', () => {
 
 it('keeps the local identity and nickname within the same organization and never signs upstream secrets', async () => {
   const users = new Map();
+  catalog.data.modelList.push(
+    { ...model, modelKey: 'seed-tts-2.0', modelType: 'tts' },
+    { ...model, modelKey: 'deepseek-flash-official', modelType: 'chat' },
+  );
   const repo = {
+    manager: { find: async (entity: any) => entity.name === 'AudioModelEntity'
+      ? [{ model: 'seed-tts-2.0', mode: 'tts', visible: 1, enabled: 0 }]
+      : [{ model: model.modelKey, scene: 'image', visible: 0, enabled: 1 }] },
     create: (v: any) => v,
     findOne: ({ where }) => users.get(where.kmSubject),
     save: (v: any) => {
@@ -240,7 +267,7 @@ it('keeps the local identity and nickname within the same organization and never
     expect(JSON.stringify(req.user)).not.toContain(token);
     return service.getInfo(req);
   };
-  expect(await signIn()).toMatchObject({ userInfo: { id: 1, username: '小明', km: { corpId: 'a' } } });
+  expect(await signIn()).toMatchObject({ userInfo: { id: 1, username: '小明', km: { corpId: 'a', models: [{ id: 'deepseek-flash-official' }] } } });
   localUser(1).username = '';
   expect(await service.getInfo(req)).toMatchObject({ userInfo: { username: '小明' } });
   localUser(1).username = '新昵称';
@@ -281,15 +308,17 @@ it('selects only an enabled unmasked key in the authenticated organization', asy
   await expect(gateway.modelKey('test')).resolves.toBe('fixture');
 });
 
-it('keeps audio grants for legacy preferences and respects explicit audio selection', async () => {
+it('orders and deduplicates supported speech and audio grants even with a stale empty selection', async () => {
   const tts = 'seed-tts-2.0', asr = 'muse-voice-transcribe-1.0';
-  catalog.data.modelList = [model, { ...model, modelKey: tts, modelType: 'tts' }, { ...model, modelKey: asr, modelType: 'audio' }];
+  catalog.data.modelList = [
+    { ...model, modelKey: asr, modelType: 'audio' },
+    { ...model, modelKey: tts, modelType: 'tts', categoryList: [{ categoryCode: 'audio' }] },
+    { ...model, modelKey: 'unknown', modelType: 'audio' },
+  ];
   const login = await gateway.login(credentials);
   if (!('session' in login)) throw new Error();
   await gateway.save('jti', login.session);
   const subject = gateway.subject(login.session.user);
-  for (const [audio, expected] of [[undefined, [tts, asr]], [[], []], [[asr, 'missing', asr], [asr]]]) {
-    process.env.KM_MODEL_PREFERENCES = JSON.stringify({ [subject]: { chat: [], image: [], video: [], audio } });
-    expect((await gateway.read('jti')).models.map(item => item.id)).toEqual(expected);
-  }
+  process.env.KM_MODEL_PREFERENCES = JSON.stringify({ [subject]: { chat: [], image: [], video: [], audio: [] } });
+  expect((await gateway.read('jti')).models.map(item => item.id)).toEqual([tts, asr]);
 });

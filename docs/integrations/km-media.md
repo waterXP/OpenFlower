@@ -13,7 +13,6 @@
 | `KM_API_BASE_URL` | 可选。未设置或留空时使用 `https://aipaas.forwe.store/aipaas`。切换网关时填写含路径前缀的 HTTPS 根地址。仅允许本机开发使用 HTTP |
 | `KM_DINGTALK_CLIENT_ID`、`KM_DINGTALK_REDIRECT_URI` | 配置应用 ID 后，未指定回调时使用 `CLIENT_HOME_PATH` 的站点地址加 `/auth/dingtalk/callback`。在钉钉应用中登记实际回调。PM2 部署优先使用部署文件里的应用 ID，未填写时沿用本项目 `apps/api/.env` 中的公开应用 ID，不复制开发回调。本机开发时在钉钉应用的「登录与分享」中新增 `http://127.0.0.1:12002/auth/dingtalk/callback`，将 `KM_DINGTALK_REDIRECT_URI` 设为同一地址。保留 KM Media 原有的 `43827` 回调。OpenFlower 的 Web 服务直接处理新回调，支持从 `http://localhost:12002` 和 `http://127.0.0.1:12002` 发起登录。生产回调应与 Web 同源，例如 `https://studio.example.com/login`。确认网关可交换该应用的授权码 |
 | `KM_REGISTER_URL`、`KM_RESET_URL` | 统一账号中心的注册、找回密码页面，留空隐藏相应链接 |
-| `KM_MODEL_PREFERENCES` | 可选的个人模型清单。按 `users.kmSubject` 匹配认证平台、组织和用户，留空或未匹配的用户沿用组织目录 |
 | `MODELSELL_CREDENTIAL_ENCRYPTION_KEY` | 复用项目已有服务端加密密钥，保持稳定。不要覆盖已有环境的密钥 |
 
 数据库需要 [KmIdentity 迁移](../../apps/api/src/migrations/1795600000000-KmIdentity.ts)。在开发环境启用表结构同步时可由 TypeORM 创建字段。生产按仓库迁移流程执行，禁止启用开发同步。切换认证平台根地址会改变身份映射，先确认部署环境。
@@ -26,31 +25,27 @@
 
 - [登录组件](../../apps/web/src/views/login/KmLogin.vue)用于独立页和全局弹窗。密码与钉钉都由 [KM 网关](../../apps/api/src/modules/auth/km-gateway.ts)向 AI-PaaS 换取身份。尚未接入独立 KMClaw 认证协议。
 - 本地映射按认证地址、组织和上游用户 ID 隔离。不同组织分别保存画布，不自动关联老账号或创建本地团队。切换组织需退出并重新登录。
-- `GET /api/auth/getInfo` 返回本地 `userInfo.id` 和 `userInfo.km`。后者含用户 ID、账号 ID、显示名、联系方式、组织、模型数组和目录异常标记。头像菜单显示当前组织，进入「模型配置」可按类型查看和刷新可用模型。上游访问令牌仅在服务端加密缓存。
+- `GET /api/auth/getInfo` 返回本地 `userInfo.id` 和 `userInfo.km`。后者含用户 ID、账号 ID、显示名、联系方式、组织、模型数组和目录异常标记。模型数组保留上游标识 `id`，同时提供画布使用的 `localModel`。头像菜单显示当前组织，进入「模型配置」可按类型查看和刷新可用模型。上游访问令牌仅在服务端加密缓存。
 - 本地 KM 会话最长 8 小时，仍受原 JWT 有效期约束。读取用户信息或模型目录时，成功结果缓存 60 秒，目录失败缓存 15 秒。上游确认登录过期时要求重新登录，本阶段未做自动续期。
 - `/models/list`、`/models/baseConfig`、`/modelDisplayConfig/list` 和 `/audio/models` 按当前组织的可见目录生成选项。未登录和原有账号继续使用原逻辑。
 
-### 按 KM Media 个人配置筛选模型
+### 统一模型清单与默认顺序
 
-在 API 本地 `.env` 或目标环境专用的 `deploy/.env.deploy.local` 里填入个人设置的快照，使用单引号包住 JSON。PM2 部署不会自动复制开发机的个人偏好。将示例中的 `<kmSubject>` 替换为该用户在 OpenFlower 的 `users.kmSubject`。只填写已保存并启用的上游模型 ID，按偏好排序，不填写地址或密钥。
+开发、测试和生产环境共用 [模型配置入口](../../apps/api/src/modules/modelDisplayConfig/km/index.ts)。在 `kmDefinitions` 中按场景排列对话、图片、视频模型，在 `kmAudioDefinitions` 中登记音频模型及模式。调整顺序或新增适配后，随版本发布即可。旧环境中的 `KM_MODEL_PREFERENCES` 已停用，无需再同步个人清单或迁移数据库。
 
-```dotenv
-KM_MODEL_PREFERENCES='{"<kmSubject>":{"chat":["deepseek-flash-official"],"image":["doubao-seedream-5-0-pro-260628"],"video":["doubao-seedance-2-0-260128","doubao-seedance-2-0-fast-260128","doubao-seedance-2-5-260628","doubao-seedance-2-0-mini-260615","doubao-seedance-2-5-flash-261115"]}}'
-```
+用户登录后，服务端按此顺序筛选当前组织通过 `/api/aiznt/manager/model/catalog/visible` 授权的模型，并排除后台禁用、隐藏的项目。项目未适配的模型不会出现在列表中。相同版本、授权和开关下，各环境的清单与默认顺序一致。授权为空或目录请求失败时，不会补充其他账号的模型。
 
-三个数组都要填写，空数组会停用对应类别。读取时会剔除重复项和当前组织未授权的模型。创作菜单还会过滤未适配的协议，并保留后台的启用、可见和排序设置。创作助手优先选用每类中排在最前且适合任务的模型，不再额外加入音频、音乐或 3D 工具。修改 KM Media 个人设置后需更新这份快照，API 进程重新加载环境变量后生效。
-
-音频工作室读取可选的 `audio` 数组。省略时沿用当前组织授权的音频和语音目录，设为 `[]` 可关闭 KM 合成和转写。要限制为其中一项，可在原有三个数组旁加上 `"audio":["seed-tts-2.0"]`。后台音频模型配置中同模式、同标识的禁用或隐藏设置仍然生效。未配置对应行时无需补录模型或密钥。
+每类默认使用排序最靠前的可用项。对话优先 DeepSeek Flash，图片优先 Seedream 5.0 Pro。视频依次为 Seedance 2.0 标准版、2.0 Fast、2.5、2.0 Mini、2.5 Flash。音频工作室按合成、转写模式分别筛选。用户已选且仍可用的模型继续沿用。创作助手优先使用各类首个可执行的模型，仅列出已接入助手的工具。
 
 ## 画布模型接入与管理范围
 
-**本次无需改管理端，也无需录入公共 Key。** AI-PaaS 控制用户和组织能用的模型。OpenFlower 用[模型映射](../../apps/api/src/modules/auth/km-models.ts)筛选已适配的协议。现有「模型展示配置」中模型标识匹配的记录可以调整名称、顺序、可见和启用状态，不能扩大上游授权。未在后台建记录的已适配模型仍可使用。动态目录不会自动写入后台列表。若需要管理员浏览所有组织的上游模型、批量维护映射或指定默认模型，需另做管理功能。
+**本次无需改管理端，也无需录入公共 Key。** AI-PaaS 控制用户和组织能用的模型。OpenFlower 用[模型映射](../../apps/api/src/modules/auth/km-models.ts)筛选已适配的协议。现有「模型展示配置」中模型标识匹配的记录可以调整名称、可见和启用状态，不能扩大上游授权。后台排序仅影响原有本地目录。未在后台建记录的已适配模型仍可使用。动态目录不会自动写入后台列表。若需要管理员浏览所有组织的上游模型、批量维护映射或指定默认模型，需另做管理功能。
 
 | 入口 | 当前处理 |
 |---|---|
-| 对话、新建会话、提示词优化 | 使用有权限且启用的首个模型。有本地排序时优先按排序，否则依次优先 `deepseek-flash-official`、其他 DeepSeek 和目录首项。Claude 使用 Messages 接口，其余使用兼容 Chat Completions 的接口 |
+| 对话、新建会话、提示词优化 | 使用有权限且启用的首个模型。Claude 使用 Messages 接口，其余使用兼容 Chat Completions 的接口 |
 | 画布图片生成 | GPT Image 2、2.5、2.6、部分 Gemini、Seedream 5 和千问 Image 2.0。千问标准版支持文生图和 1–3 张参考图编辑，可选 1K 或 2K 方图。Pro 版仍仅开放文生图。Gemini 预览版按像素尺寸提交，Nano Banana 2.1 按比例和分辨率档位提交。Gemini 和 GPT Image 2.6 限一张参考图。GPT Image 2.6 支持多部分表单编辑，暂不支持蒙版、标注、流式或 SVG 输出 |
-| 画布视频生成 | Seedance 2.0、2.0 Fast、2.0 Mini、2.5、2.5 Flash，按目录真实 ID 提交并轮询任务。自动时长按 4 秒处理，2.5 渠道将旧版 480p 请求归一为 720p，暂不支持草稿、编辑、延长 |
+| 画布视频生成 | Seedance 2.0、2.0 Fast、2.5、2.0 Mini、2.5 Flash，按目录真实 ID 提交并轮询任务。自动时长按 4 秒处理，2.5 渠道将旧版 480p 请求归一为 720p，暂不支持草稿、编辑、延长 |
 | 音频工作室 · 文字转语音 | `seed-tts-2.0` 走 `/v1/audio/speech`，默认 Vivi 和 WAV。音频存入用户私有目录。音色 ID 参考[火山引擎音色列表](https://docs.volcengine.com/docs/doubao-voice/tone-list-3?lang=zh) |
 | 音频工作室 · 语音转文字 | `muse-voice-transcribe-1.0` 走 `/v1/audio/transcriptions`，浏览器按 [Muse 输入要求](https://dev.meta.ai/docs/speech-to-text) 先转为 24 kHz 单声道 16 位 PCM WAV。本应用限制 24 MB、8 分钟。仅接收上传文件。上游请求超时后不自动重试，避免重复计费 |
 
@@ -66,7 +61,7 @@ Seedance 2.0、2.0 Fast 和 2.5 仍将本地参考图和首尾帧上传到网关
 
 KM 账号不展示本地积分、购买套餐或兑换入口。视频生成面板中的分辨率由所选模型决定。节点工具栏的「高清」会把已有视频提交给独立的超分辨率服务，需先取得成片。该服务、独立图片处理工具、批量绘图、音乐、音色管理和 3D 建模尚未接入 KM，前端隐藏相关操作，后端拒绝使用本地服务凭证提交。音频工作室保留已接入的文字转语音和语音转文字。
 
-2026-12-20 只读核对的测试组织可匹配 106 个对话、12 个图片和 3 个视频模型。实际可用数随组织、上游目录和本地开关变化。其中 87 个走 Chat Completions，19 个走 Messages。普通对话保留自由文本和多轮消息，不强制 KM Media 结构化任务使用的 JSON 输出。上游返回用量时优先采用，缺失时兼容接口保留估算标记。图片、视频的默认请求已用 KM Media 网关适配器离线核对。目录匹配不代表所有模型和参数都通过了付费实测。
+当前项目已登记 5 个对话、12 个图片、5 个视频和 2 个音频模型。实际可用数随组织、上游目录和本地开关变化。普通对话保留自由文本和多轮消息，不强制 KM Media 结构化任务使用的 JSON 输出。上游返回用量时优先采用，缺失时兼容接口保留估算标记。图片、视频的默认请求已用 KM Media 网关适配器离线核对。目录匹配不代表所有模型和参数都通过了付费实测。
 
 **联调步骤**
 
@@ -76,7 +71,7 @@ KM 账号不展示本地积分、购买套餐或兑换入口。视频生成面�
 
 4. 获准使用计费账号后分别验证对话、文生图、参考图编辑和视频生成。核对上游任务、组织账单、本地积分不扣减，以及无有效 Key 时不会使用公共额度。
 
-**待接入范围**包括音频、其他视频协议、独立工具和 Agent 的专用调用入口、上游费用回执展示。未修改功能入口开关、充值或品牌设置。
+**待接入范围**包括其他音频和视频协议、独立工具和 Agent 的专用调用入口、上游费用回执展示。未修改功能入口开关、充值或品牌设置。
 
 以下章节保留整体改造计划，工作量按全量范围估算。
 

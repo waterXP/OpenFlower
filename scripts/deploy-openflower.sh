@@ -214,16 +214,6 @@ write_runtime_env() {
       process.stdout.write(`${process.env.KEY}=${encoded}\n`);
     ' >> "$target"
   done
-  # dotenv keeps backslashes in double-quoted JSON. Quote the compact JSON once instead.
-  if [[ -n "${KM_MODEL_PREFERENCES:-}" ]]; then
-    local preferences
-    preferences="$(VALUE="$KM_MODEL_PREFERENCES" node -e '
-      let parsed;
-      try { parsed = JSON.parse(process.env.VALUE); } catch { process.exit(1); }
-      process.stdout.write(JSON.stringify(parsed).replaceAll("\x27", "\\u0027"));
-    ')" || fail "KM_MODEL_PREFERENCES must be valid JSON"
-    printf "KM_MODEL_PREFERENCES='%s'\n" "$preferences" >> "$target"
-  fi
 }
 
 build_package() {

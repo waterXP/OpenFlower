@@ -20,7 +20,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-async function setup(models = ['gemini-3-flash-preview', 'deepseek-flash-official']) {
+async function setup(models = ['gemini-3-flash-preview', 'deepseek-flash-official'], km = false) {
   const identity = reactive({ userId: 'user-a', canvasId: 'canvas-a' })
   const requestTurn = vi.fn<(...args: any[]) => Promise<CanvasAgentTurnResponse>>().mockResolvedValue({ message: '完成', actions: [], done: true })
   const execute = vi.fn().mockResolvedValue({ status: 'completed', results: [{ actionId: 'a', type: 'create_node', status: 'success', nodeId: 'actual-id' }], nodeIdMap: { draft: 'actual-id' } })
@@ -28,13 +28,19 @@ async function setup(models = ['gemini-3-flash-preview', 'deepseek-flash-officia
   const assertReady = vi.fn()
   const refreshBalance = vi.fn()
   const scope = effectScope(); scopes.push(scope)
-  const agent = scope.run(() => useCanvasAgent({ getIdentity: () => identity, getModelIds: () => models, getContext, assertReady, executor: { execute }, requestTurn, refreshBalance }))!
+  const agent = scope.run(() => useCanvasAgent({ getIdentity: () => identity, getModelIds: () => models, isKm: () => km, getContext, assertReady, executor: { execute }, requestTurn, refreshBalance }))!
   await flushPromises()
   return { agent, scope, identity, requestTurn, execute, getContext, assertReady, refreshBalance }
 }
 const plan: CanvasAgentTurnResponse = { message: '创建文本', done: false, actions: [{ id: 'a', type: 'create_node', nodeId: 'draft', nodeType: 'text', content: '内容' }] }
 
 describe('canvas agent multi-turn runner', () => {
+  it('follows the KM catalog order until the user chooses a different available model', async () => {
+    const { agent } = await setup(['claude-opus-4-6', 'deepseek-v4-pro'], true)
+    expect(agent.model.value).toBe('claude-opus-4-6')
+    agent.model.value = 'deepseek-v4-pro'
+    expect(agent.model.value).toBe('deepseek-v4-pro')
+  })
   it('defaults to DeepSeek Flash Official and remembers a manual choice on this canvas', async () => {
     const { agent, requestTurn } = await setup()
     expect(agent.model.value).toBe('deepseek-flash-official')

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import ImagePanel from '@/views/canvas/components/panels/ImagePanel.vue'
 import ImageCropperModal from '@/views/canvas/components/modals/ImageCropperModal.vue'
 import LLMPanel from '@/views/canvas/components/panels/LLMPanel.vue'
+import { newCanvasModelDefaults } from '@/views/canvas/utils/newCanvasModelDefaults'
 import { useCanvasImageRefs } from '@/views/canvas/composables/useCanvasImageRefs'
 import { canvasImageModelsKey, resolveImageExpansion, useCanvasImageModels } from '@/views/canvas/composables/useCanvasImageModels'
 import { useInpaintEdit } from '@/views/canvas/composables/useInpaintEdit'
@@ -147,19 +148,37 @@ afterEach(() => {
   catalog.mockReset()
 })
 
-it('uses an authorized DeepSeek for new text nodes while keeping a saved choice', async () => {
+it('uses the first authorized KM model for new text nodes while keeping a saved choice', async () => {
   const options = [{ children: ['chat-a', 'deepseek-flash-official', 'deepseek-v4-pro'].map(value => ({ value, label: value })) }]
   const view = shallowMount(LLMPanel, {
-    props: { activeId: 'first', pos: null, prompt: '', model: 'chat-a', options, isLoading: false, embedded: true },
+    props: { activeId: 'first', pos: null, prompt: '', model: 'deepseek-v4-pro', options, isLoading: false, embedded: true },
     global: { stubs: { SvgIcon: true } },
   })
   try {
     expect(view.emitted('update:model')).toBeUndefined()
     await view.setProps({ activeId: 'new', model: 'deepseek-flash-official' })
-    expect(view.emitted('update:model')).toEqual([['deepseek-v4-pro']])
+    expect(view.emitted('update:model')).toEqual([['chat-a']])
     await view.setProps({ activeId: 'readonly', model: '', readonly: true })
     expect(view.emitted('update:model')).toHaveLength(1)
   } finally { view.unmount() }
+})
+
+it('initializes new nodes with local model IDs and preserves an available manual video choice', () => {
+  const image = { mode: pro, scale: '16:9', size: '2K' }
+  const models = [
+    { type: 'chat', localModel: 'kimi-k3.1-pro' },
+    { type: 'image', localModel: 'nano-banana' },
+    { type: 'image', localModel: pro },
+    { type: 'video', localModel: 'seedance-2.0' },
+    { type: 'video', localModel: 'seedance-2.5' },
+  ]
+  expect(newCanvasModelDefaults(models, image, 'veo3.1')).toEqual({
+    text: 'kimi-k3.1-pro', image: { mode: 'nano-banana', scale: '1:1', size: '1K' }, video: 'seedance-2.0',
+  })
+  expect(newCanvasModelDefaults(models, image, 'seedance-2.5').video).toBe('seedance-2.5')
+  expect(newCanvasModelDefaults(undefined, image, 'veo3.1')).toEqual({
+    text: 'deepseek-flash-official', image, video: 'veo3.1',
+  })
 })
 
 describe('canvas image node defaults', () => {
@@ -235,7 +254,7 @@ describe('canvas image node defaults', () => {
   })
 
   it('repairs an unavailable Flux default when the KM catalog arrives and when switching nodes', async () => {
-    const view = panel('flux', ['gpt-image-2', flash, pro])
+    const view = panel('flux', [pro, 'gpt-image-2', flash])
     expect(view.emitted('update:mode')).toBeUndefined()
     await flushPromises()
     expect(view.emitted('update:mode')).toEqual([[pro]])
@@ -248,7 +267,7 @@ describe('canvas image node defaults', () => {
   })
 
   it.each([
-    { models: ['gpt-image-2', flash], expected: flash },
+    { models: ['gpt-image-2', flash], expected: 'gpt-image-2' },
     { models: ['gpt-image-2'], expected: 'gpt-image-2' },
   ])('selects an authorized alternative when Pro is missing from $models', async ({ models, expected }) => {
     const view = panel(pro, models)

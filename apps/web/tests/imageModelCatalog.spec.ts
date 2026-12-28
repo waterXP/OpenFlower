@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
   createImageGenerationForm,
+  defaultImageModel,
   resolveImageModelOptions,
 } from '../src/views/image/imageModelCatalog'
 
 describe('backend-driven image model catalog', () => {
+  it('uses the API order for KM and preserves the original local preference', () => {
+    const available = ['gpt-image-2', 'dola-seedream-5-0-flash-260915']
+    expect(defaultImageModel(available, true)).toBe(available[0])
+    expect(defaultImageModel(available)).toBe(available[1])
+    expect(defaultImageModel([], true)).toBe('')
+  })
+
   it('uses backend capabilities for defaults and reference limits', () => {
     const form = createImageGenerationForm('gemini-3.1-flash-image-preview', {
       ratios: ['16:9', '1:1'], sizes: ['2K', '4K'], maxRefImages: 2,

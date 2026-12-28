@@ -4,7 +4,8 @@ import { isGptImage26Model } from './gptImage26Options'
 export const SEEDREAM_50_PRO_MODEL = 'dola-seedream-5-0-pro-260628'
 export const DEFAULT_IMAGE_MODEL = SEEDREAM_50_PRO_MODEL
 
-export function defaultImageModel(available: string[]): string {
+export function defaultImageModel(available: string[], km = false): string {
+  if (km) return available[0] || ''
   return available.includes(DEFAULT_IMAGE_MODEL)
     ? DEFAULT_IMAGE_MODEL
     : available.find(isSeedreamImageModel) || available[0] || ''

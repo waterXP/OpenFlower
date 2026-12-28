@@ -106,7 +106,9 @@ watch(() => form.modelId, (modelId, previousModelId) => {
 watch([currentAiMode, modelOptions], ([value, options]) => {
   const available = options.map(option => option.value)
   if (value && available.includes(value)) form.modelId = value
-  else if (!available.includes(form.modelId)) form.modelId = defaultImageModel(available)
+  else if (!available.includes(form.modelId)) {
+    form.modelId = defaultImageModel(available, remoteModelConfigs.value[0]?.capabilities?.channel === 'km')
+  }
 })
 
 onMounted(() => {

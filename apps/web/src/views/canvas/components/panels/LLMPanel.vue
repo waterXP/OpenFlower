@@ -25,7 +25,7 @@ const flatOptions = computed<ModelOption[]>(() => {
     }
   }
   const km = authStore.userInfo.km
-  const allowed = km && new Set(km.models.filter(m => m.type === 'chat').map(m => m.id))
+  const allowed = km && new Set(km.models.filter(m => m.type === 'chat').map(m => m.localModel || m.id))
   return out.filter(x => x.value && x.label && (!allowed || allowed.has(x.value)))
 })
 const selectedModel = computed<ModelOption | null>(() => flatOptions.value.find((o) => o.value === props.model) || null)
@@ -35,7 +35,7 @@ const sortedOptions = computed<ModelOption[]>(() => [...flatOptions.value].sort(
 watch([sortedOptions, () => props.activeId, () => props.model, () => props.readonly, () => props.isLoading],
   ([options, id, model, readonly, loading]) => {
     if (!id || readonly || loading || selectedModel.value || (model && model !== DEFAULT_TEXT_MODEL)) return
-    const preferred = defaultTextModel(options.map(option => option.value))
+    const preferred = defaultTextModel(options.map(option => option.value), !!authStore.userInfo.km)
     if (preferred) emit('update:model', preferred)
   }, { immediate: true },
 )

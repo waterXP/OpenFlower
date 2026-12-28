@@ -1,37 +1,30 @@
 import { BadRequestException, BadGatewayException } from '@nestjs/common';
-import { kmAudioModes, kmProfile, KmScope, localModel } from '../auth/km-models';
+import { kmProfile, KmScope, orderedKmModels } from '../auth/km-models';
 import type { AudioModelEntity } from './audioModel.entity';
 import { AudioProviderResult, parseAudioData } from './audioProvider.client';
 
+import { kmAudioDefinitions } from '../modelDisplayConfig/km';
 import tts from '../modelDisplayConfig/km/audio/seed-tts-2.0';
 import asr from '../modelDisplayConfig/km/audio/muse-voice-transcribe-1.0';
-
-const descriptors = { tts, asr };
 
 // Only presentation and availability can be overridden locally. KM owns the protocol and billing.
 export async function kmAudioCatalog(scope: KmScope, overrides: AudioModelEntity[], mode?: string) {
   const { models } = await kmProfile(scope);
-  const seen = new Set<string>();
-  return models.flatMap(entry => {
-    if (entry.type !== 'audio' && entry.type !== 'speech') return [];
-    const model = localModel(entry);
-    if (!model) return [];
-    const kind = kmAudioModes.get(model);
-    if (!kind || (mode && kind !== mode) || seen.has(model)) return [];
-    seen.add(model);
-    const row = overrides.find(item => item.model === model && item.mode === kind);
-    if (row && (!Number(row.visible) || !Number(row.enabled))) return [];
-    const descriptor = descriptors[kind];
+  const available = orderedKmModels(models, [], overrides);
+  return kmAudioDefinitions.flatMap((descriptor, index) => {
+    if (mode && descriptor.mode !== mode) return [];
+    if (!available.some(entry => (entry.type === 'audio' || entry.type === 'speech') && entry.id === descriptor.model)) return [];
+    const row = overrides.find(item => item.model === descriptor.model && item.mode === descriptor.mode);
     return [{
-      ...descriptor, model, mode: kind, displayName: row?.displayName || descriptor.displayName,
-      icon: row?.icon, description: row?.description, visible: 1, enabled: 1, sort: row?.sort ?? 0,
+      ...descriptor, displayName: row?.displayName || descriptor.displayName,
+      icon: row?.icon, description: row?.description, visible: 1, enabled: 1, sort: index + 1,
       price: 0, billingSource: 'ai_paas',
     }];
-  }).sort((a, b) => a.sort - b.sort);
+  });
 }
 
 export function kmSpeechInput(body: any) {
-  const caps = descriptors.tts.capabilities;
+  const caps = tts.capabilities;
   const voice = body.voice || caps.defaultVoice;
   if (body.voicePresetId || !caps.voices.includes(voice)) throw new BadRequestException('请选择当前模型支持的系统音色');
   if (typeof body.text !== 'string' || !body.text.trim()) throw new BadRequestException('合成文本不能为空');
@@ -69,7 +62,7 @@ function finalizeWave(buffer: Buffer, input = false) {
     if (chunk === 'data') {
       const length = size === 0xffffffff ? buffer.length - offset : size;
       if (!sampleRate || !length || offset + length > buffer.length || (input && length % 2)) invalid();
-      if (input && length / (sampleRate * 2) > descriptors.asr.capabilities.maxDuration) {
+      if (input && length / (sampleRate * 2) > asr.capabilities.maxDuration) {
         throw new BadRequestException('音频不能超过 8 分钟');
       }
       buffer.writeUInt32LE(buffer.length - 8, 4);
@@ -83,7 +76,7 @@ function finalizeWave(buffer: Buffer, input = false) {
 
 export function kmTranscriptionInput(body: any) {
   if (!body.audioData || body.audioUrl) throw new BadRequestException('请上传待识别的音频文件');
-  const audio = parseAudioData(body.audioData, ['wav'], descriptors.asr.capabilities.maxUploadMB);
+  const audio = parseAudioData(body.audioData, ['wav'], asr.capabilities.maxUploadMB);
   finalizeWave(audio.buffer, true);
   return { audio };
 }

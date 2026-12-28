@@ -148,7 +148,7 @@ async function loadModels() {
   catalogError.value = ''
   try {
     await auth.getglobalConfig()
-    const result = await loadAgentCatalog(auth.globalConfig, auth.userInfo.km?.hasModelPreferences, !!auth.userInfo.km)
+    const result = await loadAgentCatalog(auth.globalConfig, !!auth.userInfo.km)
     if (version !== catalogVersion) return
     models.value = result.models
     if (result.errors.length) catalogError.value = `${result.errors.join('、')}模型目录暂时不可用，可以点击重试`
@@ -335,7 +335,7 @@ watch(
     }
   },
 )
-watch(() => auth.userInfo.km?.hasModelPreferences, loadModels)
+watch(() => auth.userInfo.km?.models?.map(model => model.type + ':' + model.id).join(','), loadModels)
 onMounted(loadModels)
 </script>
 <template>

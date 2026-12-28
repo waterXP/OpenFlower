@@ -17,6 +17,7 @@ type Executor = ReturnType<typeof createCanvasAgentExecutor>
 type AgentDeps = {
   getIdentity: () => { userId: string; canvasId: string }
   getModelIds: () => string[]
+  isKm?: () => boolean
   getContext: (mentions?: CanvasAgentMention[]) => CanvasAgentContext
   confirmReferenceChanges?: (changes: string[]) => boolean
   executor: Executor
@@ -94,7 +95,7 @@ export function useCanvasAgent(deps: AgentDeps) {
     get() {
       const available = deps.getModelIds()
       if (available.includes(preferredModel.value)) return preferredModel.value
-      return defaultTextModel(available)
+      return defaultTextModel(available, deps.isKm?.())
     },
     set(value: string) { preferredModel.value = value },
   })

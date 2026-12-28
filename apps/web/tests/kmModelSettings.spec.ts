@@ -60,7 +60,17 @@ describe('KM model settings', () => {
     page.unmount()
   })
 
-  it('groups models in settings, retaining model identifiers and upstream ordering', async () => {
+  it('preserves catalog order across speech and audio grants', async () => {
+    auth.userInfo = { km: { models: [
+      { id: 'seed-tts-2.0', name: 'Seed TTS', type: 'speech' },
+      { id: 'muse-voice-transcribe-1.0', name: 'Muse', type: 'audio' },
+    ] } }
+    const page = await render()
+    expect(page.findAll('ul[aria-label="音频"] li').map(row => row.text())).toEqual(['Seed TTS', 'Muse'])
+    page.unmount()
+  })
+
+  it('groups models in settings, retaining model identifiers and API ordering', async () => {
     const page = await render()
     expect(page.text()).not.toMatch(/自有KEY|平台订阅/)
     expect(page.find('.mode-card').exists()).toBe(false)

@@ -1,4 +1,6 @@
 import type { ModelDisplayScene } from '../modelDisplayConfig.entity';
+import seedTts20 from './audio/seed-tts-2.0';
+import museVoiceTranscribe10 from './audio/muse-voice-transcribe-1.0';
 import doubaoSeedream50Pro260628 from './image/doubao-seedream-5-0-pro-260628';
 import doubaoSeedream50Flash260915 from './image/doubao-seedream-5-0-flash-260915';
 import gptImage2 from './image/gpt-image-2';
@@ -31,27 +33,34 @@ interface Definition {
   capabilities: Record<string, any>;
 }
 
-const definitions: Definition[] = [
-  doubaoSeedream50Pro260628, doubaoSeedream50Flash260915, gptImage2, gptImage25Sunburst, gptImage25Flare,
-  gptImage26Sunburst, gptImage26Flare, qwenImage20, qwenImage20Pro,
-  gemini31FlashImagePreview, gemini3ProImagePreview, geminiNanoBanana21,
-  doubaoSeedance20Fast260128, doubaoSeedance20260128, doubaoSeedance25260628,
+// Order within each scene is shared by all deployments. The first available
+// definition is the default. Registration alone never grants access.
+export const kmDefinitions: readonly Definition[] = [
+  deepseekFlashOfficial, deepseekV4ProGa260813, deepseekV4Pro, claudeOpus46, kimiK31Pro,
+
+  doubaoSeedream50Pro260628, gptImage25Sunburst, gptImage2, qwenImage20,
+  doubaoSeedream50Flash260915, gptImage25Flare, gptImage26Sunburst, gptImage26Flare,
+  qwenImage20Pro, gemini31FlashImagePreview, gemini3ProImagePreview, geminiNanoBanana21,
+
+  doubaoSeedance20260128, doubaoSeedance20Fast260128, doubaoSeedance25260628,
   doubaoSeedance20Mini260615, doubaoSeedance25Flash261115,
-  deepseekFlashOfficial, deepseekV4Pro, deepseekV4ProGa260813, claudeOpus46, kimiK31Pro,
 ];
 
-// Registry lookup never grants access. The caller still intersects the signed
-// KM profile with supported origins and the user's model preferences.
+export const kmAudioDefinitions = [
+  { model: 'seed-tts-2.0', mode: 'tts', ...seedTts20 },
+  { model: 'muse-voice-transcribe-1.0', mode: 'asr', ...museVoiceTranscribe10 },
+] as const;
+
 export function kmDefinition(scene: string, upstream: string) {
-  return definitions.find(item => item.scene === scene && item.upstream === upstream);
+  return kmDefinitions.find(item => item.scene === scene && item.upstream === upstream);
 }
 
 export function kmDefinitionForModel(scene: ModelDisplayScene, model: string) {
-  return definitions.find(item => item.scene === scene && (item.model === model || item.upstream === model));
+  return kmDefinitions.find(item => item.scene === scene && (item.model === model || item.upstream === model));
 }
 
 export function kmPresets(scene: ModelDisplayScene) {
-  return definitions.filter(item => item.scene === scene).map(item => ({
+  return kmDefinitions.filter(item => item.scene === scene).map(item => ({
     model: item.model, upstream: item.upstream, capabilities: kmCapabilities(item),
   }));
 }

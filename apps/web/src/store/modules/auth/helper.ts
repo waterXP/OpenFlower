@@ -70,8 +70,7 @@ export interface UserInfo {
   km?: {
     userId: string; accountId: string; displayName: string; email: string; mobile: string;
     corpId: string; corpName: string; unavailable: boolean;
-    hasModelPreferences?: boolean;
-    models: { id: string; name: string; type: string; systemCode: string }[];
+    models: { id: string; localModel?: string; name: string; type: string; systemCode: string }[];
   };
 	username: string;
 	email: string;

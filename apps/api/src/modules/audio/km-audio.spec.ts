@@ -34,6 +34,17 @@ function setup(rows: any[] = []) {
 
 beforeEach(() => post.mockReset());
 
+it('follows the shared audio order even with reversed grants and local sort values', async () => {
+  const { service, scope } = setup([
+    { model: tts, mode: 'tts', enabled: 1, visible: 1, sort: 10 },
+    { model: asr, mode: 'asr', enabled: 1, visible: 1, sort: 1 },
+  ]);
+  (await scope.gateway.read()).models.reverse();
+  await kmContext.run(scope, async () => {
+    expect((await service.list()).map(row => row.model)).toEqual([tts, asr]);
+  });
+});
+
 it('intersects local availability and KM grants without exposing unrelated audio or local TTS keys', async () => {
   const { service, scope, modelKey } = setup([
     { model: tts, mode: 'tts', visible: 0, enabled: 1 },

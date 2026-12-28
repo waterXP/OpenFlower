@@ -19,17 +19,18 @@ describe('Creative chat model selection', () => {
   it('retains the original preference outside KM', () => {
     expect(choosePlanner(choices, '', false)).toBe('gpt-5-mini')
   })
-  it('keeps personal KM catalogs in saved order without adding unrelated workbench models', async () => {
+  it('uses the first available model per scene for all KM accounts without adding unrelated tools', async () => {
     vi.mocked(fetchModelDisplayConfig).mockImplementation(async scene => ({
-      data: scene === 'image' ? ['seedream', 'gpt-image-2'].map(model => ({ model, scene, enabled: 1, visible: 1 })) : [],
+      data: (scene === 'image' ? ['seedream', 'gpt-image-2'] : scene === 'chat' ? ['hidden', 'deepseek'] : [])
+        .map(model => ({ model, scene, enabled: 1, visible: model === 'hidden' ? 0 : 1 })),
     }) as any)
     vi.mocked(fetchAudioModels).mockResolvedValue({ data: [] } as any)
     const config = { tripo3dStatus: '1' }
-    const personal = await loadAgentCatalog(config, true)
+    const km = await loadAgentCatalog(config, true)
     expect(fetchAudioModels).not.toHaveBeenCalled()
-    expect(personal.models.map(m => m.model)).toEqual(['seedream', 'gpt-image-2'])
-    const context = JSON.parse(buildAgentContext({ runs: [] } as any, run(), personal.models, []))
-    expect(context.catalog.map((m: any) => m.preferred)).toEqual([true, undefined])
+    expect(km.models.map(m => m.model)).toEqual(['deepseek', 'seedream', 'gpt-image-2'])
+    const context = JSON.parse(buildAgentContext({ runs: [] } as any, run(), km.models, []))
+    expect(context.catalog.map((m: any) => m.preferred)).toEqual([true, true, undefined])
     const normal = await loadAgentCatalog(config)
     expect(normal.models.find(m => m.model === 'suno-v6')?.disabledReason).toBeTruthy()
     expect(() => findAgentModel(normal.models, 'create_music', 'suno-v6')).toThrow('所选模型当前不可用')

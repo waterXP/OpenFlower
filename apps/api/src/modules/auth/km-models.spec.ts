@@ -17,9 +17,9 @@ const scope = (...models: ReturnType<typeof entry>[]): KmScope => ({
 });
 
 it('isolates simultaneous defaults without local keys and respects disabled rows', async () => {
-  const display = new ModelDisplayConfigService({ find: async () => [{ model: 'off', enabled: 0, visible: 1 }] } as any);
+  const display = new ModelDisplayConfigService({ find: async () => [{ model: 'deepseek-flash-official', enabled: 0, visible: 1 }] } as any);
   const service = new ModelsService({} as any, {} as any, {} as any, display);
-  await Promise.all(['a', 'b'].map(id => kmContext.run(scope(entry('off'), entry(id)), async () => {
+  await Promise.all(['claude-opus-4-6', 'kimi-k3.1-pro'].map(id => kmContext.run(scope(entry('deepseek-flash-official'), entry(id)), async () => {
     expect((await service.getBaseConfig()).modelInfo.model).toBe(id);
     expect((await service.modelsList()).modelMaps['1']).toMatchObject([{ model: id, requiresCustomCredential: false, billingSource: 'ai_paas' }]);
   })));
@@ -34,7 +34,30 @@ it('rejects unauthorized models and other owners before fetching keys', async ()
   const session = scope(entry('a'));
   await expect(kmConnection(session, 1, 'chat', 'a')).rejects.toThrow('其他画布');
   await expect(kmConnection(session, 2, 'chat', 'b')).rejects.toThrow('未授权');
+  await expect(kmConnection(session, 2, 'chat', 'a')).rejects.toThrow('未授权');
   expect(session.gateway.modelKey).not.toHaveBeenCalled();
+});
+
+it('orders chat and image grants by the registry even when the upstream and admin order differ', () => {
+  const chat = ['deepseek-flash-official', 'deepseek-v4-pro-ga-260813', 'deepseek-v4-pro', 'claude-opus-4-6', 'kimi-k3.1-pro'];
+  const images = ['doubao-seedream-5-0-pro-260628', 'gpt-image-2.5-sunburst', 'gpt-image-2', 'qwen-image-2.0', 'gemini-3-pro-image-preview'];
+  expect(kmCatalog('chat', chat.map(id => entry(id)).reverse(), [
+    { model: 'kimi-k3.1-pro', enabled: 1, visible: 1, sort: -1 } as any,
+  ]).map(row => row.model)).toEqual(chat);
+  expect(kmCatalog('image', images.map(id => entry(id, 'image')).reverse(), []).map(row => row.model))
+    .toEqual(['dola-seedream-5-0-pro-260628', 'gpt-image-2.5-sunburst', 'gpt-image-2', 'qwen-image-2.0', 'nano-banana-pro']);
+});
+
+it('falls back to the first authorized and visible video, including restrictions on upstream IDs and aliases', () => {
+  const grants = ['doubao-seedance-2-0-mini-260615', 'doubao-seedance-2-5-260628', 'doubao-seedance-2-0-260128']
+    .map(id => entry(id, 'video'));
+  const rows = kmCatalog('video', grants, [
+    { model: 'seedance-2.0', enabled: 1, visible: 1, sort: 0 },
+    { model: 'doubao-seedance-2-0-260128', enabled: 0, visible: 1 },
+    { model: 'seedance-2.0-mini', enabled: 1, visible: 1, sort: -1 },
+  ] as any);
+  expect(rows.map(row => row.model)).toEqual(['seedance-2.5', 'seedance-2.0-mini']);
+  expect(rows[0].sort).toBeLessThan(rows[1].sort);
 });
 
 it.each([

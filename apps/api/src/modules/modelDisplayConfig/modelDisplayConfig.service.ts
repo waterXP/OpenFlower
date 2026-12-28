@@ -146,7 +146,7 @@ export class ModelDisplayConfigService {
     if (scope) {
       const profile = await kmProfile(scope);
       const overrides = await this.modelDisplayConfigRepo.find({ where: { scene: normalizedScene } });
-      const catalog = kmCatalog(normalizedScene, profile.models, overrides, profile.hasModelPreferences);
+      const catalog = kmCatalog(normalizedScene, profile.models, overrides);
       if (normalizedScene === 'chat') warmKmChatGateways(profile.models, new Set(catalog.map(item => item.model)));
       return catalog;
     }

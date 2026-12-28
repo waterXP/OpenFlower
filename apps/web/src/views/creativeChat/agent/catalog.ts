@@ -6,7 +6,7 @@ import type { AgentModel, ToolName } from './types'
 
 export function choosePlanner(choices: { value: string }[], current: string, km: boolean) {
   if (choices.some(({ value }) => value === current)) return current
-  // The KM API already ranks authorized models, including administrator overrides.
+  // The API returns available KM models in project order.
   if (km) return choices[0]?.value || ''
   return choices.find(({ value }) => /gpt-5.*mini/i.test(value))?.value ||
     choices.find(({ value }) => /gemini.*flash|deepseek.*chat|gpt-4o-mini/i.test(value))?.value ||
@@ -15,13 +15,12 @@ export function choosePlanner(choices: { value: string }[], current: string, km:
 
 export async function loadAgentCatalog(
   config: Record<string, any>,
-  hasModelPreferences = false,
   km = false,
 ): Promise<{ models: AgentModel[]; errors: string[] }> {
   const scenes = ['chat', 'image', 'video'] as const
   const responses = await Promise.allSettled([
     ...scenes.map(fetchModelDisplayConfig),
-    ...(hasModelPreferences ? [] : [fetchAudioModels()]),
+    ...(km ? [] : [fetchAudioModels()]),
   ])
   const models: AgentModel[] = [],
     errors: string[] = []
@@ -30,7 +29,7 @@ export async function loadAgentCatalog(
       errors.push(['对话', '图片', '视频', '音频'][index])
       return
     }
-    let preferred = hasModelPreferences
+    let preferred = km
     for (const row of result.value.data || []) {
       if (!isEnabled(row.enabled) || !isEnabled(row.visible)) continue
       const tool: ToolName =
@@ -79,7 +78,7 @@ export async function loadAgentCatalog(
       if (!disabledReason) preferred = false
     }
   })
-  if (hasModelPreferences || km) return { models, errors }
+  if (km) return { models, errors }
   // These are the versioned adapters actually exposed by the site's existing workbenches.
   models.push({
     key: 'create_music:suno-v6',

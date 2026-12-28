@@ -79,7 +79,7 @@ it('distinguishes native vision from KM Media cross-model fallback', () => {
     expect(caps('chat', id).isMultimodal).toBe(true);
   for (const id of ['deepseek-v4-pro', 'deepseek-v4-pro-ga-260813'])
     expect(caps('chat', id)).toMatchObject({ isMultimodal: false, supportsTools: true, supportsReasoning: true });
-  expect(caps('chat', 'future-chat')).toEqual({});
+  expect(kmCatalog('chat', [{ id: 'future-chat', type: 'chat', name: 'Future', systemCode: 'model-info' }], [])).toEqual([]);
 });
 
 it('forwards only supported image options to the KM gateway', async () => {
