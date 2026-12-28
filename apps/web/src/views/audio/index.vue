@@ -9,7 +9,6 @@ import { createAudioChat, createAudioGeneration, createAudioTranscription, creat
 import CreationModelSelect, { type CreationModelOption } from '@/components/creation/CreationModelSelect.vue'
 import CreationStudioShell from '@/components/creation/CreationStudioShell.vue'
 import { copyText } from '@/utils/format'
-import { downloadFileSimple } from '@/utils/wishCommon'
 import { useModelsellMode } from '@/composables/useModelsellMode'
 import { useBasicLayout } from '@/hooks/useBasicLayout'
 import { accountFeatures } from '@/constants/accountFeatures'
@@ -35,6 +34,7 @@ const readingAudio = ref(false)
 const modelError = ref('')
 const submissionError = ref('')
 const loading = ref(false)
+const downloading = reactive(new Set<number>())
 const deletingId = ref<number | null>(null)
 const deletingVoiceId = ref<number | null>(null)
 const generations = ref<AudioGeneration[]>([])
@@ -179,6 +179,39 @@ function copyTranscript(value: string) { copyText({ text: value }); message.succ
 function generationLabel(item: AudioGeneration) {
   const label = modes.find(value => value.value === item.mode)?.label || '音频'
   return `${label} · ${allModels.value.find(value => value.mode === item.mode && value.model === item.model)?.displayName || item.model}`
+}
+async function downloadAudio(item: AudioGeneration) {
+  if (!item.audioUrl || downloading.has(item.id)) return
+  downloading.add(item.id)
+  try {
+    const url = new URL(item.audioUrl, window.location.href)
+    const expiresAt = Number(url.searchParams.get('exp')) * 1000
+    const expired = url.pathname.startsWith('/api/audio/media/') && expiresAt > 0 && expiresAt <= Date.now()
+    const source = expired ? (await fetchAudioGeneration(item.id)).data?.audioUrl : item.audioUrl
+    if (!source) throw new Error('缺少音频链接')
+
+    const response = await fetch(source)
+    if (!response.ok) throw new Error('无法获取音频')
+    const audio = await response.blob()
+    if (!audio.size || (audio.type && !/^(audio\/|application\/octet-stream\b)/i.test(audio.type))) throw new Error('无效的音频文件')
+    const format = item.format?.toLowerCase() || url.pathname.split('.').pop()?.toLowerCase()
+    if (!format || !/^(mp3|wav|flac|m4a|aac|ogg|opus|pcm|pcm16|webm|mp4)$/.test(format)) throw new Error('未知音频格式')
+
+    const link = document.createElement('a')
+    link.download = `audio-${item.id}.${format}`
+    link.href = URL.createObjectURL(audio)
+    try {
+      document.body.appendChild(link)
+      link.click()
+    } finally {
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    }
+  } catch {
+    message.error('音频下载失败，请稍后重试')
+  } finally {
+    downloading.delete(item.id)
+  }
 }
 function exportResult(item: AudioGeneration) {
   const value = { text: item.text, ...(item.resultMetadata || {}) }
@@ -364,7 +397,17 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
         <div v-else-if="!generations.length" class="audio-empty"><div class="audio-empty__visual"><SvgIcon icon="tabler:wave-sine" /><i v-for="height in [18,34,54,28,64,42,22,48,30]" :key="height" :style="{ height: `${height}px` }" /></div><h2>开始创作你的第一段音频</h2><p>按模型能力合成语音、识别录音、创建专属音色或进行音频对话，完成的结果会显示在这里。</p></div>
         <div v-else class="audio-results">
           <article v-for="item in generations" :key="item.id" class="audio-result-card">
-            <div class="audio-result-card__top"><span>{{ generationLabel(item) }}</span><div class="audio-result-card__actions"><small>{{ (item.format || '').toUpperCase() }}</small><button v-if="item.status === 2 && item.text" type="button" aria-label="复制文本" @click="copyTranscript(item.text)"><SvgIcon icon="tabler:copy" /></button><button v-if="item.status === 2 && item.resultMetadata" type="button" aria-label="下载识别详情" @click="exportResult(item)"><SvgIcon icon="tabler:file-download" /></button><button v-if="item.audioUrl" type="button" aria-label="下载音频" @click="downloadFileSimple(item.audioUrl)"><SvgIcon icon="tabler:download" /></button></div></div>
+            <div class="audio-result-card__top">
+              <span>{{ generationLabel(item) }}</span>
+              <div class="audio-result-card__actions">
+                <small>{{ (item.format || '').toUpperCase() }}</small>
+                <button v-if="item.status === 2 && item.text" type="button" aria-label="复制文本" @click="copyTranscript(item.text)"><SvgIcon icon="tabler:copy" /></button>
+                <button v-if="item.status === 2 && item.resultMetadata" type="button" aria-label="下载识别详情" @click="exportResult(item)"><SvgIcon icon="tabler:file-download" /></button>
+                <button v-if="item.audioUrl" type="button" aria-label="下载音频" :disabled="downloading.has(item.id)" @click="downloadAudio(item)">
+                  <SvgIcon :icon="downloading.has(item.id) ? 'svg-spinners:ring-resize' : 'tabler:download'" />
+                </button>
+              </div>
+            </div>
             <n-popconfirm positive-text="删除" negative-text="取消" @positive-click="removeGeneration(item.id)"><template #trigger><button type="button" class="audio-result-card__delete" aria-label="删除音频记录" :disabled="deletingId === item.id"><SvgIcon :icon="deletingId === item.id ? 'svg-spinners:ring-resize' : 'tabler:trash'" /></button></template>删除后无法恢复，确认删除这条记录？</n-popconfirm>
             <div class="audio-result-card__body"><p :class="{ 'is-transcript': item.mode === 'asr' || item.mode === 'audio_chat' }">{{ item.text || (item.status === 3 ? '处理失败' : item.status === 1 ? '等待处理结果' : '音频处理完成') }}</p><div v-if="item.status !== 2" class="audio-result-card__status" :class="{ 'is-error': item.status === 3 }">{{ item.status === 3 ? item.errorMessage || '处理失败' : '处理中，完成后自动更新' }}</div><div v-if="item.resultMetadata?.duration || item.resultMetadata?.language" class="transcript-info"><span v-if="item.resultMetadata?.duration">{{ Number(item.resultMetadata.duration).toFixed(1) }} 秒</span><span v-if="item.resultMetadata?.language">{{ item.resultMetadata.language }}</span></div><details v-if="item.resultMetadata?.segments?.length" class="transcript-segments"><summary>查看分段与时间戳</summary><p v-for="(segment, index) in item.resultMetadata.segments" :key="index"><span>{{ segment.start ?? segment.begin_time ?? '' }} – {{ segment.end ?? segment.end_time ?? '' }}</span>{{ segment.text || segment.sentence || '' }}</p></details><p v-if="item.resultMetadata?.fallback_mode" class="field-help">本次声音复刻采用 {{ item.resultMetadata.fallback_mode }} 模式{{ item.resultMetadata.fallback_reason ? `：${item.resultMetadata.fallback_reason}` : '' }}</p></div>
             <audio v-if="item.status === 2 && item.audioUrl" class="audio-result-card__player" controls preload="metadata" :src="item.audioUrl" />

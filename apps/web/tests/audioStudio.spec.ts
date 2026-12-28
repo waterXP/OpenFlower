@@ -16,10 +16,11 @@ vi.mock('../src/composables/useModelsellMode', async () => {
   modeState.status = ref(null)
   return { useModelsellMode: () => ({ status: modeState.status }) }
 })
-vi.mock('naive-ui', async importOriginal => ({ ...await importOriginal<Record<string, unknown>>(), useMessage: () => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }) }))
+const showError = vi.hoisted(() => vi.fn())
+vi.mock('naive-ui', async importOriginal => ({ ...await importOriginal<Record<string, unknown>>(), useMessage: () => ({ success: vi.fn(), error: showError, warning: vi.fn() }) }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: routerPush }) }))
 vi.mock('../src/utils/format', () => ({ copyText: vi.fn() }))
-vi.mock('../src/utils/wishCommon', () => ({ downloadFileSimple: vi.fn() }))
+vi.mock('@/components/common', () => ({ SvgIcon: true }))
 
 const Shell = defineComponent({ template: '<div><slot name="slider"/><slot name="action"/><slot name="content"/></div>' })
 const ModelSelect = defineComponent({ props: ['modelValue', 'options', 'disabled'], emits: ['update:modelValue'], template: '<select aria-label="模型" :value="modelValue" :disabled="disabled" @change="$emit(\'update:modelValue\', $event.target.value)"><option v-for="item in options" :value="item.value" :disabled="item.disabled">{{ item.label }}</option></select>' })
@@ -54,6 +55,73 @@ beforeEach(() => {
   mocks.createAudioVoice.mockResolvedValue({ data: { voice: null, generation: { id: 5, mode: 'voice_clone', model: 'mimo-clone', status: 2, format: 'mp3', text: 'Hello', audioUrl: 'https://example.com/audio.mp3' } } })
 })
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); vi.useRealTimers() })
+
+describe('audio downloads', () => {
+  const audioUrl = '/api/audio/media/sample.wav?exp=4102444800&sig=test'
+  const record = { id: 28, mode: 'tts', model: 'qwen-test', status: 2, format: 'wav', audioUrl }
+  const createObjectURL = vi.fn(() => 'blob:audio')
+  const revokeObjectURL = vi.fn()
+  const downloads: string[][] = []
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    downloads.length = 0
+    mocks.fetchAudioGenerations.mockResolvedValue({ data: { rows: [record] } })
+    vi.stubGlobal('fetch', vi.fn())
+    vi.stubGlobal('open', vi.fn())
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = createObjectURL
+      static revokeObjectURL = revokeObjectURL
+    })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push([this.href, this.download])
+    })
+  })
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  it('saves signed WAV audio without opening a tab or changing the player', async () => {
+    const audio = new Blob(['audio bytes'], { type: 'audio/wav' })
+    vi.mocked(fetch).mockResolvedValue({ ok: true, blob: async () => audio } as Response)
+    const wrapper = createWrapper(); await flushPromises()
+    await wrapper.get('[aria-label="下载音频"]').trigger('click'); await flushPromises()
+    expect(fetch).toHaveBeenCalledWith(audioUrl)
+    expect(createObjectURL).toHaveBeenCalledWith(audio)
+    expect(downloads).toEqual([['blob:audio', 'audio-28.wav']])
+    expect(window.open).not.toHaveBeenCalled()
+    expect(wrapper.get('audio').attributes('src')).toBe(audioUrl)
+    vi.runOnlyPendingTimers()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:audio')
+  })
+
+  it('refreshes an expired private link before saving the MP3', async () => {
+    const expired = { ...record, format: 'mp3', audioUrl: '/api/audio/media/sample.mp3?exp=1&sig=expired' }
+    const fresh = '/api/audio/media/sample.mp3?exp=4102444800&sig=fresh'
+    mocks.fetchAudioGenerations.mockResolvedValue({ data: { rows: [expired] } })
+    mocks.fetchAudioGeneration.mockResolvedValueOnce({ data: { ...expired, audioUrl: fresh } })
+    vi.mocked(fetch).mockResolvedValue(new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } }))
+    const wrapper = createWrapper(); await flushPromises()
+    await wrapper.get('[aria-label="下载音频"]').trigger('click'); await flushPromises()
+    expect(mocks.fetchAudioGeneration).toHaveBeenCalledWith(record.id)
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(fresh)
+    expect(downloads).toEqual([['blob:audio', 'audio-28.mp3']])
+    expect(mocks.createAudioGeneration).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['missing file', new Response(null, { status: 404 })],
+    ['empty file', new Response(null, { headers: { 'Content-Type': 'audio/wav' } })],
+    ['login page', new Response('<html>login</html>', { headers: { 'Content-Type': 'text/html' } })],
+  ] as const)('shows a retryable error without navigating for a %s', async (_, response) => {
+    vi.mocked(fetch).mockResolvedValue(response)
+    const wrapper = createWrapper(); await flushPromises()
+    const button = wrapper.get('[aria-label="下载音频"]')
+    await button.trigger('click'); await flushPromises()
+    expect(showError).toHaveBeenCalledWith(expect.stringContaining('下载失败'))
+    expect(button.attributes('disabled')).toBeUndefined()
+    expect(downloads).toEqual([])
+    expect(window.open).not.toHaveBeenCalled()
+  })
+})
 
 describe('audio studio interactions', () => {
   it('submits KM voice IDs with readable labels and keeps the text after a failed request', async () => {
