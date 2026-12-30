@@ -60,8 +60,8 @@ export function fetchPromptOptimizeAPI<T = any>(params: {
 }
 
 /* 获取个人信息 */
-export function fetchGetInfo<T>() {
-  return get<T>({ url: "/auth/getInfo" })
+export function fetchGetInfo<T>(timeout?: number) {
+  return get<T>({ url: "/auth/getInfo", timeout })
 }
 
 function verifiedPost<T>(action: AuthVerificationAction, url: string, data: object) {

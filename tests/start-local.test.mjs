@@ -18,6 +18,7 @@ function fixture(t) {
   symlinkSync(process.execPath, join(root, bin, 'node'));
   const write = (name, value) => writeFileSync(join(root, name), value, { mode: 0o755 });
   write('scripts/check-runtime.mjs', '');
+  copyFileSync(join(import.meta.dirname, '../scripts/api-stdio.mjs'), join(root, 'scripts/api-stdio.mjs'));
   write('apps/api/.env', 'DB_HOST=127.0.0.1\nDB_PORT=13777\nREDIS_HOST=127.0.0.1\nREDIS_PORT=16777\nPORT=9555\n');
   write('.local/mysql.cnf', '[mysqld]\nport=13777\n');
   write('.local/redis.conf', 'port 16777\ndaemonize yes\n');
@@ -106,4 +107,25 @@ test('does not reuse a different database on the configured port', t => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /13777/);
   assert.equal(calls(), '');
+});
+
+test('API logging survives a closed launcher pipe on either output stream', t => {
+  const { stub, run } = fixture(t);
+  stub('pnpm', `set -eo pipefail
+    cd apps/api
+    node -e 'process.stdout.write("created")' | true
+    node -e 'process.stderr.write("warning")' 2>&1 | true
+    echo survived`);
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /survived/);
+});
+
+test('API logging still reports unrelated stream errors', t => {
+  const { stub, run } = fixture(t);
+  stub('pnpm', `cd apps/api
+    node -e 'process.stdout.emit("error", Object.assign(new Error("disk full"), {code:"ENOSPC"}))'`);
+  const result = run();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /ENOSPC/);
 });

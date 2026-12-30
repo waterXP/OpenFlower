@@ -133,6 +133,8 @@ declare namespace lumaVideo {
   }
 
   interface lumaRsponse {
+    speechJoins?: boolean[];
+    speechTiming?: ('retimed' | 'matched' | 'unverified')[];
     created_at: string;
     estimate_wait_seconds: null | string;
     id: string;

@@ -2,6 +2,7 @@ import { buildGptImage26Payload, createGptImage26Options, isGptImage26Model, val
 import { fetchDrawTaskAPI } from '@/api/mjDraw'
 import { fetchSSE } from '@/api/sse/fetchsse'
 import { useAuthStore } from '@/store/modules/auth'
+import { showErrorOnce } from '@/utils/request/feedback'
 import { isLocalNetworkAbnormal } from './utils/network'
 import { createFakeProgress } from './useFakeProgress'
 import ImgActionsApi from '@/api/imgActions'
@@ -483,7 +484,7 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
     }
   }
 
-  async function send(id: string, prompt: string, mode: string, scale: string, size: string, refImages: string[], canvasId?: string, opts?: SeedreamImageOptionInput & { kmOptions?: import('../../image/kmImageOptions').KmImageOptions; gptImage26Options?: Partial<GptImage26Options>; styleRefs?: string[]; charRefs?: string[]; omniRefs?: string[]; weights?: { iw?: number; sw?: number; cw?: number; ow?: number }; focusRefs?: Array<{ label: string; maskUrl?: string; sourceNodeId: string; point: { x: number; y: number } }>; rawPrompt?: string; compiledPrompt?: string; referenceMap?: Record<string, string>; canvasNodeId?: string; propagateImage?: boolean }) {
+  async function send(id: string, prompt: string, mode: string, scale: string, size: string, refImages: string[], canvasId?: string, opts?: SeedreamImageOptionInput & { kmOptions?: import('../../image/kmImageOptions').KmImageOptions; gptImage26Options?: Partial<GptImage26Options>; styleRefs?: string[]; charRefs?: string[]; omniRefs?: string[]; weights?: { iw?: number; sw?: number; cw?: number; ow?: number }; focusRefs?: Array<{ label: string; maskUrl?: string; sourceNodeId: string; point: { x: number; y: number } }>; rawPrompt?: string; compiledPrompt?: string; referenceMap?: Record<string, string>; canvasNodeId?: string; returnAfterSubmit?: boolean; propagateImage?: boolean }) {
     if (!id || !prompt) return
     const seedreamOptions = createSeedreamImageOptions(mode, opts?.kmOptions ?? opts)
     const gptImage26Options = createGptImage26Options(opts?.gptImage26Options)
@@ -704,9 +705,13 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
     try { submitRes = await fetchDrawTaskAPI<any>(params) } catch (err: any) {
       if (!isActiveImageGeneration(id, startToken, 'submit-error')) return
       const eobj = typeof err === 'object' ? err : { message: String(err || '') }
-      const msg = eobj?.message || '图片生成失败，请稍后重试'
-      if (isLocalNetworkAbnormal(eobj)) return
+      // 没有收到任务号时无法续传。服务端可能已经接单，不能自动重提。
+      const unconfirmed = isLocalNetworkAbnormal(eobj)
+      const msg = unconfirmed
+        ? '网络异常，未确认生图任务是否提交。请先查看历史记录，避免重复扣费。'
+        : eobj?.message || '图片生成失败，请稍后重试'
       finishImageTask(id, startToken, buildGenerationRunPatch('image', startToken, { error: { message: msg, code: eobj?.code } }))
+      if (unconfirmed) showErrorOnce(msg)
       return
     }
     if (!isActiveImageGeneration(id, startToken, 'submitted')) return
@@ -719,14 +724,16 @@ export function useImageGen(deps: { currentCanvasId?: { value: string | null }; 
       setActiveTask(id, token)
       updateIfCurrent(id, taskPatch as any)
       sendGenerationUpdate(id, taskPatch, token)
-      await startStreamByTask(id, mid, 0, token)
+      const stream = startStreamByTask(id, mid, 0, token)
+      if (!opts?.returnAfterSubmit) await stream
     } else if (dbId) {
       const token = taskToken('db', dbId)
       const dbPatch = buildImageDbPatch(token, dbId)
       setActiveTask(id, token)
       updateIfCurrent(id, dbPatch as any)
       sendGenerationUpdate(id, dbPatch, token)
-      await startStreamByDbId(id, dbId, 0, token)
+      const stream = startStreamByDbId(id, dbId, 0, token)
+      if (!opts?.returnAfterSubmit) await stream
     } else {
       // 最后兜底：尝试提示失败
       if (!isActiveImageGeneration(id, startToken, 'missing-task-id')) return

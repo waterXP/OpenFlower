@@ -13,7 +13,7 @@ import { copyText } from '@/utils/format'
 import { useModelsellMode } from '@/composables/useModelsellMode'
 import { useBasicLayout } from '@/hooks/useBasicLayout'
 import { accountFeatures } from '@/constants/accountFeatures'
-import { allowedSampleRates, audioAccept, buildAudioPayload, createAudioForm, createsReusableVoice, matchingVoices, normalizeAudioDataUrl, reconcileAudioSettings, stringOptions, supportsAudioBitRate, validateAudioFile, validateAudioForm } from './audioForm'
+import { allowedSampleRates, audioAccept, audioSpeedOption, buildAudioPayload, createAudioForm, createsReusableVoice, matchingVoices, normalizeAudioDataUrl, reconcileAudioSettings, stringOptions, supportsAudioBitRate, validateAudioFile, validateAudioForm } from './audioForm'
 import { transcriptionWave } from './transcriptionWave'
 
 const auth = useAuthStore()
@@ -89,7 +89,10 @@ const baseFields = new Set(['text', 'voice', 'format', 'language', 'instruction'
 const controlLabels: Record<string, string> = { sampleRate: '采样率', speed: '语速', volume: '音量', pitch: '音调', bitRate: '音频码率', emotion: '情绪', optimizeInstructions: '优化风格指令', optimizeTextPreview: '优化试听文本', ssml: '启用 SSML', timestamps: '时间戳粒度', wordTimestamps: '词级时间戳', diarization: '区分说话人', hotwords: '热词', vocabularyId: '词表 ID', subtitles: '生成字幕', seed: '随机种子', watermark: '音频水印', hotFix: '发音修正', stream: '流式合成', inputMode: '输入模式' }
 const extraControls = computed(() => {
   const caps = capabilities.value
-  return [...new Set([...stringOptions(caps.controls), ...Object.keys(caps.options || {})])].filter(key => !baseFields.has(key) && (key !== 'bitRate' || supportsAudioBitRate(currentModel.value, form))).map(key => {
+  const fields = new Set([...stringOptions(caps.controls), ...Object.keys(caps.options || {})])
+  if (!audioSpeedOption(currentModel.value)) fields.delete('speed')
+  if (!supportsAudioBitRate(currentModel.value, form)) fields.delete('bitRate')
+  return [...fields].filter(key => !baseFields.has(key)).map(key => {
     const option = caps.options?.[key] || {}
     const sampleRates = key === 'sampleRate' ? allowedSampleRates(currentModel.value, form) : undefined
     const values = sampleRates || option.values

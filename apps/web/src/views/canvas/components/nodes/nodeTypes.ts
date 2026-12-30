@@ -51,6 +51,8 @@ export type NodeCallbacks = {
 }
 
 export type NodeTypeDeps = {
+  canEditAudio: (id: string) => boolean
+  voicePending: (id: string) => boolean
   canExpandImage: () => boolean
   getMediaToolState: (id: string) => { platformTools: boolean; toolPending: boolean }
   callbacks: NodeCallbacks
@@ -195,6 +197,8 @@ export function createNodeTypes(deps: NodeTypeDeps) {
     },
     setup(props) {
       return () => h(MusicNode, {
+        canEdit: deps.canEditAudio(props.id),
+        voicePending: deps.voicePending(props.id),
         id: props.id,
         data: props.data,
         selected: props.selected,

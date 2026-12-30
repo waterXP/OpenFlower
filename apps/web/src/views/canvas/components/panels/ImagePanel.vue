@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { imageSeriesCount } from '../../agent/imageSeries'
 import KmImageOptionsPanel from '@/views/image/KmImageOptions.vue'
 import { kmImageOptions, type KmImageOptions } from '@/views/image/kmImageOptions'
 import ReferenceImageUpload from './ReferenceImageUpload.vue'
@@ -631,6 +632,9 @@ const quantityOptions = [
   { label: 'x4', value: 4 },
 ]
 const isMjOrNiji = computed(() => props.mode === 'midjourney' || props.mode === 'Midjourney' || props.mode === 'niji')
+const seriesCount = computed(() => isMjOrNiji.value || props.focusRefs?.length || inpaintEdit.area.value
+  || (isDolaSeedreamModel(props.mode) && seedreamOptionsResolved.value.layerDecomposition)
+  || (isGptImage26.value && gptImage26OptionsResolved.value.n > 1) ? 0 : imageSeriesCount(props.prompt))
 const displayQuantity = computed(() => isMjOrNiji.value ? 4 : (props.quantity || 1))
 const isPromptExpanded = ref(false)
 function onUpdateQuantity(v: number) {
@@ -928,6 +932,7 @@ defineExpose({
 
     </div>
 
+    <p v-if="seriesCount && !isLoading" class="text-xs text-gray-400">将规划 {{ seriesCount }} 张不同的图片，规划和生图分别计费。规划失败时最多提交一次生图。</p>
     <p v-if="refImages.length && !maxRefImages" class="text-xs text-red-400">当前模型不支持参考图，请移除图片或切换模型。</p>
     <p v-else-if="refImages.length > maxRefImages" class="text-xs text-red-400">当前有 {{ refImages.length }} 张参考图，最多支持 {{ maxRefImages }} 张。请移除多余素材后再生成。</p>
     <details v-if="isGptImage26" class="gpt-image-settings">
@@ -996,7 +1001,7 @@ defineExpose({
          </div>
 
          <!-- Quantity -->
-          <div v-if="!isGptImage2Family && !isGptImage26" class="image-quantity flex h-[28px] items-center gap-1.5 rounded-lg bg-white/10 px-2 py-0 text-sm text-white/90 transition-colors hover:bg-white/20 cursor-pointer box-border">
+          <div v-if="!seriesCount && !isGptImage2Family && !isGptImage26" class="image-quantity flex h-[28px] items-center gap-1.5 rounded-lg bg-white/10 px-2 py-0 text-sm text-white/90 transition-colors hover:bg-white/20 cursor-pointer box-border">
               <NSelect v-if="!isGptImage26" :disabled="readonly || isMjOrNiji" :consistent-menu-width="false" :value="displayQuantity" @update:value="onUpdateQuantity" :options="quantityOptions" size="small" class="w-[52px] transparent-select" />
           </div>
 

@@ -393,11 +393,25 @@ export class UploadService implements OnModuleInit {
     return { storageType, url };
   }
 
-  private async uploadBufferByLocal({ filename, buffer }: { filename: string; buffer: Buffer }) {
+  async uploadRenderedVideo(ownerId: number, filename: string, path: string) {
+    if (await this.requireImageStorage() === 'local') {
+      const url = await this.saveLocal(filename, dest => fs.promises.copyFile(path, dest, fs.constants.COPYFILE_EXCL));
+      return { storageType: 'local', url };
+    }
+    return this.uploadBufferByConfiguredStorage({
+      ownerId, filename, buffer: await fs.promises.readFile(path), dir: 'video', contentType: 'video/mp4',
+    });
+  }
+
+  private uploadBufferByLocal({ filename, buffer }: { filename: string; buffer: Buffer }) {
+    return this.saveLocal(filename, dest => fs.promises.writeFile(dest, buffer));
+  }
+
+  private async saveLocal(filename: string, write: (dest: string) => Promise<void>) {
     const storagePath = WishUtils.getLocalStoragePath();
     if (!fs.existsSync(storagePath)) fs.mkdirSync(storagePath, { recursive: true });
     const safeFilename = NodePath.basename(filename);
-    fs.writeFileSync(NodePath.join(storagePath, safeFilename), buffer);
+    await write(NodePath.join(storagePath, safeFilename));
     const localhostLink = await this.globalConfigService.getConfigs(['localhostLink']);
     const localProxyLink = await this.globalConfigService.getConfigs(['localProxyLink']);
     return `${localProxyLink || localhostLink}/service_file/${encodeURIComponent(safeFilename)}`;

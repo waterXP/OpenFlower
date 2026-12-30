@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { brandImage } from '@openflower/ui/home'
 import { useResizeObserver } from '@vueuse/core'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { NSelect } from 'naive-ui'
+import { computed, h, nextTick, onMounted, ref, watch } from 'vue'
+import { NDropdown, NSelect } from 'naive-ui'
 import { v4 as newId } from 'uuid'
 import { useAuthStore } from '@/store'
+import SpeechImageQuestion from './SpeechImageQuestion.vue'
+import CreationPicker from './CreationPicker.vue'
+import { transcriptionWave } from '@/views/audio/transcriptionWave'
+import { MAX_SPEECH_MS } from './speechCuts'
+import { audioDataUrl, referenceKey, MAX_REFERENCES, MAX_SPEECH_BYTES } from './assetReferences'
 import { uploadFileDirect } from '@/api/directUpload'
 import { resolveCreativeUserId } from '../identity'
 import { safeMediaUrl } from '../generation'
@@ -13,7 +18,10 @@ import AgentArtifact from './AgentArtifact.vue'
 import { modelDisplayName } from '@/utils/modelDisplayName'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { choosePlanner, loadAgentCatalog } from './catalog'
-import { canChangePlanner, useCreativeAgent } from './useCreativeAgent'
+import { useReferenceMentions } from './useReferenceMentions'
+import { referenceMentions } from './referenceMentions'
+import { canChangePlanner, useCreativeAgent, type PreviewAction } from './useCreativeAgent'
+import { canRejoinSpeech, speechRetry, speechSeconds } from './speechVideo'
 import { TOOL_LABELS, type AgentAsset, type AgentModel, type AgentRun, type AgentStep } from './types'
 import '../creativeChat.css'
 import './agent.css'
@@ -43,6 +51,9 @@ const sidebarOpen = ref(false),
   conversation = ref<HTMLElement>(),
   input = ref<HTMLTextAreaElement>(),
   fileInput = ref<HTMLInputElement>()
+const mentions = useReferenceMentions(input, prompt, references)
+const { range: mentionRange, items: mentionItems, options: mentionOptions,
+  active: activeMention, activeId: activeMentionId } = mentions
 const following = ref(true)
 const chatModels = computed(() =>
   models.value
@@ -89,8 +100,9 @@ const canSend = computed(
     !pending.value,
 )
 const outputCount = computed(
-  () => activeSession.value?.runs.flatMap((run) => run.steps.flatMap((step) => step.outputs)).length || 0,
+  () => activeSession.value?.runs.flatMap(run => run.speech ? [run.speech.output || run.speech.preview].filter(Boolean) : run.steps.flatMap(step => step.outputs)).length || 0,
 )
+const readyToMerge = (run: AgentRun) => run.speech && run.steps.every(step => step.state === 'completed')
 const starters = [
   {
     icon: 'layout',
@@ -104,6 +116,12 @@ const starters = [
     title: '把灵感拍成短片',
     desc: '先有画面，再让它动起来',
     prompt: '先生成一张雨后森林中发光小屋的电影感画面，再用这张图制作一段镜头缓缓推进的视频，保持主体和色调一致。',
+  },
+  {
+    icon: 'microphone',
+    title: '制作口播视频',
+    desc: '多段原声自动拼接，最长 15 分钟',
+    prompt: '请根据我提供的人物图和口播内容制作单人口播视频。讲者全程出镜，正视镜头，表情和手势自然，保持机位和背景不变，不穿插其他画面。缺少素材时请先向我确认。',
   },
   {
     icon: 'flower',
@@ -121,10 +139,10 @@ const starters = [
 const runLabel = (run: AgentRun) =>
   ({
     planning: '正在理解与规划',
-    review: '等待你确认方案',
+    review: run.imageQuestion ? '等待你确认图片用途' : '等待你确认方案',
     running: '正在创作',
     paused: '已暂停',
-    completed: '本轮完成',
+    completed: runningId.value === run.id && canRejoinSpeech(run) ? '正在重新合成' : '本轮完成',
     cancelled: '已结束执行',
     failed: '本轮未完成',
     uncertain: '提交结果待核对',
@@ -170,6 +188,7 @@ async function loadModels() {
   }
 }
 function chooseStarter(value: string) {
+  mentions.close()
   prompt.value = value
   input.value?.focus()
 }
@@ -183,15 +202,50 @@ function newSession() {
   sidebarOpen.value = false
   input.value?.focus()
 }
-function useAsset(asset: AgentAsset) {
-  if (!references.value.some((item) => item.id === asset.id)) {
-    if (references.value.length >= 8) {
-      error.value = '每轮最多添加 8 个参考素材'
-      return
-    }
-    references.value.push({ ...asset })
+const showCreations = ref(false)
+const recordings = computed(() => references.value.filter(asset => asset.kind === 'audio'))
+function moveRecording(asset: AgentAsset, direction: number) {
+  const target = recordings.value[recordings.value.indexOf(asset) + direction]
+  if (!target) return
+  const a = references.value.indexOf(asset), b = references.value.indexOf(target)
+  references.value.splice(a, 1, target)
+  references.value.splice(b, 1, asset)
+}
+const sourceMenu = [
+  { key: 'upload', label: '本地上传', icon: () => h(Icon, { icon: 'upload' }) },
+  { key: 'creations', label: '我的创作', icon: () => h(Icon, { icon: 'photo-spark' }) },
+]
+function chooseSource(key: string) {
+  if (uploading.value) return
+  if (!userId()) return auth.setLoginDialog(true)
+  if (references.value.length >= MAX_REFERENCES) {
+    error.value = '每轮最多添加 8 个参考素材'
+    return
   }
-  input.value?.focus()
+  error.value = ''
+  if (key === 'upload') fileInput.value?.click()
+  else if (key === 'creations') showCreations.value = true
+}
+function addReferences(items: AgentAsset[]) {
+  const seen = new Set(references.value.map(referenceKey))
+  const additions: AgentAsset[] = []
+  for (const item of items) {
+    const key = referenceKey(item)
+    if (seen.has(key)) continue
+    seen.add(key)
+    additions.push({ ...item })
+  }
+  if (additions.length + references.value.length > MAX_REFERENCES) {
+    error.value = '每轮最多添加 8 个参考素材'
+    return
+  }
+  references.value.push(...additions)
+  nextTick(() => input.value?.focus())
+}
+function addCreations(items: AgentAsset[]) {
+  if (!showCreations.value || !userId()) return
+  showCreations.value = false
+  addReferences(items)
 }
 async function send() {
   if (!userId()) {
@@ -218,21 +272,29 @@ async function send() {
   }
 }
 function handleKey(event: KeyboardEvent) {
+  if (mentions.keydown(event)) return
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
     event.preventDefault()
     void send()
   }
 }
 function resumeLabel(run: AgentRun) {
+  if (speechRetry(run)) return '自动分段制作'
+  if (run.speech?.previewOnly) return '继续首段预览'
+  if (run.speech?.ends.length === 1 && run.state === 'review') return '确认制作口播视频'
+  if (run.speech?.preview && run.state === 'review') return `继续生成剩余 ${run.speech.ends.length - 1} 段并拼接`
+  if (run.speech && run.state === 'review') return `确认生成 ${run.speech.ends.length} 段并拼接`
+  if (readyToMerge(run)) return '继续合成成片'
+  if (run.speech) return '继续制作口播'
   if (run.state === 'review') return '按方案开始创作'
   if (!canChangePlanner(run)) return '继续执行 / 查询结果'
   const selection = chatModels.value.find(model => model.value === planner.value)
   return selection && selection.value !== run.model ? `改用 ${selection.label} 继续` : '继续执行'
 }
-async function resume(run: AgentRun) {
+async function resume(run: AgentRun, action: PreviewAction = false) {
   error.value = ''
   try {
-    await agent.resume(run, canChangePlanner(run) ? planner.value : undefined)
+    await agent.resume(run, canChangePlanner(run) ? planner.value : undefined, action)
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '暂时无法继续'
   }
@@ -256,7 +318,7 @@ async function upload(files: FileList | null) {
   uploading.value = true
   error.value = ''
   try {
-    if (files.length + references.value.length > 8) throw new Error('每轮最多添加 8 个参考素材')
+    if (files.length + references.value.length > MAX_REFERENCES) throw new Error('每轮最多添加 8 个参考素材')
     for (const file of Array.from(files)) {
       if (!current()) break
       const audio = /\.(mp3|wav)$/i.test(file.name) && (file.type.startsWith('audio/') || !file.type)
@@ -268,23 +330,13 @@ async function upload(files: FileList | null) {
             ? 'video'
             : ''
       if (!kind) throw new Error('支持图片、视频以及 MP3 / WAV 音频')
-      if (file.size > (kind === 'video' ? 100 : 20) * 1024 * 1024)
-        throw new Error(kind === 'video' ? '视频最大 100 MB' : '图片和音频最大 20 MB')
+      const limit = kind === 'video' ? 100 : kind === 'audio' ? 180 : 20
+      if (file.size > limit * 1024 * 1024) throw new Error(`${file.name} 超过单个文件 ${limit} MB 的限制`)
       uploadProgress.value = 0
       let asset: AgentAsset
       if (kind === 'audio') {
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onload = () =>
-            resolve(
-              String(reader.result).replace(
-                /^data:[^;]*;/,
-                `data:audio/${/\.wav$/i.test(file.name) ? 'wav' : 'mpeg'};`,
-              ),
-            )
-          reader.onerror = () => reject(new Error('无法读取音频文件'))
-          reader.readAsDataURL(file)
-        })
+        const audioFile = file.size > MAX_SPEECH_BYTES ? await transcriptionWave(file, MAX_SPEECH_MS / 1000) : file
+        const dataUrl = await audioDataUrl(audioFile, file.name, MAX_SPEECH_BYTES)
         asset = { id: newId(), kind, name: file.name, dataUrl }
       } else {
         const result = await uploadFileDirect(file, {
@@ -335,6 +387,7 @@ watch(
   },
 )
 watch(activeId, () => {
+  showCreations.value = false
   prompt.value = ''
   references.value = []
   error.value = ''
@@ -345,6 +398,7 @@ watch(
   () => auth.token,
   (token, previous) => {
     if (resolveCreativeUserId(token) !== resolveCreativeUserId(previous)) {
+      showCreations.value = false
       prompt.value = ''
       references.value = []
       planner.value = ''
@@ -435,8 +489,8 @@ onMounted(loadModels)
             <div class="ca-user">
               <p>{{ run.prompt }}</p>
               <div v-if="run.references.length" class="ca-user-refs">
-                <span v-for="asset in run.references" :key="asset.id"
-                  ><img v-if="asset.kind === 'image'" :src="previewMediaUrl(asset.url)" alt="" />{{ asset.name }}</span
+                <span v-for="{ asset, token } in referenceMentions(run.references)" :key="asset.id"
+                  ><img v-if="asset.kind === 'image'" :src="previewMediaUrl(asset.url)" alt="" />{{ token }} {{ asset.name }}</span
                 >
               </div>
             </div>
@@ -449,7 +503,7 @@ onMounted(loadModels)
               <p v-if="run.state === 'planning'" class="ca-thinking"><i />正在整理需求与下一步…</p>
               <div v-if="run.steps.length" class="ca-plan">
                 <div class="ca-plan-heading">
-                  <strong>创作步骤</strong
+                  <strong>{{ run.speech ? '原声口播 · ' + speechSeconds(run.speech.ends) + ' 秒' : '创作步骤' }}</strong
                   ><span
                     >{{ run.steps.filter((step) => step.state === 'completed').length }} / {{ run.steps.length }}</span
                   >
@@ -490,24 +544,53 @@ onMounted(loadModels)
                       >
                     </dl>
                     <small v-if="step.task">任务编号：{{ step.task.id }}</small>
+                    <a v-if="run.speech && step.outputs[0]?.url" :href="previewMediaUrl(step.outputs[0].url)" target="_blank" rel="noopener noreferrer">查看校时前的原片 ↗</a>
+                    <p v-if="run.speech && step.outputs[0]?.text">{{ step.outputs[0].text }}</p>
                     <p v-if="step.error" class="ca-error">{{ step.error }}</p>
                     <RouterLink :to="historyPath(step)">查看生成记录 ↗</RouterLink>
                   </div>
                 </details>
+                <div v-if="run.speech" class="ca-speech-merge">
+                  <Icon icon="movie" />
+                  <span>校准画面节奏 · {{ run.speech.ends.length > 1 ? '自动拼接 · ' : '' }}保留完整原声</span>
+                  <small>{{ run.speech.output ? '已完成' : readyToMerge(run) && run.state === 'running' ? '正在合成…' : run.state === 'cancelled' ? '已取消' : '待合成' }}</small>
+                </div>
               </div>
-              <div v-for="step in run.steps" :key="`outputs-${step.id}`" class="ca-results">
+              <div v-if="run.speech?.output" class="ca-results">
+                <AgentArtifact :asset="run.speech.output" :model-name="modelLabel(run.speech.output.model, 'create_video')" @reference="asset => addReferences([asset])" />
+              </div>
+              <div v-else-if="run.speech?.preview" class="ca-results">
+                <AgentArtifact :asset="run.speech.preview" :model-name="modelLabel(run.speech.preview.model, 'create_video')" @reference="asset => addReferences([asset])" />
+              </div>
+              <div v-for="step in run.speech ? [] : run.steps" :key="`outputs-${step.id}`" class="ca-results">
                 <p v-if="step.previewText" class="ca-stream-text">{{ step.previewText }}</p>
-                <AgentArtifact v-for="asset in step.outputs" :key="asset.id" :asset="asset" :model-name="modelLabel(asset.model, step.tool)" @reference="useAsset" />
+                <AgentArtifact v-for="asset in step.outputs" :key="asset.id" :asset="asset" :model-name="modelLabel(asset.model, step.tool)" @reference="asset => addReferences([asset])" />
               </div>
               <p v-if="run.error" class="ca-run-error" role="status">{{ run.error }}</p>
-              <div v-if="['review', 'paused'].includes(run.state)" class="ca-run-actions">
-                <button class="ca-primary" :disabled="busy || !models.length || (canChangePlanner(run) && !planner)" @click="resume(run)">
-                  {{ resumeLabel(run) }}</button
-                ><button :disabled="busy" @click="finish(run)">
-                  {{ run.state === 'review' ? '取消方案，重新描述' : '结束本轮' }}
+              <div v-if="canRejoinSpeech(run)" class="ca-run-actions">
+                <button :disabled="busy || !!pending" title="沿用原声和已有片段，不重新调用生成模型" @click="resume(run, 'rejoin')">
+                  {{ runningId === run.id ? '正在重新合成…' : '用首尾帧重新合成' }}
                 </button>
               </div>
-              <p v-if="run.state === 'review'" class="ca-run-note">
+              <SpeechImageQuestion v-else-if="run.imageQuestion && run.state === 'review'" :images="run.imageQuestion" :busy="busy"
+                @confirm="roles => resume(run, { roles })" @cancel="finish(run)" />
+              <div v-else-if="['review', 'paused'].includes(run.state) || (speechRetry(run) && !pending && activeSession?.runs.at(-1) === run)" class="ca-run-actions">
+                <button v-if="run.speech && run.speech.ends.length > 1 && !run.speech.preview && run.state === 'review'" :disabled="busy || !models.length" @click="resume(run, true)">只生成第 1 段</button>
+                <button v-if="run.speech?.preview && !run.speech.previewTimingVersion && run.state === 'review'"
+                  :disabled="busy" title="只处理已有首段，不调用视频生成模型" @click="resume(run, 'realign')">重新对齐首段原声</button>
+                <button class="ca-primary" :disabled="busy || !models.length || (canChangePlanner(run) && !planner)" @click="resume(run)">
+                  {{ resumeLabel(run) }}</button
+                ><button v-if="!speechRetry(run)" :disabled="busy" @click="finish(run)">
+                  {{ run.speech?.preview ? '保留首段，结束本轮' : run.state === 'review' ? '取消方案，重新描述' : '结束本轮' }}
+                </button>
+              </div>
+              <p v-if="run.speech && run.state === 'review'" class="ca-run-note">
+                <template v-if="run.speech.ends.length === 1">将调用 1 次视频生成。原声校时不额外调用模型。</template>
+                <template v-else-if="run.speech.preview">继续将调用 {{ run.speech.ends.length - 1 }} 次视频生成，首段不会重复计费。</template>
+                <template v-else>首段预览只调用 1 次视频生成，跳过转录。完整方案将调用 {{ run.speech.ends.length }} 次视频生成{{ run.steps.length > run.speech.ends.length ? '和 1 次语音识别' : '' }}。</template>
+                按各模型实际调用计费。制作期间请保留此页面，中断后可继续。
+              </p>
+              <p v-else-if="run.state === 'review' && !run.imageQuestion" class="ca-run-note">
                 确认后按上述模型执行，沿用模型原有计费。最多 6 次创作调用。
               </p>
               <p v-if="run.state === 'uncertain'" class="ca-run-note">
@@ -529,11 +612,16 @@ onMounted(loadModels)
           @drop.prevent="upload($event.dataTransfer?.files || null)"
         >
           <div v-if="references.length" class="ca-reference-chips">
-            <div v-for="asset in references" :key="asset.id">
-              <img v-if="asset.kind === 'image'" :src="previewMediaUrl(asset.url)" alt="" /><Icon v-else icon="layout" /><span>{{
-                asset.name
-              }}</span
-              ><button
+            <div v-for="{ asset, token } in mentionItems" :key="asset.id">
+              <img v-if="asset.kind === 'image'" :src="previewMediaUrl(asset.url)" alt="" />
+              <Icon v-else :icon="asset.kind === 'audio' ? 'microphone' : 'layout'" />
+              <strong>{{ token }}</strong>
+              <span :title="asset.name">{{ asset.name }}</span>
+              <template v-if="asset.kind === 'audio' && recordings.length > 1">
+                <button :aria-label="`前移 ${asset.name}`" :disabled="recordings[0] === asset" @click="moveRecording(asset, -1)">←</button>
+                <button :aria-label="`后移 ${asset.name}`" :disabled="recordings.at(-1) === asset" @click="moveRecording(asset, 1)">→</button>
+              </template>
+              <button
                 :aria-label="`移除 ${asset.name}`"
                 @click="references = references.filter((item) => item.id !== asset.id)"
               >
@@ -541,25 +629,51 @@ onMounted(loadModels)
               </button>
             </div>
           </div>
+          <div v-if="mentionRange" :ref="mentions.menu" :id="mentions.menuId" class="ca-mention-menu"
+            role="listbox" aria-label="引用已添加的素材" @mousedown.prevent>
+            <p v-if="!mentionOptions.length">先点「素材」添加图片、音频等，再输入 @ 引用。</p>
+            <button v-for="(item, index) in mentionOptions" :id="`${mentions.menuId}-${index}`" :key="item.asset.id"
+              role="option" type="button" tabindex="-1" :aria-selected="activeMention === index"
+              @mousemove="activeMention = index" @click="mentions.insert(item)">
+              <img v-if="item.asset.kind === 'image' || item.asset.cover" :src="previewMediaUrl(item.asset.cover || item.asset.url)" alt="" />
+              <Icon v-else :icon="item.asset.kind === 'audio' ? 'microphone' : item.asset.kind === 'video' ? 'movie' : 'layout'" />
+              <strong>{{ item.token }}</strong>
+              <span>{{ item.asset.name }}</span>
+            </button>
+          </div>
           <textarea
             ref="input"
             v-model="prompt"
             :placeholder="
               pending
                 ? '先继续或结束当前任务，再开始下一轮创作…'
-                : '描述你想创作的内容，也可以上传素材、指定模型，或接着修改上一件作品…'
+                : '描述你想创作的内容，输入 @ 引用已添加的素材…'
             "
             aria-label="创作要求"
             maxlength="8000"
             rows="2"
+            aria-autocomplete="list"
+            :aria-controls="mentionRange ? mentions.menuId : undefined"
+            :aria-activedescendant="mentionRange ? activeMentionId : undefined"
+            @input="mentions.update"
+            @compositionend="mentions.update"
+            @click="mentions.close"
+            @blur="mentions.close"
             @keydown="handleKey"
           />
           <div class="ca-composer-tools">
             <div class="ca-composer-left">
-              <button class="ca-attach" :disabled="uploading" aria-label="添加参考素材" @click="fileInput?.click()">
-                <Icon :icon="uploading ? 'loader-2' : 'plus'" />
-                <span>{{ uploading ? `上传 ${uploadProgress}%` : '素材' }}</span></button
-              ><NSelect
+              <NDropdown trigger="click" placement="top-start" :options="sourceMenu" :disabled="uploading" @select="chooseSource">
+                <button class="ca-attach" :disabled="uploading" aria-label="添加参考素材" aria-haspopup="menu">
+                  <Icon :icon="uploading ? 'loader-2' : 'plus'" />
+                  <span>{{ uploading ? `上传 ${uploadProgress}%` : '素材' }}</span>
+                </button>
+              </NDropdown>
+              <button class="ca-mention-trigger" type="button" aria-label="引用素材" aria-haspopup="listbox"
+                :aria-expanded="!!mentionRange" :aria-controls="mentionRange ? mentions.menuId : undefined"
+                :disabled="!references.length" :title="references.length ? '引用素材 (@)' : '请先添加素材'"
+                @mousedown.prevent @click="mentions.toggle">@</button>
+              <NSelect
                 v-model:value="pinnedModel"
                 class="ca-model-select"
                 :options="modelOptions"
@@ -584,8 +698,15 @@ onMounted(loadModels)
               filterable
               :disabled="busy || catalogLoading"
               aria-label="Agent 对话模型" /></label
-          ><span>对话与创作按模型计费 · 每轮最多 6 次创作</span>
+          ><span>普通创作每轮最多 6 次 · 原声口播最长 15 分钟 · 按模型计费</span>
         </div>
+        <CreationPicker
+          v-if="showCreations"
+          :sessions="sessions"
+          :references="references"
+          @close="showCreations = false"
+          @confirm="addCreations"
+        />
         <input
           ref="fileInput"
           type="file"

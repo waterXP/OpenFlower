@@ -5,6 +5,7 @@ import type { Edge, Node } from '@vue-flow/core'
 import { uploadFileDirect } from '@/api/directUpload'
 import ImgActionsApi from '@/api/imgActions'
 import VideoEnhanceApi from '@/api/videoEnhance'
+import { readAudioWaveform } from './utils/audioWaveform'
 import { cleanUrl } from './utils/cleanUrl'
 import { isLocalNetworkAbnormal } from './utils/network'
 import type { resolveImageExpansion } from './useCanvasImageModels'
@@ -48,6 +49,12 @@ export async function readMediaDuration(file: File): Promise<number | undefined>
   } finally {
     try { URL.revokeObjectURL(objectUrl) } catch {}
   }
+}
+
+export async function uploadedAudioMetadata(file: File) {
+  const duration = await readMediaDuration(file)
+  const waveform = await readAudioWaveform(file, duration)
+  return { duration, waveform, size: file.size, mimeType: file.type, name: file.name }
 }
 
 // Reuse the player's URL handling; uploaded loopback files must load on the page origin.
@@ -147,12 +154,12 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
       offset += offsetStep
       try {
         const canvasIdRaw = options.currentCanvasId.value || String(options.route.query.canvasId || '') || 'unknown'
-        const audioDuration = isAudio ? await readMediaDuration(file) : undefined
+        const audioMeta = isAudio ? await uploadedAudioMetadata(file) : undefined
         const serverUrl = await uploadBlobToConfiguredStorage(file, file.name || (isImage ? 'image.png' : isVideo ? 'video.mp4' : 'audio.mp3'), String(canvasIdRaw || 'unknown'))
         if (!isCurrentCanvas(startedCanvasId)) return
         const nodeId = options.createNodeAt(type, { title: file.name, content: serverUrl }, flowPos ? { flowPos } : { screenPos })
         const patch: any = { title: file.name, content: serverUrl, isObjectUrl: false }
-        if (type === 'music') patch.musicGenInfo = { musicUrl: serverUrl, musicUrls: [serverUrl], duration: audioDuration, size: file.size, mimeType: file.type, name: file.name, time: Date.now() }
+        if (type === 'music') patch.musicGenInfo = { musicUrl: serverUrl, musicUrls: [serverUrl], ...audioMeta, time: Date.now() }
         options.updateNodeData(nodeId, patch as any)
         try { options.updateNodeInternals([nodeId]) } catch {}
         if (type === 'image') { try { options.propagateImageToConnectedImages(nodeId) } catch {} }
@@ -504,13 +511,14 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
   }
 
   async function onUploadAudio(id: string, e: Event) {
+    if (options.findNode(id)?.data?.voiceInfo) return
     const startedCanvasId = String(options.currentCanvasId.value || '')
     options.updateNodeData(id, { isLoading: true, progress: null, uploading: true } as any)
     const input = e.target as HTMLInputElement
     const file = input.files && input.files[0]
     if (!file) { options.updateNodeData(id, { isLoading: false, uploading: false } as any); return }
     let serverUrl = ''
-    const audioDuration = await readMediaDuration(file)
+    const audioMeta = await uploadedAudioMetadata(file)
     try {
       const rsp: any = await uploadFile(file)
       serverUrl = extractStableUploadUrl(rsp)
@@ -519,7 +527,7 @@ export function useCanvasAssets(options: UseCanvasAssetsOptions) {
     if (serverUrl) {
       const node = options.findNode(id) as any
       const prev: any = (node as any)?.data?.musicGenInfo || {}
-      const nextInfo = { ...prev, musicUrl: serverUrl, musicUrls: [serverUrl], duration: audioDuration, size: file.size, mimeType: file.type, name: file.name, time: Date.now() }
+      const nextInfo = { ...prev, musicUrl: serverUrl, musicUrls: [serverUrl], ...audioMeta, time: Date.now() }
       const patch = { title: file.name, content: serverUrl, isObjectUrl: false, musicGenInfo: nextInfo }
       options.updateNodeData(id, patch as any)
       try { options.safeSendCanvasCollabEvent('node_update', { id, patch: { data: patch } }) } catch {}

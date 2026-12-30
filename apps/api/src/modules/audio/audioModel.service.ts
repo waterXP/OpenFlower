@@ -144,6 +144,11 @@ export class AudioModelService {
   }
   private validateBody(model: any, body: any) {
     const caps = model.capabilities || {};
+    // Older clients may send a saved speed even for fixed-speed Seed voices.
+    if (model.mode === 'tts' && (model.model === 'seed-tts-1.0' || model.model === 'seed-audio-1.0')) {
+      body = { ...body };
+      delete body.speed;
+    }
     const normalized: any = { ...normalizeAudioBody(body), text: String(body.text || body.previewText || '').trim() };
     if (!defined(body.sampleRate) && caps.defaultSampleRate && caps.controls?.includes('sampleRate')) normalized.sampleRate = caps.defaultSampleRate;
     const textRequired = !['asr', 'audio_chat'].includes(model.mode) && !(model.model.endsWith('-voicedesign') && body.optimizeTextPreview === true);
@@ -247,7 +252,7 @@ export class AudioModelService {
     if (mode !== 'tts') assertPlatformToolAllowed(req);
     const model = await this.availableModel(rawBody.model, mode);
     if (mode === 'tts' && kmContext.getStore()) {
-      const body = this.validateBody(model, kmSpeechInput(rawBody));
+      const body = this.validateBody(model, kmSpeechInput(rawBody, model.capabilities));
       const credential = await this.resolveProviderCredential(req, model);
       return this.execute(req, model, body, credential, async () => kmSpeechResult(await this.provider.synthesize(model, body, credential)));
     }

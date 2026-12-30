@@ -2,7 +2,8 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import localforage from 'localforage'
 import { v4 as newId } from 'uuid'
 import { defaultTextModel } from '../utils/textModel'
-import { fetchCanvasAgentTurn, type CanvasAgentContext, type CanvasAgentMention, type CanvasAgentHistoryItem, type CanvasAgentTurnRequest, type CanvasAgentTurnResponse } from '@/api/canvasAgent'
+import { imageSeriesIntent, planImageSeries, seriesActions } from './imageSeries'
+import { fetchImagePlan, fetchCanvasAgentTurn, type CanvasAgentContext, type CanvasAgentMention, type CanvasAgentHistoryItem, type CanvasAgentTurnRequest, type CanvasAgentTurnResponse } from '@/api/canvasAgent'
 import { createCanvasAgentExecutor, type CanvasAgentAction, type CanvasAgentExecutionReport } from './canvasAgentCommands'
 
 export interface CanvasAgentMessage {
@@ -22,6 +23,7 @@ type AgentDeps = {
   confirmReferenceChanges?: (changes: string[]) => boolean
   executor: Executor
   assertReady: () => void
+  seriesModel?: (prompt: string, references: number) => string
   requestTurn?: (request: CanvasAgentTurnRequest, signal?: AbortSignal) => Promise<CanvasAgentTurnResponse>
   refreshBalance?: () => void
 }
@@ -175,6 +177,7 @@ export function useCanvasAgent(deps: AgentDeps) {
       return
     }
     const identity = { ...deps.getIdentity(), runId: newId() }
+    const intent = imageSeriesIntent(prompt, true)
     const runModel = model.value
     const activeEpoch = ++epoch
     const abort = new AbortController()
@@ -189,13 +192,39 @@ export function useCanvasAgent(deps: AgentDeps) {
         if (!current()) return
         deps.assertReady()
         phase.value = turn ? '正在根据操作结果继续处理' : '正在读取画布并思考'
-        const response = await (deps.requestTurn || fetchCanvasAgentTurn)({
+        const context = deps.getContext(mentions)
+        const request = {
           canvasId: identity.canvasId, runId: identity.runId, prompt, model: runModel || undefined,
-          context: deps.getContext(mentions), history: compactCanvasAgentHistory([...priorHistory, ...runHistory]),
-        }, abort.signal)
+          context, history: compactCanvasAgentHistory([...priorHistory, ...runHistory]),
+        }
+        const count = turn === 0 ? intent.count : 0
+        let response: CanvasAgentTurnResponse
+        if (count) {
+          phase.value = '正在规划 ' + count + ' 张图片'
+          const sources = (mentions.length ? mentions.map(item => item.nodeId) : context.selectedNodeIds)
+            .filter(id => context.nodes.some(node => node.id === id && node.type === 'image' && node.content))
+          const imageModel = deps.seriesModel?.(prompt, sources.length)
+          const prompts = runModel ? await planImageSeries(prompt, count,
+            () => fetchImagePlan({ ...request, count }, abort.signal), abort.signal) : undefined
+          if (!current()) return
+          deps.assertReady()
+          // Selected images without explicit @ tokens also need to reach the image model.
+          if (!mentions.length) mentions = sources.map((nodeId, i) => ({ nodeId, token: '@图片' + (i + 1) }))
+          // Keep all references via mentions even when drawing every edge would exceed the executor limit.
+          const items = prompts || [prompt]
+          const linkSources = items.length * (2 + sources.length) <= 50 ? sources : []
+          const actions = seriesActions(items, identity.runId, linkSources, imageModel)
+          response = { actions, done: false, message: prompts
+            ? '已规划 ' + count + ' 张不同的图片，将分别提交生成。'
+            : '组图规划不可用，按原提示词提交一次生成。' }
+        } else {
+          response = await (deps.requestTurn || fetchCanvasAgentTurn)(request, abort.signal)
+        }
         if (!current()) return
-        if (typeof response.message !== 'string' || typeof response.done !== 'boolean' || !Array.isArray(response.actions) || response.actions.length > 16) throw new Error('助手响应格式无效，本轮未执行操作')
+        if (typeof response.message !== 'string' || typeof response.done !== 'boolean' || !Array.isArray(response.actions) || response.actions.length > (count ? 50 : 16)) throw new Error('助手响应格式无效，本轮未执行操作')
         const actions: CanvasAgentAction[] = response.actions
+        if (intent.discussionOnly && actions.some(action => action.type === 'generate'))
+          throw new Error('本轮仅讨论方案，未提交生成任务。')
         if (turn === 0 && response.contextInfo?.visionEnabled && response.contextInfo.imageCount > 0) append({ role: 'tool', title: '图片参考', status: 'success', content: `本轮向模型提供了 ${response.contextInfo.imageCount} 张${mentions.some(m => m.token.startsWith('@图片')) ? '引用' : '选区相关'}图片。` })
         if (response.message) append({ role: 'assistant', content: response.message })
         runHistory.push({ role: 'assistant', content: describePlan(response) })
@@ -217,7 +246,7 @@ export function useCanvasAgent(deps: AgentDeps) {
           return
         }
         phase.value = `正在执行 ${actions.length} 项画布操作`
-        const execution = await deps.executor.execute(actions, { ...identity, signal: abort.signal, ...(mentions.length ? { mentions } : {}) })
+        const execution = await deps.executor.execute(actions, { ...identity, signal: abort.signal, ...(count ? { imageSeries: true } : {}), ...(mentions.length ? { mentions } : {}) })
         if (!current()) return
         for (const result of execution.results) {
           append({ role: 'tool', title: actionLabels[result.type] || '画布操作', status: result.status === 'success' ? 'success' : 'error', content: result.message || (result.status === 'success' ? '操作已执行' : '操作未执行') })
@@ -229,6 +258,10 @@ export function useCanvasAgent(deps: AgentDeps) {
         // Retain completed work before a later network failure or user stop.
         history = [...priorHistory, { role: 'user', content: prompt }, ...runHistory]
         persist()
+        if (count && execution.status === 'completed') {
+          phase.value = '生成请求已提交'
+          return
+        }
         if (execution.status !== 'completed') {
           phase.value = execution.status === 'stopped' ? '已停止后续操作' : '部分操作未完成'
           append({ role: 'assistant', content: describeInterruption(execution) })

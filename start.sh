@@ -26,6 +26,10 @@ start_apps() {
   for app in "$@"; do
     filters+=(--filter "@openflower/$app")
   done
+  # Nest's watcher and API child both inherit pnpm's output pipes.
+  local guard
+  guard=$(node -p 'require("node:url").pathToFileURL("scripts/api-stdio.mjs").href')
+  export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import=$guard"
   exec pnpm --parallel "${filters[@]}" dev
 }
 if [[ ${1:-} == --apps-only ]]; then

@@ -13,7 +13,6 @@ import {
   HandLeftOutline,
   NavigateOutline,
   DocumentTextOutline,
-  VolumeHighOutline,
   MicOutline,
   ColorWandOutline,
   MusicalNotesOutline,
@@ -39,6 +38,7 @@ const emit = defineEmits<{
   (e: 'add-video'): void
   (e: 'add-video-hd'): void
   (e: 'show-dev-tip', message: string): void
+  (e: 'add-voice'): void
   (e: 'add-music'): void
   (e: 'open-template-gallery'): void
   (e: 'open-asset-manager'): void
@@ -143,9 +143,9 @@ const emit = defineEmits<{
           <n-icon size="16"><ChatbubbleEllipsesOutline /></n-icon>
           <span class="text-sm font-medium">{{ t('canvas.leftToolbar.audioClone') }}</span>
         </div>
-        <div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click="emit('show-dev-tip', t('canvas.leftToolbar.audioCompose'))">
-          <n-icon size="16"><VolumeHighOutline /></n-icon>
-          <span class="text-sm font-medium">{{ t('canvas.leftToolbar.audioCompose') }}</span>
+        <div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click.stop="emit('add-voice')">
+          <n-icon size="16"><MicOutline /></n-icon>
+          <span class="text-sm font-medium">{{ t('canvas.leftToolbar.voiceNode') }}</span>
         </div>
         <div class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer transition-colors" @click="emit('add-music')">
           <n-icon size="16"><MusicalNotesOutline /></n-icon>

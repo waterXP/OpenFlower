@@ -42,3 +42,10 @@ export async function fetchCanvasAgentTurn(data: CanvasAgentTurnRequest, signal?
   const response = await post<CanvasAgentTurnResponse>({ url: '/canvas/agent/turn', data, signal })
   return response.data
 }
+
+export async function fetchImagePlan(data: CanvasAgentTurnRequest & { count: number }, signal: AbortSignal) {
+  const response = await post<{ prompts: string[] }>({
+    url: '/canvas/agent/image-plan', data, signal, timeout: 30000,
+  })
+  return response.data.prompts
+}

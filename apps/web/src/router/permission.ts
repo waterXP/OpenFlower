@@ -3,13 +3,32 @@ import { useAuthStoreWithout } from '@/store/modules/auth'
 import { ss } from '@/utils/storage'
 import { fetchInviteCodeAPI } from '@/api/user'
 import { isPlatformPath, isHomePath, normalizeConfiguredRouteName, ROUTE_PATHS } from './paths'
+import { loadWithStartupRetry } from './startupConfig'
+
+function configuredMenuNames(value: unknown): string[] {
+	if (!value) return []
+	try {
+		const names: unknown = typeof value === 'string' ? JSON.parse(value) : value
+		if (Array.isArray(names))
+			return names.filter((name): name is string => typeof name === 'string' && !!name.trim())
+				.map(name => normalizeConfiguredRouteName(name.trim()))
+	} catch {
+		// A malformed optional menu must not abort the initial navigation.
+	}
+	return []
+}
 
 export function setupPageGuard(router: Router) {
+	let startup: Promise<void> | undefined
 	router.beforeEach(async (to, from) => {
 		const { inVitecode } = to.query
 		if (inVitecode) {
-			ss.set('invitedBy', inVitecode as string)
-			await fetchInviteCodeAPI({ code: inVitecode as string })
+			const code = Array.isArray(inVitecode) ? inVitecode[0] : inVitecode
+			if (code) {
+				try { ss.set('invitedBy', code) } catch { /* 浏览器可能禁用本地存储 */ }
+				// 只记录一次点击，统计接口不阻塞导航，也不随启动重试。
+				void fetchInviteCodeAPI({ code }).catch(() => undefined)
+			}
 			return { path: to.path, query: { ...to.query, inVitecode: undefined }, hash: to.hash, replace: true }
 		}
 		window.$loadingBar?.start()
@@ -21,12 +40,27 @@ export function setupPageGuard(router: Router) {
 		const isProtected = to.meta.requiresAuth === true
 			|| protectedPrefixes.some(path => to.path.startsWith(path))
 
-		// 刷新时先恢复会话，避免失效的 token 导致首页与受保护页面循环跳转。
-		if (authStore.token && !authStore.userInfo.username) {
+		// 保留首次导航，避免配置已就绪但会话接口暂不可用时误跳转到登录页。
+		if (to.matched.some(record => record.name === 'Layout') && (startup || authStore.globalConfigLoading)) {
+			startup ??= loadWithStartupRetry(async () => {
+				if (authStore.globalConfigLoading)
+					await authStore.getglobalConfig(authStore.token ? '' : window.location.origin)
+				if (!authStore.token || authStore.userInfo.username) return
+				try {
+					await authStore.getUserInfo(5000)
+				} catch (error) {
+					const failure = error as { status?: number; code?: number }
+					const status = Number(failure?.status ?? failure?.code)
+					// 失效会话由请求层处理。只重试网络故障、超时和服务端错误。
+					if (authStore.token && (!status || status === 408 || status >= 500)) throw error
+				}
+			}).finally(() => { startup = undefined })
+			await startup
+		} else if (authStore.token && !authStore.userInfo.username) {
 			try {
 				await authStore.getUserInfo()
 			} catch {
-				// 会话未恢复时按访客处理。
+				// 非启动导航仍按访客处理。
 			}
 		}
 		const signedIn = Boolean(authStore.token && authStore.userInfo.username)
@@ -64,9 +98,7 @@ export function setupPageGuard(router: Router) {
 		}
 
 		const clientMenuList = (authStore.globalConfig as any)?.clientMenuList
-		const openMenuList = clientMenuList
-			? JSON.parse(clientMenuList).map((name: string) => normalizeConfiguredRouteName(name))
-			: []
+		const openMenuList = configuredMenuNames(clientMenuList)
 		const routeName = normalizeConfiguredRouteName(to.name as string)
 		if (openMenuList.length && !openMenuList.includes(routeName) && ['Chat', 'Draw', 'Image'].includes(routeName)) {
 			if (authStore.globalConfig.clientHomePath && !window.location.href.includes('accredit'))

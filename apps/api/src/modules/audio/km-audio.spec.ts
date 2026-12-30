@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { kmContext } from '../auth/km-models';
+import { kmSpeechInput } from './km-audio';
 import { AudioModelService } from './audioModel.service';
 import { pcmToWav } from './audioProvider.client';
 
@@ -64,6 +65,34 @@ it('intersects local availability and KM grants without exposing unrelated audio
   });
 });
 
+it('only passes speed when the selected model explicitly configures it', () => {
+  const caps = { voices: ['test-voice'], defaultVoice: 'test-voice', defaultFormat: 'wav' };
+  const input = { text: '试音', speed: 1.8 };
+  expect(kmSpeechInput(input, caps)).toEqual({ text: '试音', voice: 'test-voice', format: 'wav' });
+  const adjustable = { ...caps, options: { speed: { default: 1.1 } } };
+  expect(kmSpeechInput(input, adjustable).speed).toBe(1.8);
+  expect(kmSpeechInput({ text: '试音' }, adjustable).speed).toBe(1.1);
+  expect(kmSpeechInput(input, { ...caps, controls: ['speed'] }).speed).toBe(1.8);
+  expect(kmSpeechInput(input, { ...caps, controls: ['speed'], options: { speed: false } })).not.toHaveProperty('speed');
+});
+
+it('discards stale speed on Seed 1.0 before validation, recording and synthesis', async () => {
+  const { service, scope } = setup();
+  const model = 'seed-tts-1.0';
+  await kmContext.run(scope, async () => {
+    const [current] = await service.list('tts');
+    jest.spyOn(service, 'list').mockResolvedValue([{ ...current, model }]);
+    jest.spyOn(service, 'resolveProviderCredential').mockResolvedValue({
+      baseUrl: 'https://fixture.invalid', apiKey: 'fixture', scope: 'km:7', km: true,
+    });
+    post.mockResolvedValue({ data: wave() });
+    const result = await service.generate(req, { model, text: '试音', speed: 5 });
+    expect(post.mock.calls[0][1]).not.toHaveProperty('speed');
+    expect(post.mock.calls[0][1]).not.toHaveProperty('req_params');
+    expect(result.requestMetadata).not.toHaveProperty('speed');
+  });
+});
+
 it('uses the authenticated KM speech channel and saves a seekable WAV without local billing', async () => {
   const { service, scope, upload, balance, config, settlement } = setup([
     { model: tts, mode: 'tts', visible: 1, enabled: 1, price: 7, capabilities: { protocol: 'mimo_chat_tts' } },
@@ -75,10 +104,10 @@ it('uses the authenticated KM speech channel and saves a seekable WAV without lo
   const result = await kmContext.run(scope, () => service.generate(req, { model: tts, text: '  你好  ', speed: 1.2,
     apiKey: 'malicious', baseUrl: 'https://other.invalid', stream: true, instruction: 'unsupported' }));
   expect(post).toHaveBeenCalledWith('https://model-info.forwe.store/v1/audio/speech',
-    { model: tts, input: '你好', voice: 'zh_female_vv_uranus_bigtts', response_format: 'wav', speed: 1.2 },
+    { model: tts, input: '你好', voice: 'zh_female_vv_uranus_bigtts', response_format: 'wav', req_params: { audio_params: { speech_rate: 20 } } },
     expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer fixture-secret' }), maxRedirects: 0 }));
   expect(upload.uploadBufferByConfiguredStorage).toHaveBeenCalledWith(expect.objectContaining({ ownerId: 7, buffer: wave() }));
-  expect(result).toMatchObject({ status: 2, audioUrl: '/fixture.wav', requestMetadata: { price: 0, billingSource: 'ai_paas' } });
+  expect(result).toMatchObject({ status: 2, audioUrl: '/fixture.wav', requestMetadata: { speed: 1.2, price: 0, billingSource: 'ai_paas' } });
   expect(JSON.stringify(result)).not.toMatch(/malicious|fixture-secret|credentialScope/);
   expect(balance.validateBalanceForUser).not.toHaveBeenCalled();
   expect(config.getConfigs).not.toHaveBeenCalled();

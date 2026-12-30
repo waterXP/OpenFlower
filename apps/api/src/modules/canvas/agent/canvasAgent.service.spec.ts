@@ -161,3 +161,27 @@ it('leaves audio available for generation on a text-only assistant and supplies 
   expect(JSON.parse(body.prompt).currentCanvas.referenceLimits.video).toEqual([{ model: 'seedance-2.5', maxRefAudios: 10, maxRefVideos: 10, maxRefImages: 30 }]);
   expect(body.prompt).not.toContain('secret');
 });
+
+describe('canvas image planning', () => {
+  it('validates limits and permission before billing', async () => {
+    const { service, chat } = makeService();
+    await expect(service.imagePlan({ ...input, count: 9 }, req)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.imagePlan({ ...input, count: 2 }, { user: {} } as any)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(chat.chatProcess).not.toHaveBeenCalled();
+  });
+  it('requests one structured plan and never executes model actions', async () => {
+    const { service, chat } = makeService();
+    chat.chatProcess.mockResolvedValueOnce({ text: JSON.stringify({ prompts: ['主视觉', '细节'], actions: [{}] }) });
+    await expect(service.imagePlan({ ...input, count: 2 }, req)).resolves.toEqual({ prompts: ['主视觉', '细节'] });
+    expect(chat.chatProcess).toHaveBeenCalledTimes(1);
+    expect(chat.chatProcess.mock.calls[0][4].feeDeduction).toBe(true);
+  });
+  it('returns no plan if chat is unavailable or produces unusable data', async () => {
+    const { service, chat, catalog } = makeService();
+    chat.chatProcess.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce('invalid');
+    for (let i = 0; i < 2; i++) await expect(service.imagePlan({ ...input, count: 2 }, req)).resolves.toEqual({ prompts: [] });
+    catalog.clientList.mockResolvedValue([]);
+    await expect(service.imagePlan({ ...input, count: 2 }, req)).resolves.toEqual({ prompts: [] });
+    expect(chat.chatProcess).toHaveBeenCalledTimes(2);
+  });
+});

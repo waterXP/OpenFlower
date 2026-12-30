@@ -21,7 +21,7 @@ export type CanvasAgentToolResult = {
   data?: Record<string, unknown>
 }
 export type CanvasAgentScope = { userId: string; canvasId: string; runId: string }
-export type CanvasAgentExecutionOptions = CanvasAgentScope & { signal?: AbortSignal; mentions?: CanvasAgentMention[] }
+export type CanvasAgentExecutionOptions = CanvasAgentScope & { signal?: AbortSignal; imageSeries?: boolean; mentions?: CanvasAgentMention[] }
 export type CanvasAgentCommandContext = CanvasAgentExecutionOptions & {
   actionId: string
   /** Async adapters must call this immediately before each actual canvas write. */

@@ -32,12 +32,12 @@ export const useAuthStore = defineStore("auth-store", {
   },
 
   actions: {
-    async getUserInfo() {
+    async getUserInfo(timeout?: number) {
       try {
         if (!this.loadInit) await this.getglobalConfig()
 
         const token = this.token
-        const res = await fetchGetInfo<{ userInfo: UserInfo; userBalance: UserBalance }>()
+        const res = await fetchGetInfo<{ userInfo: UserInfo; userBalance: UserBalance }>(timeout)
         if (!res || token !== this.token) return
         const { data } = res
         const { userInfo, userBalance } = data
@@ -64,6 +64,8 @@ export const useAuthStore = defineStore("auth-store", {
       if (this.globalConfig["siteName"]) return
       const res = await fetchQueryConfigAPI<Tp.mjDrawConfig>({ domain })
       const globalConfg = res.data
+      if (!globalConfg || typeof globalConfg !== "object" || Array.isArray(globalConfg))
+        throw new Error("站点配置无效")
       this.globalConfig = globalConfg
       this.globalConfigLoading = false
       this.loadInit = true

@@ -1,3 +1,7 @@
+import { promises as files } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import WishUtils from '@/common/utils/wishUtils';
 import { promises as dns } from 'dns';
 import axios from 'axios';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
@@ -245,4 +249,22 @@ describe('UploadService Cloudflare R2 storage', () => {
     expect(JSON.stringify(session)).not.toContain('access-key-id');
     expect(JSON.stringify(session)).not.toContain('secret-access-key');
   });
+});
+
+it('copies a rendered video to local storage and keeps the temporary file independent', async () => {
+  const dir = await files.mkdtemp(join(tmpdir(), 'speech-local-'));
+  const path = join(dir, 'source.mp4');
+  const storage = jest.spyOn(WishUtils, 'getLocalStoragePath').mockReturnValue(dir);
+  try {
+    await files.writeFile(path, 'video');
+    const service = new UploadService({ getConfigs: async () => 'https://media.example' } as any);
+    jest.spyOn(service, 'requireImageStorage').mockResolvedValue('local');
+    const result = await service.uploadRenderedVideo(42, 'speech-output.mp4', path);
+    expect(result.url).toBe('https://media.example/service_file/speech-output.mp4');
+    expect(await files.readFile(join(dir, 'speech-output.mp4'), 'utf8')).toBe('video');
+    expect(await files.readFile(path, 'utf8')).toBe('video');
+  } finally {
+    storage.mockRestore();
+    await files.rm(dir, { recursive: true, force: true });
+  }
 });

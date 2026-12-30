@@ -729,7 +729,7 @@ export default {
       videoCompose: 'Video Compose',
       // Audio/Music related
       audioClone: 'Audio Clone',
-      audioCompose: 'Audio Compose',
+      voiceNode: 'Voice',
       generateMusic: 'Generate Music',
       // Other buttons
       workflow: 'Workflow',

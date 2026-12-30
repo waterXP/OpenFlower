@@ -1,5 +1,6 @@
 import { v4 as newId } from 'uuid'
 import { buildCreativeRequest, modelSettings, parseGenerationEvent, safeMediaUrl } from '../generation'
+import { audioResultUrl } from './assetReferences'
 import { agentFetch, agentJson, callChat } from './api'
 import type { AgentAsset, AgentCall, AgentModel, AgentTask } from './types'
 
@@ -24,6 +25,7 @@ export function prepareTool(call: AgentCall, model: AgentModel, assets: AgentAss
   const p = call.parameters
   const images = assets.filter((a) => a.kind === 'image')
   const videos = assets.filter((a) => a.kind === 'video')
+  const audios = assets.filter((a) => a.kind === 'audio')
   const text = assets
     .filter((a) => a.kind === 'text' && a.text)
     .map((a) => a.text)
@@ -45,13 +47,16 @@ export function prepareTool(call: AgentCall, model: AgentModel, assets: AgentAss
     return { model: model.model, prompt, images: images.map((a) => a.url!), kind: 'text' }
   }
   if (call.tool === 'create_image' || call.tool === 'create_video') {
-    unsupported(call.tool === 'create_image' ? ['text', 'image'] : ['text', 'image', 'video'])
+    unsupported(call.tool === 'create_image' ? ['text', 'image'] : ['text', 'image', 'video', 'audio'])
     if (!model.config) throw new Error('模型缺少调用配置，请刷新目录')
     const settings = modelSettings(model.config)
     const request = buildCreativeRequest(
       model.config,
       prompt,
-      [...images, ...videos].map((a) => ({ id: a.id, name: a.name, kind: a.kind as 'image' | 'video', url: a.url! })),
+      [...images, ...videos, ...audios].map((a) => ({
+        id: a.id, name: a.name, kind: a.kind as 'image' | 'video' | 'audio',
+        url: a.kind === 'audio' ? a.dataUrl || '' : a.url!, audioDuration: a.audioDuration,
+      })),
       {
         ratio: choice(
           p.ratio,
@@ -60,7 +65,7 @@ export function prepareTool(call: AgentCall, model: AgentModel, assets: AgentAss
           '比例',
         ),
         resolution: choice(p.resolution, settings.resolutions, settings.resolutions[0] || '', '分辨率'),
-        duration: choice(
+        duration: audios.length ? String(p.duration ?? '') : choice(
           p.duration,
           settings.durations,
           settings.durations.includes('5') ? '5' : settings.durations[0] || '',
@@ -120,7 +125,7 @@ export function prepareTool(call: AgentCall, model: AgentModel, assets: AgentAss
     unsupported(['audio'])
     const audio = assets.filter((a) => a.kind === 'audio')
     if (audio.length !== 1 || !/^data:audio\/(mpeg|mp3|wav);base64,[A-Za-z0-9+/=]+$/.test(audio[0].dataUrl || ''))
-      throw new Error('请上传一份 MP3 或 WAV 音频作为转录素材')
+      throw new Error('请选择一份 MP3 或 WAV 音频作为转录素材')
     return {
       path: '/audio/transcribe',
       body: {
@@ -153,7 +158,9 @@ export function prepareTool(call: AgentCall, model: AgentModel, assets: AgentAss
 }
 
 export async function toolFingerprint(prepared: PreparedTool) {
-  const input = new TextEncoder().encode(JSON.stringify(prepared))
+  return contentDigest(new TextEncoder().encode(JSON.stringify(prepared)))
+}
+export async function contentDigest(input: Uint8Array<ArrayBuffer>) {
   // Keep duplicate checks compatible with saved runs even when SubtleCrypto is unavailable.
   const digest = crypto.subtle
     ? new Uint8Array(await crypto.subtle.digest('SHA-256', input))
@@ -195,11 +202,15 @@ export async function submitTool(
     return { task: { kind: prepared.async, id: String(id), by: data.id ? 'id' : 'message' }, outputs: [] }
   }
   if (data.status !== 2) throw new Error(String(data.errorMessage || '没有收到完整结果，请先检查音频生成记录'))
-  const output = prepared.kind === 'text' ? String(data.text || '').trim() : safeMediaUrl(data.audioUrl)
+  const output = prepared.kind === 'text' ? String(data.text || '').trim() : audioResultUrl(data.audioUrl)
   if (!output) throw new Error('服务未返回可用作品，请先检查音频生成记录')
+  const segments = data.resultMetadata?.segments
+  const sentenceEndsMs = Array.isArray(segments)
+    ? segments.slice(0, 1000).map(segment => Math.round(Number(segment?.end) * 1000)).filter(ms => ms > 0)
+    : undefined
   return {
     outputs: [
-      makeOutput(prepared.kind, title, prepared.model, prepared.kind === 'text' ? { text: output } : { url: output }),
+      makeOutput(prepared.kind, title, prepared.model, prepared.kind === 'text' ? { text: output, sentenceEndsMs } : { url: output, audioGenerationId: data.id }),
     ],
   }
 }

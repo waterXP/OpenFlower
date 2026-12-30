@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, reactive } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { compactCanvasAgentHistory, describeCanvasAgentResults, useCanvasAgent } from '../src/views/canvas/agent/useCanvasAgent'
-import type { CanvasAgentTurnResponse } from '../src/api/canvasAgent'
+import { fetchImagePlan, type CanvasAgentTurnResponse } from '../src/api/canvasAgent'
 
 const storage = vi.hoisted(() => ({ values: new Map<string, any>(), getItem: vi.fn(), setItem: vi.fn() }))
 vi.mock('localforage', () => ({ default: { createInstance: () => storage } }))
-vi.mock('../src/api/canvasAgent', () => ({ fetchCanvasAgentTurn: vi.fn() }))
+vi.mock('../src/api/canvasAgent', () => ({ fetchCanvasAgentTurn: vi.fn(), fetchImagePlan: vi.fn() }))
 const scopes: ReturnType<typeof effectScope>[] = []
 beforeEach(() => {
   storage.values.clear()
@@ -217,4 +217,60 @@ it('does not modify a reference without explicit confirmation', async () => {
   await agent.send('参考@文本1', [{ token: '@文本1', nodeId: 'n' }])
   expect(execute).not.toHaveBeenCalled()
   expect(agent.messages.value.at(-1)?.content).toContain('未修改')
+})
+
+describe('assistant image series', () => {
+  it('submits distinct prompts once, without another planning turn', async () => {
+    const { agent, execute, requestTurn } = await setup()
+    const prompts = ['商品主视觉', '细节特写', '使用场景', '包装展示']
+    vi.mocked(fetchImagePlan).mockResolvedValueOnce(prompts)
+    await agent.send('生成4张淘宝商品介绍图')
+    expect(execute).toHaveBeenCalledTimes(1)
+    expect(execute.mock.calls[0][0].filter((a: any) => a.type === 'generate').map((a: any) => a.prompt)).toEqual(prompts)
+    expect(requestTurn).not.toHaveBeenCalled()
+  })
+  it.each(['missing', 'timeout', 'duplicate'])('uses the original prompt once on %s', async reason => {
+    const { agent, execute } = await setup(reason === 'missing' ? [] : ['chat'])
+    if (reason === 'timeout') vi.mocked(fetchImagePlan).mockRejectedValueOnce(new Error('timeout'))
+    if (reason === 'duplicate') vi.mocked(fetchImagePlan).mockResolvedValueOnce(['海报', '海报'])
+    await agent.send('生成两张海报')
+    expect(execute.mock.calls[0][0].filter((a: any) => a.type === 'generate')).toEqual([expect.objectContaining({ prompt: '生成两张海报' })])
+  })
+})
+
+it('does not submit fallback generation when planning is forbidden', async () => {
+  const { agent, execute, requestTurn } = await setup()
+  vi.mocked(fetchImagePlan).mockRejectedValueOnce({ code: 403, message: '无编辑权限' })
+  await agent.send('生成两张海报')
+  expect(execute).not.toHaveBeenCalled()
+  expect(requestTurn).not.toHaveBeenCalled()
+})
+
+it('does not create or generate anything when the canvas was deleted during planning', async () => {
+  const { agent, execute, requestTurn } = await setup()
+  vi.mocked(fetchImagePlan).mockRejectedValueOnce({ code: 404, message: '画布不存在' })
+  await agent.send('生成两张海报')
+  expect(execute).not.toHaveBeenCalled()
+  expect(requestTurn).not.toHaveBeenCalled()
+  expect(agent.messages.value.at(-1)?.content).toContain('画布不存在')
+})
+
+it.each(['生成4张图，先别出图', '帮我写一段关于生成4张海报的文案', '生成4张图要花多少时间'])('blocks generation actions even if the assistant misreads %s', async input => {
+  const { agent, execute, requestTurn } = await setup()
+  requestTurn.mockResolvedValueOnce({
+    message: '操作', done: false, actions: [{ id: 'gen', type: 'generate', prompt: '试图出图', nodeId: 'n' }],
+  })
+  await agent.send(input)
+  expect(fetchImagePlan).not.toHaveBeenCalled()
+  expect(requestTurn).toHaveBeenCalledOnce()
+  expect(execute).not.toHaveBeenCalled()
+})
+
+it('answers a planning-only request through normal chat without generating images', async () => {
+  const { agent, execute, requestTurn } = await setup()
+  requestTurn.mockResolvedValueOnce({ message: '方案如下', done: true, actions: [] })
+  await agent.send('生成4张商品海报，先不要生成，只列方案')
+  expect(fetchImagePlan).not.toHaveBeenCalled()
+  expect(execute).not.toHaveBeenCalled()
+  expect(agent.messages.value.at(-1)?.content).toBe('方案如下')
 })

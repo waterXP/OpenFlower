@@ -65,6 +65,8 @@ export function configureHttpApplication(app: NestExpressApplication) {
     express.json({ limit: '64kb' }),
     express.urlencoded({ extended: true, limit: '64kb' }),
   );
+  // A 15-minute 24 kHz mono WAV occupies ~55 MiB in base64.
+  app.use(`/${apiPrefix}/luma_video/speech/compose`, express.json({ limit: '58mb' }));
   app.use(express.json({
     limit: '50mb',
     verify(req: express.Request & { rawBody?: Buffer }, _res, buffer) {

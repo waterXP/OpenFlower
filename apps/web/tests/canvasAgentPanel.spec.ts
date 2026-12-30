@@ -38,6 +38,14 @@ async function typeDraft(input: DOMWrapper<Element>, text: string) {
 }
 
 describe('canvas agent panel', () => {
+  it('allows a single fallback submission when only image generation is configured', async () => {
+    const wrapper = panel({ models: [], model: '' })
+    await typeDraft(wrapper.get('[role=textbox]'), '生成4张淘宝商品介绍图')
+    expect(wrapper.text()).toContain('按原提示词提交一次生图')
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('send')).toEqual([['生成4张淘宝商品介绍图']])
+  })
+
   it('sends trimmed text once and clears only the submitted draft', async () => {
     const wrapper = panel()
     const input = wrapper.get('[role=textbox]')

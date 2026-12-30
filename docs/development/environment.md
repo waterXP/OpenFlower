@@ -2,6 +2,14 @@
 
 Use Node.js 24.20.0 and pnpm 12.3.4, as declared by `.nvmrc` and the root `packageManager` field. Run `pnpm install --frozen-lockfile` from the repository root.
 
+## Talking-head videos in Creative Chat
+
+The API needs `ffmpeg` with the `libx264` and AAC encoders and `ffprobe` on its PATH for automatic video assembly. The API Docker image includes both tools. For local development, check `ffmpeg -encoders` and `ffprobe -version` in the API environment. Configure writable video storage in Admin. The client checks these prerequisites before submitting the first paid step.
+
+Select a speaker image and a recording in **对话创作 → 制作口播视频**. A recording that fits one Seedance clip needs one video call. Longer recordings are split at pauses. The plan shows the number of paid calls before confirmation. You can preview the first segment before authorizing the rest. Keep the page open for sequential submission. After an interruption, resume in the same browser and account. The browser stores the plan and task IDs, and the API saves the finished MP4 in video history.
+
+The preview and final render both compare each generated guide track with the corresponding part of the original recording. The API retimes video frames locally and uses the original recording for the soundtrack. If no guide track is present or a match is unreliable, the result identifies the affected segments for review. This timing correction cannot reconstruct missing mouth movements. For a long initial pause, FFmpeg's optional `minterpolate` filter can extend a visually similar silent moment from the same take. Retrying composition reuses the generated clips.
+
 ## Configuration
 
 Run `pnpm dev:setup` to create missing configuration from each application's `.env.example`. It writes private files with mode `600`, generates independent random secrets, never prints secrets, and never overwrites an existing file. Never commit `.env` files, credentials, private endpoints, database dumps, or runtime uploads.

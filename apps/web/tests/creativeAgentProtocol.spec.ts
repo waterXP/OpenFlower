@@ -24,13 +24,18 @@ describe('Creative chat model selection', () => {
       data: (scene === 'image' ? ['seedream', 'gpt-image-2'] : scene === 'chat' ? ['hidden', 'deepseek'] : [])
         .map(model => ({ model, scene, enabled: 1, visible: model === 'hidden' ? 0 : 1 })),
     }) as any)
-    vi.mocked(fetchAudioModels).mockResolvedValue({ data: [] } as any)
+    vi.mocked(fetchAudioModels).mockResolvedValueOnce({ data: [
+      { mode: 'asr', model: 'muse-voice-transcribe-1.0', enabled: 1, visible: 1, billingSource: 'ai_paas', capabilities: { convertToMonoWav: true } },
+      { mode: 'tts', model: 'seed-tts-2.0', enabled: 1, visible: 1 },
+      { mode: 'asr', model: 'mimo-v2.5-asr', enabled: 1, visible: 1 },
+    ] } as any).mockResolvedValue({ data: [] } as any)
     const config = { tripo3dStatus: '1' }
     const km = await loadAgentCatalog(config, true)
-    expect(fetchAudioModels).not.toHaveBeenCalled()
-    expect(km.models.map(m => m.model)).toEqual(['deepseek', 'seedream', 'gpt-image-2'])
+    expect(fetchAudioModels).toHaveBeenCalledWith('asr')
+    expect(km.models.map(m => m.model)).toEqual(['deepseek', 'seedream', 'gpt-image-2', 'muse-voice-transcribe-1.0'])
     const context = JSON.parse(buildAgentContext({ runs: [] } as any, run(), km.models, []))
-    expect(context.catalog.map((m: any) => m.preferred)).toEqual([true, true, undefined])
+    expect(context.catalog.map((m: any) => m.preferred)).toEqual([true, true, undefined, true])
+    expect(context.catalog.at(-1).tool).toBe('transcribe_audio')
     const normal = await loadAgentCatalog(config)
     expect(normal.models.find(m => m.model === 'suno-v6')?.disabledReason).toBeTruthy()
     expect(() => findAgentModel(normal.models, 'create_music', 'suno-v6')).toThrow('所选模型当前不可用')
@@ -98,6 +103,17 @@ const stream = (chunks: Uint8Array[]) =>
     }),
   )
 describe('Agent validated plan boundary', () => {
+  it('offers the only authorized ASR for review when automatic planning invents Whisper, without replacing pinned models', () => {
+    const asr = { key: 'transcribe_audio:muse', tool: 'transcribe_audio' as const, model: 'muse', name: 'Muse', capabilities: {} }
+    const raw = plan([call({ tool: 'transcribe_audio', model: 'whisper-1', assetIds: ['voice'] })])
+    const files = [{ id: 'voice', name: '1.mp3', kind: 'audio' as const }]
+    const result = parseAgentPlan(raw, [...models, asr], files, run())
+    expect(result.requiresReview).toBe(true)
+    expect(result.calls[0].model).toBe('muse')
+    expect(result.message).toContain('Muse')
+    expect(() => parseAgentPlan(raw, models, files, run())).toThrow(/语音识别/)
+    expect(() => parseAgentPlan(raw, [...models, asr], files, { ...run(), pinnedModel: asr.key })).toThrow()
+  })
   it('recognizes a split final summary as text only, including commas and braces inside the message', () => {
     const message = '星际飞船已完成。\n示例 "}, {" 不应被拆分。'
     const parts = [JSON.stringify({ message }), '{"calls": [], "done": true}'].join(', ')

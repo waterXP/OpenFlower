@@ -5,6 +5,7 @@ export function fetchQueryConfigAPI<T>(data: any) {
   return get<T>({
     url: '/config/queryFronet',
     data,
+    timeout: 5000,
   })
 }
 

@@ -46,6 +46,20 @@ export function allowedSampleRates(model: AudioModelConfig | undefined, form: Au
   return restrictions[0].filter(value => restrictions.every(values => values.includes(value)))
 }
 
+// Old catalogs and saved canvas nodes may still carry a speed for Seed 1.0.
+export function isFixedSpeedSeed(model?: string): boolean {
+  return model === 'seed-tts-1.0' || model === 'seed-audio-1.0'
+}
+
+export function audioSpeedOption(model?: AudioModelConfig) {
+  if (!model || isFixedSpeedSeed(model.model)) return undefined
+  const caps = model.capabilities || {}
+  const option = caps.options?.speed
+  if (option === undefined && !stringOptions(caps.controls).includes('speed')) return undefined
+  if (option === false || option === null) return undefined
+  return { min: 0.5, max: 2, step: 0.1, default: 1, ...option }
+}
+
 export function supportsAudioBitRate(model: AudioModelConfig | undefined, form: AudioForm): boolean {
   const formats = model?.capabilities?.bitRateFormats
   return !formats || stringOptions(formats[audioTransport(model, form)]).includes(form.format)
@@ -59,13 +73,14 @@ export function reconcileAudioSettings(model: AudioModelConfig | undefined, form
     form.values.sampleRate = rates.includes(preferred) ? preferred : rates[0]
   }
   if (!supportsAudioBitRate(model, form)) delete form.values.bitRate
+  if (!audioSpeedOption(model)) delete form.values.speed
 }
 
 export function createAudioForm(model?: AudioModelConfig, voices: AudioVoice[] = []): AudioForm {
   const caps = model?.capabilities || {}
   const values: Record<string, any> = {}
   for (const [key, option] of Object.entries<any>(caps.options || {})) {
-    if (option.default !== undefined) values[key] = option.default
+    if (option?.default !== undefined) values[key] = option.default
   }
   if (stringOptions(caps.controls).includes('sampleRate') && caps.defaultSampleRate) values.sampleRate = caps.defaultSampleRate
   if (stringOptions(caps.streamModes).length) values.streamMode = caps.streamModes[0]
@@ -111,6 +126,7 @@ function extraFields(model: AudioModelConfig, form: AudioForm): Record<string, u
   for (const [key, value] of Object.entries(form.values)) {
     if (!allowed.has(key) || value === '' || value === undefined || value === null) continue
     if (key === 'bitRate' && !supportsAudioBitRate(model, form)) continue
+    if (key === 'speed' && !audioSpeedOption(model)) continue
     values[key] = caps.options?.[key]?.type === 'json' && typeof value === 'string' ? JSON.parse(value) : value
   }
   return values
@@ -180,6 +196,7 @@ export function validateAudioForm(mode: AudioMode, model: AudioModelConfig | und
   if (caps.textLimitUnit !== 'tokens' && Number(caps.maxTextLength) && spokenText.length > caps.maxTextLength) return `文本不能超过 ${caps.maxTextLength} 字符`
   if (form.audioUrl.trim() && !/^https?:\/\//i.test(form.audioUrl.trim())) return '音频链接需为公开可访问的 HTTP 或 HTTPS 地址'
   for (const [key, option] of Object.entries<any>(caps.options || {})) {
+    if (key === 'speed' && !audioSpeedOption(model)) continue
     const aliases: Record<string, keyof AudioForm> = { voicePrompt: 'description', refText: 'referenceText' }
     const value = key in form ? form[key as keyof AudioForm] : aliases[key] ? form[aliases[key]] : form.values[key]
     if (option.required && (value === '' || value === undefined || value === null)) return `请填写${option.label || key}`

@@ -956,7 +956,7 @@ export default {
       videoCompose: '视频合成',
       // 音频/音乐相关
       audioClone: '音频克隆',
-      audioCompose: '音频合成',
+      voiceNode: '音色',
       generateMusic: '音乐生成',
       // 其他按钮
       workflow: '工作流',

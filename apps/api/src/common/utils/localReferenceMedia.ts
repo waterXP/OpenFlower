@@ -56,8 +56,13 @@ export function matchesMediaHeader(bytes: Buffer, mime: string) {
 
 // The budget is for the complete encoded URL, including the MIME prefix and Base64 padding.
 export async function inlineLocalMedia(url: string, bases: string[], kind: MediaKind, budget: number): Promise<string> {
+  const media = await readLocalMedia(url, bases, kind, budget);
+  return media ? media.prefix + media.bytes.toString('base64') : url;
+}
+
+export async function readLocalMedia(url: string, bases: string[], kind: MediaKind, budget = Infinity) {
   const local = localMediaFilename(url, bases, kind);
-  if (!local) return url;
+  if (!local) return;
   const { filename, mime } = local;
   const { label, names, maxMB } = formats[kind];
   try {
@@ -73,7 +78,7 @@ export async function inlineLocalMedia(url: string, bases: string[], kind: Media
       const bytes = await file.readFile();
       if (bytes.length !== info.size) throw new BadRequestException(`本地参考${label}已变更，请重新提交`);
       if (!matchesMediaHeader(bytes, mime)) throw new BadRequestException(`本地参考${label}内容与 ${names} 格式不符，请重新上传`);
-      return prefix + bytes.toString('base64');
+      return { prefix, bytes };
     } finally {
       await file.close();
     }

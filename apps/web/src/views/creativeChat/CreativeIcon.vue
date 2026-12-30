@@ -3,6 +3,10 @@ import { computed } from 'vue'
 const props = defineProps<{ icon: string }>()
 // Local outlines keep core controls visible without an external icon service.
 const paths: Record<string, string> = {
+  upload: 'M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5',
+  folder: 'M3 5h7l2 3h9v12H3z',
+  play: 'M7 4l12 8-12 8z',
+  expand: 'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6',
   plus: 'M12 5v14M5 12h14',
   x: 'm6 6 12 12M6 18 18 6',
   'arrow-up': 'M12 19V5m-6 6 6-6 6 6',
@@ -13,6 +17,7 @@ const paths: Record<string, string> = {
   photo: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M8 8h.01',
   'photo-spark': 'M3 5h11M21 12v7H3V5M3 16l5-5 4 4 3-3 6 6M18 2v6m-3-3h6M8 8h.01',
   movie: 'M3 3h18v18H3zM7 3v18M17 3v18M3 8h4m-4 8h4M17 8h4m-4 8h4',
+  microphone: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-4 0h8',
   camera: 'M14 4h-4L8 7H3v13h18V7h-5zM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
   layout: 'M3 3h18v18H3zM3 9h18M9 9v12',
   'square-pen': 'M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M16 3l5 5M9 15l1-5 9-9 5 5-9 9z',

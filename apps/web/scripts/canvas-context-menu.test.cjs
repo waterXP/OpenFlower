@@ -54,7 +54,13 @@ if (!uploadHandler.includes('const patch: any = { title, content: url, isObjectU
   throw new Error('canvas upload must persist a stable uploaded URL on the node')
 }
 
-if (!uploadHandler.includes("if (type === 'music') patch.musicGenInfo = { musicUrl: url, musicUrls: [url], duration: audioDuration, size: file.size, mimeType: file.type, name: file.name, time: Date.now() }")) {
+const assets = fs.readFileSync(path.join(root, 'src/views/canvas/composables/useCanvasAssets.ts'), 'utf8')
+const metadata = assets.split('async function uploadedAudioMetadata(')[1]?.split('\n}')[0]
+if (!uploadHandler.includes("const audioMeta = type === 'music' ? await uploadedAudioMetadata(file) : undefined")
+    || !uploadHandler.includes("if (type === 'music') patch.musicGenInfo = { musicUrl: url, musicUrls: [url], ...audioMeta, time: Date.now() }")
+    || !metadata?.includes('const duration = await readMediaDuration(file)')
+    || !metadata.includes('const waveform = await readAudioWaveform(file, duration)')
+    || !metadata.includes('return { duration, waveform, size: file.size, mimeType: file.type, name: file.name }')) {
   throw new Error('canvas upload must preserve music metadata for audio nodes')
 }
 

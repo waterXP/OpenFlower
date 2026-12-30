@@ -4,7 +4,6 @@ import type { AudioModelEntity } from './audioModel.entity';
 import { AudioProviderResult, parseAudioData } from './audioProvider.client';
 
 import { kmAudioDefinitions } from '../modelDisplayConfig/km';
-import tts from '../modelDisplayConfig/km/audio/seed-tts-2.0';
 import asr from '../modelDisplayConfig/km/audio/muse-voice-transcribe-1.0';
 
 // Only presentation and availability can be overridden locally. KM owns the protocol and billing.
@@ -24,12 +23,16 @@ export async function kmAudioCatalog(scope: KmScope, overrides: AudioModelEntity
   });
 }
 
-export function kmSpeechInput(body: any) {
-  const caps = tts.capabilities;
+export function kmSpeechInput(body: any, caps: AudioModelEntity['capabilities']) {
   const voice = body.voice || caps.defaultVoice;
-  if (body.voicePresetId || !caps.voices.includes(voice)) throw new BadRequestException('请选择当前模型支持的系统音色');
+  if (body.voicePresetId || !caps.voices?.includes(voice)) throw new BadRequestException('请选择当前模型支持的系统音色');
   if (typeof body.text !== 'string' || !body.text.trim()) throw new BadRequestException('合成文本不能为空');
-  return { text: body.text, voice, format: body.format || caps.defaultFormat, speed: body.speed ?? caps.options.speed.default };
+  const speed = caps.options?.speed;
+  const supportsSpeed = speed === undefined ? caps.controls?.includes('speed') : !!speed;
+  return {
+    text: body.text, voice, format: body.format || caps.defaultFormat,
+    ...(supportsSpeed ? { speed: body.speed ?? speed?.default ?? 1 } : {}),
+  };
 }
 
 export function kmSpeechResult(result: AudioProviderResult) {

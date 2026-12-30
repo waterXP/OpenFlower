@@ -363,3 +363,28 @@ describe('video task owner and canvas identity', () => {
     expect(f.deps.onVideoGenerated).toHaveBeenCalledWith('node', 'https://example.com/result.mp4')
   })
 })
+
+it('returns on group task acceptance while keeping the image stream active', async () => {
+  const { image, node } = fixture()
+  await image.send('node', '商品主视觉', 'seedream', '1:1', '2K', [], 'canvas-a', { returnAfterSubmit: true })
+  expect(node.data.imgDbId).toBe(42)
+  expect(node.data.isLoading).toBe(true)
+  imageResult(api.sse.mock.calls[0][1])
+  expect(node.data.content).toBe('https://example.com/result.png')
+  expect(node.data.isLoading).toBe(false)
+})
+
+it.each(['Network Error', 'timeout of 5000ms exceeded'])('releases an unconfirmed image submission without retrying on %s', async message => {
+  const f = fixture()
+  const content = f.node.data.content
+  api.draw.mockRejectedValueOnce(new Error(message))
+  await f.image.send('node', 'test', 'gpt-image-1', '1:1', '1K', [], 'canvas-a', { returnAfterSubmit: true })
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(api.draw).toHaveBeenCalledOnce()
+  expect(api.sse).not.toHaveBeenCalled()
+  const ended = { isLoading: false, _pendingResume: false, error: { message: expect.stringContaining('未确认') } }
+  expect(f.node.data).toMatchObject({ ...ended, content })
+  expect(f.deps.safeSendCanvasCollabEvent.mock.calls.at(-1)?.[1]).toMatchObject({ durable: true, patch: { data: ended } })
+  expect(f.deps.setEdgesRunningFor).toHaveBeenLastCalledWith('node', false)
+  expect(isUndoProtectedNode(f.node)).toBe(false)
+})

@@ -12,6 +12,20 @@ describe('audio provider native wire contracts', () => {
   it.each(AUDIO_MODEL_CATALOG.filter(model => model.mode === 'tts' && !['dashscope_tts_realtime'].includes(model.protocol)))('builds exact model ID for $model', model => {
     expect(buildAudioTtsRequest(model, { text: 'hello', voice: 'user-custom-voice', format: model.capabilities.defaultFormat }).data.model).toBe(model.model);
   });
+  it.each([[0.5, -50], [0.9, -10], [1, 0], [1.1, 10], [2, 100]])('converts Seed TTS 2.0 speed %s to speech_rate %s', (speed, rate) => {
+    const model = { model: 'seed-tts-2.0', capabilities: { protocol: 'openai_speech' } };
+    const request = buildAudioTtsRequest(model, { text: '试音', voice: 'test', format: 'mp3', speed });
+    expect(request).toEqual({
+      path: '/v1/audio/speech',
+      data: { model: model.model, input: '试音', voice: 'test', response_format: 'mp3', req_params: { audio_params: { speech_rate: rate } } },
+    });
+  });
+  it('keeps the standard speed and instructions for other OpenAI-compatible speech models', () => {
+    const model = { model: 'other-tts', capabilities: { protocol: 'openai_speech' } };
+    expect(buildAudioTtsRequest(model, { text: '试音', voice: 'test', speed: 1.5, instruction: '温柔' }).data).toEqual({
+      model: model.model, input: '试音', voice: 'test', response_format: 'wav', speed: 1.5, instructions: '温柔',
+    });
+  });
   it('preserves native Qwen instructions and explicit false', () => {
     expect(buildAudioTtsRequest(getAudioModelDescriptor('qwen3-tts-instruct-flash', 'tts'), { text: '你好', voice: 'Cherry', language: 'Chinese', instruction: '平稳', optimizeInstructions: false }).data).toEqual({ model: 'qwen3-tts-instruct-flash', input: { text: '你好', voice: 'Cherry', language_type: 'Chinese', instructions: '平稳', optimize_instructions: false } });
   });

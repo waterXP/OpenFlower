@@ -32,6 +32,8 @@ import { createCanvasPersistenceGuard } from './composables/utils/canvasPersiste
 const LLMPanel = defineAsyncComponent(() => import('./components/panels/LLMPanel.vue'))
 const ImagePanel = defineAsyncComponent(() => import('./components/panels/ImagePanel.vue'))
 const VideoPanel = defineAsyncComponent(() => import('./components/panels/VideoPanel.vue'))
+import { useCanvasVoice, type VoiceDraft } from './composables/useCanvasVoice'
+const VoicePanel = defineAsyncComponent(() => import('./components/panels/VoicePanel.vue'))
 const MusicPanel = defineAsyncComponent(() => import('./components/panels/MusicPanel.vue'))
 const ImageAnglePanel = defineAsyncComponent(() => import('./components/panels/ImageAnglePanel.vue'))
 import AssetManager from './components/modals/AssetManager.vue'
@@ -131,7 +133,7 @@ import { useCanvasUndoCommands } from './composables/useCanvasUndoCommands'
 import { useCanvasClipboard } from './composables/useCanvasClipboard'
 import { useCanvasViewport } from './composables/useCanvasViewport'
 import { useCanvasSelection } from './composables/useCanvasSelection'
-import { useCanvasAssets, readMediaDuration, readAudioDurationFromUrl } from './composables/useCanvasAssets'
+import { useCanvasAssets, readMediaDuration, uploadedAudioMetadata, readAudioDurationFromUrl } from './composables/useCanvasAssets'
 import { useSubjectLibrary } from './composables/useSubjectLibrary'
 import { cleanUrl } from './composables/utils/cleanUrl'
 import { resolveVideoModelSubmission } from '@/views/video/videoModelCatalog'
@@ -173,6 +175,9 @@ import { createCanvasAgentNodeHandler } from './agent/canvasAgentNode'
 import { mentionedMaterials, resolveMentionPrompt } from './agent/canvasAgentMentions'
 import { buildCanvasAgentContext, canvasAgentNodeFingerprint } from './agent/canvasAgentContext'
 import { buildCanvasAgentVideoRequest } from './agent/canvasAgentVideo'
+import { fetchImagePlan } from '@/api/canvasAgent'
+import { imageSeriesIntent, planImageSeries } from './agent/imageSeries'
+import { plainMentionText } from './utils/mentionText'
 import { buildCanvasAgentImageRequest } from './agent/canvasAgentImage'
 import { fetchModelDisplayConfig, type ModelDisplayConfig, type ModelDisplayScene } from '@/api/modelDisplayConfig'
 // FocusResultMenu 已迁移至 ImageNode 内部，不再作为全局覆层使用，移除死代码 import 以避免 HMR 白屏
@@ -1295,8 +1300,8 @@ function onLLMPromptBlur() {
   flushNodeParams('text', id, true)
 }
 
-const authStore2 = useAuthStore()
-const globalConfig = computed<Readonly<Record<string, unknown>>>(() => authStore2.globalConfig || {})
+const authStore = useAuthStore()
+const globalConfig = computed<Readonly<Record<string, unknown>>>(() => authStore.globalConfig || {})
 function toAccel(url: string) {
   const accel = globalConfig.value.aliOssAcceleratedDomain
   if (!accel || typeof accel !== 'string') return url
@@ -1745,6 +1750,8 @@ function buildVideoParamPatch(id: string) {
 }
 
 function buildMusicParamPatch(id: string) {
+  const voiceInfo = findNode(id)?.data?.voiceInfo
+  if (voiceInfo) return canEditAudio(id) ? { voiceInfo } : null
   if (musicActiveNodeId.value !== id) return null
   const prev: any = (findNode(id)?.data as any)?.musicGenInfo || {}
   return {
@@ -1817,6 +1824,13 @@ promptRefsApi = useCanvasPromptRefs({
 
 watch(() => videoActiveNodeId.value, (id) => { if (id) loadSubjectLibrary() })
 const musicActiveNodeId = ref<string | null>(null)
+const activeMusicData = computed(() => musicActiveNodeId.value ? findNode(musicActiveNodeId.value)?.data : undefined)
+const voiceText = computed(() => {
+  const id = musicActiveNodeId.value
+  if (!id || !activeMusicData.value?.voiceInfo) return ''
+  const ordered = getOrderedTextRefs(id)
+  return (ordered.length ? ordered : getConnectedTextSources(id)).map(item => item.content.trim()).filter(Boolean).join('\n')
+})
 const musicPanelPos = ref<{ x: number; y: number } | null>(null)
 const musicTitle = ref('')
 const musicPrompt = ref('')
@@ -2048,7 +2062,7 @@ watch(videoPrompt, (v) => {
 
 watch(musicPrompt, (v) => {
   const id = musicActiveNodeId.value
-  if (!id) return
+  if (!id || activeMusicData.value?.voiceInfo) return
   const prev: any = (findNode(id as string)?.data as any)?.musicGenInfo || {}
   updateNodeData(id, { musicGenInfo: { ...prev, prompt: v, title: musicTitle.value, category: musicCategory.value, modelVersion: musicVersion.value === 6 ? 'v6' : musicVersion.value === 5 ? 'v5' : musicVersion.value === 4.5 ? 'v4.5' : 'v3', mv: musicMv.value, instrumental: musicInstrumental.value, songMood: musicSongMood.value, time: Date.now() } } as any)
   scheduleNodeParamFlush('music', id)
@@ -2597,13 +2611,26 @@ function resolveFocusPrompt(value: string, saved: FocusChip[], supported?: boole
   return { prompt, refs }
 }
 
+const imagePlanning = ref<{ id: string; controller: AbortController } | null>(null)
+function cancelImagePlan() {
+  imagePlanning.value?.controller.abort()
+  imagePlanning.value = null
+}
+watch([imgActiveNodeId, currentCanvasId, () => authStore.userInfo?.id], cancelImagePlan)
+onBeforeUnmount(cancelImagePlan)
+
 async function sendImageGen() {
+  if (imagePlanning.value) return
   if (isModelsellSupplierSwitching()) return ms.warning('请等待供应商切换完成')
 
   const id = imgActiveNodeId.value
   if (!id || !imgPrompt.value) return
+  const intent = imageSeriesIntent(imgPrompt.value)
+  if (intent.discussionOnly) {
+    ms.info('未提交生图任务。如需讨论方案，请使用画布助手。')
+    return
+  }
   flushNodeParams('image', id, true)
-  ensureGenerationNodeObserved(id, 'image')
   const effectiveQuantity = getEffectiveImageQuantity(imgMode.value, imgQuantity.value)
 
   // 与面板共用模型能力判断，避免隐藏的旧选区触发重绘。
@@ -2622,6 +2649,7 @@ async function sendImageGen() {
     const model = imgMode.value
 
     // 直接更新 active 节点（与焦点编辑 + 原 send 同模式，不创建新节点）
+    ensureGenerationNodeObserved(id, 'image')
     imageApi.sendInpaint(id, sourceUrl, area, imgPrompt.value, model, imgW, imgH, String(currentCanvasId.value || ''), {
       ...(isDolaSeedreamModel(model) ? imgSeedreamOptions.value : {}),
       ...(isSeedream55(model) ? { background: imgBackground.value } : {}),
@@ -2655,43 +2683,83 @@ async function sendImageGen() {
     if (error) { ms.error(error); return }
   }
 
-  // 1. Send for current node
-  const rawPrompt = imgPrompt.value  // 原始含占位符的 prompt，用于持久化
-  imageApi.send(id, sendPrompt, imgMode.value, imgScale.value, imgSize.value, sendRefImages, String(currentCanvasId.value || ''), {
-    ...(isSeedream55(imgMode.value) ? { background: imgBackground.value } : {}),
-    kmOptions: imgKmOptions.value,
-    ...(isDolaSeedreamModel(imgMode.value) ? imgSeedreamOptions.value : {}),
-    ...(isGptImage26Model(imgMode.value) ? { gptImage26Options: imgGptImage26Options.value } : {}),
-    styleRefs: imgStyleRefImages.value,
-    charRefs: imgCharRefImages.value,
-    omniRefs: imgOmniRefImages.value,
-    focusRefs,
-    canvasNodeId: id,
-    rawPrompt,
-    compiledPrompt: sendPrompt,
-    referenceMap: compiledImageRefs.referenceMap,
-    weights: {
-      iw: imgRefWeightIw.value,
-      sw: imgStyleWeightSw.value,
-      cw: imgCharWeightCw.value,
-      ow: imgOmniWeightOw.value,
-    },
-  })
+  const original = imgPrompt.value
+  const canvasId = String(currentCanvasId.value || '')
+  const mode = imgMode.value
+  const count = original.includes('⟪chip:') ? 0 : intent.count
+  let jobs = Array.from({ length: effectiveQuantity }, () => ({ raw: original, compiled: compiledImageRefs }))
+  if (count && canvasId && !focusRefs?.length && !/^(midjourney|niji|mj|v)$/i.test(mode)
+    && !(isDolaSeedreamModel(mode) && imgSeedreamOptions.value.layerDecomposition)
+    && !(isGptImage26Model(mode) && imgGptImage26Options.value.n > 1)) {
+    const controller = new AbortController()
+    imagePlanning.value = { id, controller }
+    const snapshot = () => JSON.stringify(buildImageParamPatch(id), (key, value) => key === 'time' ? undefined : value)
+    const before = snapshot()
+    try {
+      const prompts = await planImageSeries(original, count, () => fetchImagePlan({
+        canvasId, prompt: plainMentionText(original), model: agentModel.value || undefined, count,
+        context: { nodes: [], edges: [], selectedNodeIds: [] },
+      }, controller.signal), controller.signal)
+      if (controller.signal.aborted || !findNode(id) || isNodeLoading(id) || isLockedByOther(id)
+        || editingDisabled.value || isShareView.value || isModelsellSupplierSwitching() || before !== snapshot()) return
+      const planned = prompts?.map(raw => ({ raw, compiled: compileReferencePrompt({ prompt: raw, imageUrls: sendRefImages }) }))
+      if (planned?.every(({ compiled }) => !compiled.invalidTokens.length
+        && (!isGptImage26Model(mode) || !validateGptImage26Options(imgGptImage26Options.value, sendRefImages, compiled.prompt)))) {
+        jobs = planned
+        imgPrompt.value = planned[0].raw
+        imgQuantity.value = 1
+      } else {
+        jobs = jobs.slice(0, 1)
+        ms.info('组图规划不可用，按原提示词提交一次生成')
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) showErrorOnce(error instanceof Error ? error.message : '组图规划失败', ms)
+      return
+    } finally {
+      if (imagePlanning.value?.controller === controller) imagePlanning.value = null
+      scheduleBalanceRefresh()
+    }
+  }
 
-  // 2. Handle Quantity > 1 for models that support separate quantity selection.
-  if (effectiveQuantity > 1) {
+  function submit(target: string, job: typeof jobs[number]) {
+    return imageApi.send(target, job.compiled.prompt, mode, imgScale.value, imgSize.value, job.compiled.imageUrls, canvasId, {
+      ...(isSeedream55(imgMode.value) ? { background: imgBackground.value } : {}),
+      kmOptions: imgKmOptions.value,
+      ...(isDolaSeedreamModel(imgMode.value) ? imgSeedreamOptions.value : {}),
+      ...(isGptImage26Model(imgMode.value) ? { gptImage26Options: imgGptImage26Options.value } : {}),
+      styleRefs: imgStyleRefImages.value,
+      charRefs: imgCharRefImages.value,
+      omniRefs: imgOmniRefImages.value,
+      focusRefs,
+      canvasNodeId: target,
+      rawPrompt: job.raw,
+      compiledPrompt: job.compiled.prompt,
+      referenceMap: job.compiled.referenceMap,
+      weights: {
+        iw: imgRefWeightIw.value,
+        sw: imgStyleWeightSw.value,
+        cw: imgCharWeightCw.value,
+        ow: imgOmniWeightOw.value,
+      },
+    })
+  }
+
+  // Prepare siblings before the first task writes its run ID to the source node.
+  const targets = [id]
+  const owner = authStore.userInfo?.id
+  if (jobs.length > 1) {
     const node = findNode(id)
     if (!node) return
     const base = node as any
-    const width = Number(base.style?.width?.replace('px', '') || 240)
+    const width = Number(base.dimensions?.width || parseFloat(base.style?.width) || 320)
     const gap = 20
 
     // Batch add nodes to avoid multiple history entries if possible, or just add one by one
     const newNodes: Node[] = []
     const newEdges: Edge[] = []
 
-    for (let i = 1; i < effectiveQuantity; i++) {
-      const newId = String(Date.now() + i)
+    for (let i = 1; i < jobs.length; i++) {
+      const newId = createCanvasNodeId()
       const newNode: any = {
         id: newId,
         type: base.type,
@@ -2699,7 +2767,7 @@ async function sendImageGen() {
         style: base.style,
         data: JSON.parse(JSON.stringify(base.data || {})),
       }
-      try { if (newNode.data) { newNode.data.isLoading = false; newNode.data.imgGenInfo = { ...newNode.data.imgGenInfo, time: Date.now() } } } catch {}
+      try { if (newNode.data) { newNode.data.isLoading = false; newNode.data.imgGenInfo = { ...newNode.data.imgGenInfo, prompt: jobs[i].raw, time: Date.now() } } } catch {}
 
       newNodes.push(newNode)
 
@@ -2723,41 +2791,36 @@ async function sendImageGen() {
 
       pushHistory()
 
-      // Trigger generation for new nodes
-      for (const n of newNodes) {
-        imageApi.send(n.id, sendPrompt, imgMode.value, imgScale.value, imgSize.value, sendRefImages, String(currentCanvasId.value || ''), {
-          ...(isSeedream55(imgMode.value) ? { background: imgBackground.value } : {}),
-          kmOptions: imgKmOptions.value,
-          ...(isDolaSeedreamModel(imgMode.value) ? imgSeedreamOptions.value : {}),
-          ...(isGptImage26Model(imgMode.value) ? { gptImage26Options: imgGptImage26Options.value } : {}),
-          styleRefs: imgStyleRefImages.value,
-          charRefs: imgCharRefImages.value,
-          omniRefs: imgOmniRefImages.value,
-          focusRefs,
-          canvasNodeId: n.id,
-          rawPrompt,
-          compiledPrompt: sendPrompt,
-          referenceMap: compiledImageRefs.referenceMap,
-          weights: {
-            iw: imgRefWeightIw.value,
-            sw: imgStyleWeightSw.value,
-            cw: imgCharWeightCw.value,
-            ow: imgOmniWeightOw.value,
-          },
-        })
-      }
+      targets.push(...newNodes.map(node => node.id))
     }
   }
+  if (targets.length > 1) {
+    // Vue Flow indexes nodes on its next render. A premature send would lose the run ID.
+    await nextTick()
+    if (owner !== authStore.userInfo?.id || canvasId !== String(currentCanvasId.value || '')
+      || imgActiveNodeId.value !== id || editingDisabled.value || isShareView.value) return
+    if (targets.some(target => !findNode(target))) {
+      ms.error('组图节点尚未就绪，未提交生图任务')
+      return
+    }
+  }
+  targets.forEach((target, i) => {
+    ensureGenerationNodeObserved(target, 'image')
+    void submit(target, jobs[i])
+  })
 }
 
-function stopImageGen() { const id = imgActiveNodeId.value; if (!id) return; imageApi.stop(id) }
+function stopImageGen() {
+  if (imagePlanning.value) return cancelImagePlan()
+  if (imgActiveNodeId.value) imageApi.stop(imgActiveNodeId.value)
+}
 
 async function sendMusicGen() {
   if (!musicFeatures.sunoV6 || !canUsePlatformTools()) return
   if (isModelsellSupplierSwitching()) return ms.warning('请等待供应商切换完成')
 
   const id = musicActiveNodeId.value
-  if (!id) return
+  if (!id || activeMusicData.value?.voiceInfo) return
   flushNodeParams('music', id, true)
   const startedCanvasId = String(currentCanvasId.value || '')
   const canWrite = () => isCanvasStillCurrent(startedCanvasId)
@@ -3814,7 +3877,6 @@ const { viewportHasNodes, visibilitySyncing, scheduleVisibilityUpdate } = useCan
     return ids
   },
 })
-const authStore = useAuthStore()
 const platformTools = computed(() => !authStore.userInfo?.km)
 const canUsePlatformTools = () => platformTools.value && !editingDisabled.value && !isShareView.value
 const userBalance = computed(() => authStore.userBalance)
@@ -5056,7 +5118,7 @@ function onWheel(e: WheelEvent) {
 function createCanvasNodeId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 }
-function createNodeAt(type: 'text' | 'image' | 'video' | 'comment' | 'note' | 'music', payload: { title?: string; content?: string; prompt?: string; threadId?: string | number; resolved?: boolean; count?: number; avatar?: string; openTrigger?: number; color?: string }, opts?: { screenPos?: { x: number; y: number }; flowPos?: { x: number; y: number }; customId?: string }) {
+function createNodeAt(type: 'text' | 'image' | 'video' | 'comment' | 'note' | 'music', payload: { title?: string; content?: string; prompt?: string; threadId?: string | number; resolved?: boolean; count?: number; avatar?: string; openTrigger?: number; color?: string; voice?: boolean }, opts?: { screenPos?: { x: number; y: number }; flowPos?: { x: number; y: number }; customId?: string }) {
   const id = String(opts?.customId || createCanvasNodeId())
   const defaults = newCanvasModelDefaults(authStore.userInfo.km?.models, lastImageDefaults.value, lastVideoDefaults.value?.mode || 'veo3.1')
   // flowPos 已是 flow 坐标（调用方在同步阶段算好，避免异步漂移）；否则把屏幕坐标用 screenToFlowCoordinate 换算
@@ -5077,7 +5139,8 @@ function createNodeAt(type: 'text' | 'image' | 'video' | 'comment' | 'note' | 'm
       ...(type === 'video' ? { videoGenInfo: { prompt: payload.prompt || '', headImage: null, tailImage: null, referenceImages: [], referenceVideos: [], shotType: 'single', promptExtend: false, audioUrl: '', mode: defaults.video, aspect: (lastVideoDefaults.value?.aspect || '16:9'), seconds: Number((lastVideoDefaults.value?.seconds ?? 15)), resolution: (lastVideoDefaults.value?.resolution || '720p'), soraVersion: (lastVideoDefaults.value?.soraVersion || 'sora-2'), soraHd: !!(lastVideoDefaults.value?.soraHd || false), videoInputType: 'reference', time: Date.now() } } : {}),
       ...(type === 'image' ? { imgGenInfo: { prompt: payload.prompt || '', ...defaults.image, referenceImages: [], styleReferenceImages: [], characterReferenceImages: [], omniReferenceImages: [], refWeightIw: 1, styleWeightSw: 0, characterWeightCw: 0, omniWeightOw: 0, time: Date.now() }, multiAngle: defaultImageAngleValue() } : {}),
       ...(type === 'text' ? { llmInfo: { prompt: payload.prompt || '', model: defaults.text, time: Date.now() } } : {}),
-      ...(type === 'music' ? { musicGenInfo: { title: '', prompt: payload.prompt || '', musicUrl: payload.content || '', category: t('canvas.nodes.musicCategory.modern'), modelVersion: 'v6', mv: 'chirp-hawk', time: Date.now() } } : {}),
+      ...(type === 'music' && payload.voice ? { voiceInfo: {}, musicGenInfo: {} }
+        : type === 'music' ? { musicGenInfo: { title: '', prompt: payload.prompt || '', musicUrl: payload.content || '', category: t('canvas.nodes.musicCategory.modern'), modelVersion: 'v6', mv: 'chirp-hawk', time: Date.now() } } : {}),
     },
   }
   graph.addNodes([newNode] as any[])
@@ -5837,9 +5900,57 @@ function showDevFeatureTip(feature: string) {
   try { ms.warning(t('canvas.nodes.featureInDevelopment', { feature })) } catch {}
 }
 
+function canEditAudio(id: string) {
+  return !editingDisabled.value && !isShareView.value && !isLockedByOther(id)
+}
+
+const voiceScope = () => [currentCanvasId.value, canvasLoadSeq, authStore.userInfo?.id].join(':')
+const voiceTasks = useCanvasVoice({
+  current: (id, scope) => !canvasComponentUnmounted && scope === voiceScope() && canEditAudio(id) && !!findNode(id)?.data?.voiceInfo,
+  save: (blob, filename) => uploadBlobToConfiguredStorage(blob, filename, String(currentCanvasId.value)),
+  commit: (id, patch) => {
+    commitCanvasNodeUpdate(id, patch, { reason: 'voice-result' })
+    scheduleBalanceRefresh()
+  },
+  error: message => ms.error(message),
+})
+
+function editVoice(draft: VoiceDraft) {
+  const id = musicActiveNodeId.value
+  if (!id || !activeMusicData.value?.voiceInfo || !canEditAudio(id) || voiceTasks.pending.has(id)) return
+  updateNodeData(id, { voiceInfo: draft })
+  scheduleNodeParamFlush('music', id)
+}
+
+function generateVoice(draft: VoiceDraft, payload: Record<string, unknown>) {
+  const id = musicActiveNodeId.value
+  if (!id || !activeMusicData.value?.voiceInfo || !canEditAudio(id) || voiceTasks.pending.has(id)) return
+  if (isModelsellSupplierSwitching()) return ms.warning('请等待供应商切换完成')
+  ensureGenerationNodeObserved(id, 'music')
+  editVoice(draft)
+  flushNodeParams('music', id, true)
+  void voiceTasks.generate(id, draft, payload, voiceScope())
+}
+
+async function addVoiceNodeCenter() {
+  if (editingDisabled.value || isShareView.value) return
+  const zoom = viewport.value?.zoom || 1
+  const center = { x: window.innerWidth / 2 - 120 * zoom, y: Math.max(50, (window.innerHeight - 300) / 2 - 80 * zoom) }
+  const id = createNodeAt('music', { title: t('canvas.leftToolbar.voiceNode'), voice: true }, { screenPos: center })
+  // Vue Flow receives the new nodes through CanvasFlow on the next render.
+  await nextTick()
+  if (!findNode(id)?.data?.voiceInfo || !canEditAudio(id)) return
+  flushActivePanelParams()
+  resetPanelState()
+  setCanvasSelection([id])
+  acquireLock(id)
+  musicActiveNodeId.value = id
+}
+
 function addMusicNodeCenter() {
+  if (editingDisabled.value || isShareView.value) return
   const center = { x: window.innerWidth / 2, y: window.innerHeight / 2 }
-  createNodeAt('music', { content: '' }, { screenPos: center })
+  createNodeAt('music', { title: t('canvas.leftToolbar.audioNode'), content: '' }, { screenPos: center })
 }
 
 function addNoteNodeCenter() {
@@ -6130,8 +6241,9 @@ onMounted(async () => {
     } else if ((node as any).type === 'video') {
       activateVideoNodePanel(id, evt)
     } else if ((node as any).type === 'music') {
-      musicActiveNodeId.value = node.id
-      try {
+      const isVoice = !!node.data?.voiceInfo
+      musicActiveNodeId.value = canEditAudio(id) && (isVoice || platformTools.value) ? id : null
+      if (!isVoice && musicActiveNodeId.value) {
         const info: any = (findNode(node.id)?.data as any)?.musicGenInfo || {}
         musicTitle.value = info?.title || ''
         musicPrompt.value = info?.prompt || ''
@@ -6142,14 +6254,6 @@ onMounted(async () => {
         musicMv.value = 'chirp-hawk'
         musicInstrumental.value = !!info?.instrumental
         musicSongMood.value = info?.songMood || ''
-      } catch {
-        musicTitle.value = String((findNode(node.id)?.data as any)?.title || '')
-        musicPrompt.value = ''
-        musicCategory.value = '现代流行'
-        musicVersion.value = 6
-        musicMv.value = 'chirp-hawk'
-        musicInstrumental.value = false
-        musicSongMood.value = ''
       }
       llmActiveNodeId.value = null
       llmPanelPos.value = null
@@ -7156,13 +7260,13 @@ async function onCanvasUploadFileFromMenu(ev: Event) {
   const startedCanvasId = String(currentCanvasId.value || '')
   const flowPos = screenToFlowCoordinate({ x: base.x, y: base.y })
   try {
-    const audioDuration = type === 'music' ? await readMediaDuration(file) : undefined
+    const audioMeta = type === 'music' ? await uploadedAudioMetadata(file) : undefined
     const url = await uploadBlobToConfiguredStorage(file, file.name || (type === 'image' ? 'image.png' : type === 'video' ? 'video.mp4' : 'audio.mp3'), startedCanvasId || 'unknown')
     const title = file.name || (type === 'image' ? t('canvas.nodes.image') : type === 'video' ? t('canvas.nodes.video') : t('canvas.nodes.audio'))
     if (String(currentCanvasId.value || '') !== startedCanvasId) return
     const nodeId = createNodeAt(type as any, { title, content: url }, { flowPos })
     const patch: any = { title, content: url, isObjectUrl: false }
-    if (type === 'music') patch.musicGenInfo = { musicUrl: url, musicUrls: [url], duration: audioDuration, size: file.size, mimeType: file.type, name: file.name, time: Date.now() }
+    if (type === 'music') patch.musicGenInfo = { musicUrl: url, musicUrls: [url], ...audioMeta, time: Date.now() }
     updateNodeData(nodeId, patch as any)
     try { updateNodeInternals([nodeId]) } catch {}
     if (type === 'image') { try { propagateImageToConnectedImages(nodeId) } catch {} }
@@ -8251,7 +8355,7 @@ const nodeCallbacks = useNodeCallbacks({
   onSeedanceFinal,
   onSeedanceFinalRetry,
   setVideoEl,
-  onUploadAudio,
+  onUploadAudio: (id, event) => { if (canEditAudio(id)) void onUploadAudio(id, event) },
   resolveCommentNode,
   removeCommentNode,
   deleteNode,
@@ -8259,6 +8363,8 @@ const nodeCallbacks = useNodeCallbacks({
 })
 
 const nodeTypes = createNodeTypes({
+  canEditAudio,
+  voicePending: id => voiceTasks.pending.has(id),
   getMediaToolState,
   canExpandImage: () => !!imageExpansion.value,
   callbacks: nodeCallbacks,
@@ -8305,6 +8411,7 @@ async function runAgentGeneration(id: string, input: { prompt: string; model?: s
   if (isModelsellSupplierSwitching()) throw new Error('请等待供应商切换完成')
   const node = findNode(id) as any
   const data = node?.data || {}
+  if (data.voiceInfo) throw new Error('请在音色节点中生成配音')
   const canvasId = context.canvasId
   const imageRefs = getConnectedImageRefs(id)
   const mentioned = mentionedMaterials(context.mentions, sourceId => {
@@ -8323,7 +8430,7 @@ async function runAgentGeneration(id: string, input: { prompt: string; model?: s
     const config = agentModelFor('image', input.model, String(info.mode || ''))
     const request = buildCanvasAgentImageRequest({ nodeId: id, model: config.model, prompt: input.prompt, nodeData: data, imageRefs, mentioned, maxRefImages: config.capabilities?.maxRefImages })
     ensureGenerationNodeObserved(id, 'image')
-    await imageApi.send(id, request.prompt, config.model, request.scale, request.size, request.referenceImages, canvasId, { ...request.options, propagateImage: false })
+    await imageApi.send(id, request.prompt, config.model, request.scale, request.size, request.referenceImages, canvasId, { ...request.options, propagateImage: false, returnAfterSubmit: context.imageSeries })
   } else if (node.type === 'video') {
     const config = agentModelFor('video', input.model, String(data.videoGenInfo?.mode || ''))
     const payload = buildCanvasAgentVideoRequest({ model: config.model, config, nodeData: data, prompt: input.prompt, imageRefs, mentioned, videoRefs: getConnectedVideoRefs(id), audioRefs: getConnectedMusicRefs(id), resetModelParameters: agentCreatedNodes.has(id) || config.model !== data.videoGenInfo?.mode })
@@ -8427,6 +8534,14 @@ const canvasAgent = useCanvasAgent({
   getIdentity: agentIdentity,
   getModelIds: () => agentModelOptions.value.map(option => option.value),
   isKm: () => !!authStore.userInfo.km,
+  seriesModel: (prompt, references) => {
+    const available = agentCatalogs.value.image.filter(item =>
+      !/^(midjourney|niji|mj|v)$/i.test(item.model) && (item.capabilities?.maxRefImages ?? Infinity) >= references)
+    const requested = available.find(item => prompt.includes(item.model) || (item.displayName && prompt.includes(item.displayName)))
+    const model = requested?.model || defaultImageModel(available.map(item => item.model), !!authStore.userInfo.km)
+    if (!model) throw new Error('没有支持当前参考图数量的可用图片模型')
+    return model
+  },
   executor: agentExecutor,
   assertReady: assertAgentReady,
   confirmReferenceChanges: changes => window.confirm(`助手准备改动引用的原节点\n\n${changes.join('\n')}\n\n确定继续吗？`),
@@ -8688,6 +8803,7 @@ watch([agentOpen, () => agentIdentity().userId], async ([opened]) => {
       @add-video="addVideoNodeCenter"
       @add-video-hd="addVideoHdFlowCenter"
       @show-dev-tip="showDevFeatureTip"
+      @add-voice="addVoiceNodeCenter"
       @add-music="addMusicNodeCenter"
       @open-template-gallery="openTemplateGallery"
       @open-asset-manager="() => openAssetManager(null, null)"
@@ -8872,7 +8988,7 @@ watch([agentOpen, () => agentIdentity().userId], async ([opened]) => {
         :styleWeightSw="imgStyleWeightSw"
         :charWeightCw="imgCharWeightCw"
         :omniWeightOw="imgOmniWeightOw"
-        :isLoading="isNodeLoading(imgActiveNodeId)"
+        :isLoading="imagePlanning?.id === imgActiveNodeId || isNodeLoading(imgActiveNodeId)"
         :mediaMentionOptions="imgMediaMentionOptions"
         :referencedImageIndices="imgReferenceTokens.imageIndices"
         @drag-start="(payload)=>onImgDragStart(payload.group,payload.index,payload.url)"
@@ -8975,8 +9091,18 @@ watch([agentOpen, () => agentIdentity().userId], async ([opened]) => {
         @media-mention="(option:MediaMentionOption)=>recordReferenceMention('video', option)"
         @enter-focus-pick="onEnterFocusPick('video')"
       />
+      <VoicePanel
+        v-if="musicActiveNodeId && activeMusicData?.voiceInfo"
+        :key="'voice-' + musicActiveNodeId"
+        :draft="activeMusicData.voiceInfo"
+        :connected-text="voiceText"
+        :busy="voiceTasks.pending.has(musicActiveNodeId)"
+        :generated="!!activeMusicData.musicGenInfo?.musicUrl"
+        @change="editVoice"
+        @generate="generateVoice"
+      />
       <MusicPanel
-        v-if="musicActiveNodeId"
+        v-else-if="musicActiveNodeId"
         :key="'music-'+String(musicActiveNodeId)"
         embedded
         :activeId="musicActiveNodeId"

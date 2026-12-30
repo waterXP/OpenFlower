@@ -2,13 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, reactive } from 'vue'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { createHash, webcrypto } from 'node:crypto'
+import { cacheRecording, resolveReferenceAudio } from '../src/views/creativeChat/agent/assetReferences'
 import { useCreativeAgent } from '../src/views/creativeChat/agent/useCreativeAgent'
 import type { AgentSession } from '../src/views/creativeChat/agent/types'
-import { callChat } from '../src/views/creativeChat/agent/api'
+import { callChat, agentJson } from '../src/views/creativeChat/agent/api'
 import { makeOutput, submitTool, watchTool, prepareTool } from '../src/views/creativeChat/agent/tools'
 import { fetchModelDisplayConfig, fetchAudioModels } from '@/api/modelDisplayConfig'
 import { uploadFileDirect } from '@/api/directUpload'
+import { NDropdown } from 'naive-ui'
+import CreationPicker from '@/views/creativeChat/agent/CreationPicker.vue'
+import SpeechImageQuestion from '../src/views/creativeChat/agent/SpeechImageQuestion.vue'
 import AgentWorkspace from '../src/views/creativeChat/agent/AgentWorkspace.vue'
+vi.mock('@/locales', () => ({ t: (key: string) => key }))
 vi.mock('@/api/directUpload', () => ({ uploadFileDirect: vi.fn() }))
 vi.mock('@/store', () => ({
   useAuthStore: () => ({
@@ -21,7 +26,7 @@ vi.mock('@/store', () => ({
 }))
 const storage = vi.hoisted(() => ({ values: new Map<string, any>(), getItem: vi.fn(), setItem: vi.fn() }))
 vi.mock('localforage', () => ({ default: { createInstance: () => storage } }))
-vi.mock('../src/views/creativeChat/agent/api', () => ({ callChat: vi.fn() }))
+vi.mock('../src/views/creativeChat/agent/api', () => ({ callChat: vi.fn(), agentJson: vi.fn() }))
 vi.mock(import('../src/views/creativeChat/agent/tools'), async (importOriginal) => ({
   ...(await importOriginal()),
   prepareTool: vi.fn(),
@@ -85,12 +90,12 @@ afterEach(async () => {
   vi.clearAllMocks()
   vi.unstubAllGlobals()
 })
-async function setup() {
+async function setup(catalog = models) {
   const identity = reactive({ id: '42', token: 'signed-token' })
   const scope = effectScope()
   scopes.push(scope)
   const agent = scope.run(() =>
-    useCreativeAgent({ userId: () => identity.id, token: () => identity.token, models: () => models }),
+    useCreativeAgent({ userId: () => identity.id, token: () => identity.token, models: () => catalog }),
   )!
   await flushPromises()
   return { agent, identity, scope }
@@ -103,6 +108,528 @@ function mockChatCatalog() {
   vi.mocked(fetchAudioModels).mockResolvedValue({ data: [] })
 }
 describe('Bounded durable creative Agent', () => {
+  const recording = { id: 'voice', name: '1.mp3', kind: 'audio' as const, dataUrl: 'data:audio/mpeg;base64,SUQz', audioDuration: 90.6 }
+  const seedance = {
+    key: 'create_video:seedance-2.5', tool: 'create_video', model: 'seedance-2.5', name: 'Seedance',
+    capabilities: {}, config: { model: 'seedance-2.5', scene: 'video', capabilities: { supportsAudio: true, durations: [4, 30] } },
+  }
+  it('confirms image roles only for a complete assignment with one speaker', async () => {
+    const wrapper = shallowMount(SpeechImageQuestion, {
+      props: { images: ['a', 'b'].map(id => ({ id, name: id, url: 'https://example.org/' + id })), busy: false },
+    })
+    const choices = wrapper.findAll('.ca-role-options')
+    const confirm = wrapper.get('.ca-primary')
+    await choices[1].findAll('button')[0].trigger('click')
+    expect(confirm.attributes('disabled')).toBeDefined()
+    await choices[0].findAll('button')[0].trigger('click')
+    expect(confirm.attributes('disabled')).toBeDefined()
+    await choices[0].findAll('button')[1].trigger('click')
+    expect(confirm.attributes('disabled')).toBeUndefined()
+    await confirm.trigger('click')
+    expect(wrapper.emitted('confirm')).toEqual([[['background', 'speaker']]])
+    wrapper.unmount()
+  })
+  it('asks about ambiguous images before planning and waits for separate approval after the answer', async () => {
+    const images = ['pic1', 'pic2'].map(id => ({ id, kind: 'image' as const, name: id, url: 'https://example.org/' + id + '.jpg' }))
+    vi.stubGlobal('OfflineAudioContext', class {
+      async decodeAudioData() {
+        const data = new Float32Array(8250 * 24)
+        return { numberOfChannels: 1, length: data.length, getChannelData: () => data }
+      }
+    })
+    const catalog = [...models, seedance]
+    const refs = [{ ...recording, audioDuration: 8.25 }, ...images]
+    const { agent } = await setup(catalog)
+    await agent.send('用这两张图制作口播视频', 'writer', refs, false)
+    await until(() => !agent.busy.value)
+    const run = agent.activeSession.value!.runs[0]
+    expect(run.imageQuestion?.map(image => image.id)).toEqual(['pic1', 'pic2'])
+    expect(run.steps).toHaveLength(0)
+    await agent.resume(run)
+    expect(run.steps).toHaveLength(0)
+    const { agent: next } = await setup(catalog)
+    const saved = next.activeSession.value!.runs[0]
+    await next.resume(saved, undefined, { roles: ['background', 'speaker'] })
+    expect(saved.state, saved.error).toBe('review')
+    expect(saved.imageQuestion).toBeUndefined()
+    expect(saved.steps[0].prompt).toMatch(/图2为唯一讲者/)
+    expect(saved.steps[0].prompt).toMatch(/图1.*背景/)
+    await agent.resume(run, undefined, { roles: ['speaker', 'background'] })
+    expect(submitTool).not.toHaveBeenCalled()
+    expect(callChat).not.toHaveBeenCalled()
+    next.newSession()
+    await next.send('按原声制作口播视频，图1是背景，图2是讲者', 'writer', refs, false)
+    await until(() => !next.busy.value)
+    const explicit = next.activeSession.value!.runs[0]
+    expect(explicit.imageQuestion).toBeUndefined()
+    expect(explicit.steps[0].prompt).toContain('图2为唯一讲者')
+  })
+  it('requires consent before using the authorized transcriber for an invented model even with automatic execution', async () => {
+    const asr = { key: 'transcribe_audio:muse', tool: 'transcribe_audio', model: 'muse', name: 'Muse', capabilities: {} }
+    const { agent } = await setup([...models, asr, seedance])
+    vi.mocked(callChat).mockReset().mockResolvedValueOnce(plan([
+      { ...call('asr'), tool: 'transcribe_audio', model: 'whisper-1', assetIds: [recording.id] },
+    ])).mockResolvedValue(plan([]))
+    await agent.send('只需转录这段录音', 'writer', [recording], false)
+    await until(() => !agent.busy.value)
+    const run = agent.activeSession.value!.runs[0]
+    expect(run.state).toBe('review')
+    expect(run.messages[0]).toContain('Muse')
+    expect(submitTool).not.toHaveBeenCalled()
+    await agent.resume(run)
+    expect(vi.mocked(prepareTool).mock.calls[0][1].model).toBe('muse')
+    expect(submitTool).toHaveBeenCalledOnce()
+    expect(run.state).toBe('completed')
+  })
+  it('checks the previous recording on resuming an original-audio video request before making another call', async () => {
+    const base = { model: 'writer', rounds: 1, steps: [], messages: [], review: false }
+    storage.values.set('user:42', { version: 1, activeId: 'chat', sessions: [{
+      id: 'chat', title: '口播', updatedAt: 2, runs: [
+        { ...base, id: 'r0', createdAt: 1, prompt: '制作口播视频', references: [recording], state: 'completed' },
+        { ...base, id: 'r1', createdAt: 2, prompt: '16:9，按音频原样', references: [], state: 'paused' },
+      ],
+    }] })
+    const { agent } = await setup([...models, seedance])
+    const run = agent.activeSession.value!.runs[1]
+    await agent.resume(run)
+    expect(run.error).toMatch(/人物图/)
+    expect(run.state).toBe('failed')
+    expect(callChat).not.toHaveBeenCalled()
+    expect(submitTool).not.toHaveBeenCalled()
+  })
+  it('reopens the previous length error as a reviewed plan using the original image, recording and requested ratio', async () => {
+    const base = { model: 'writer', rounds: 1, steps: [], messages: [], review: false }
+    const actor = { id: 'person', name: '人物图', kind: 'image', url: 'https://example.org/person.jpg' }
+    const old = '原音频约 90.6 秒，当前视频模型单次最多支持 30 秒参考音频。请按停顿分段，至少分成 4 段，再逐段生成。未提交视频任务。'
+    storage.values.set('user:42', { version: 1, activeId: 'chat', sessions: [{
+      id: 'chat', title: '口播', updatedAt: 2, runs: [
+        { ...base, id: 'p0', createdAt: 1, prompt: '制作口播视频', references: [actor, recording], state: 'completed' },
+        { ...base, id: 'p1', createdAt: 2, prompt: '9:16，按音频原样', references: [], state: 'failed', error: old },
+      ],
+    }] })
+    vi.stubGlobal('OfflineAudioContext', class {
+      async decodeAudioData() {
+        const data = new Float32Array(90600 * 24)
+        return { numberOfChannels: 1, sampleRate: 24000, length: data.length, duration: 90.6, getChannelData: () => data }
+      }
+    })
+    const asr = { key: 'transcribe_audio:muse', tool: 'transcribe_audio', model: 'muse', name: 'Muse', capabilities: {} }
+    const { agent } = await setup([...models, asr, seedance])
+    const run = agent.activeSession.value!.runs[1]
+    await agent.resume(run)
+    expect(run.state, run.error).toBe('review')
+    expect(run.steps).toHaveLength(5)
+    expect(run.steps[0].tool).toBe('transcribe_audio')
+    expect(run.steps[1]).toMatchObject({ assetIds: ['person', 'voice'], parameters: { ratio: '9:16' } })
+    expect(run.speech?.ends.at(-1)).toBe(90600)
+    expect(submitTool).not.toHaveBeenCalled()
+    vi.mocked(agentJson).mockRejectedValueOnce(new Error('服务器需要安装 FFmpeg'))
+    await agent.resume(run)
+    expect(run.state).toBe('paused')
+    expect(run.error).toContain('FFmpeg')
+    expect(submitTool).not.toHaveBeenCalled()
+  })
+  it('does not submit a silent video when a plan omits the requested original audio', async () => {
+    const { agent } = await setup([...models, seedance])
+    vi.mocked(callChat).mockReset().mockResolvedValueOnce(plan([
+      { ...call('video'), tool: seedance.tool, model: seedance.model },
+    ])).mockResolvedValue(plan([]))
+    await agent.send('按音频原样制作口播视频', 'writer', [{ ...recording, audioDuration: 8 }], false)
+    await until(() => !agent.busy.value)
+    expect(agent.activeSession.value!.runs[0].error).toMatch(/原音频/)
+    expect(submitTool).not.toHaveBeenCalled()
+  })
+  it('checks a recording selected from My Creations without storing its bytes or sending its link to the planner', async () => {
+    const fetchAudio = vi.fn().mockResolvedValue({
+      ok: true, headers: new Headers(), blob: async () => new Blob(['ID3'], { type: 'audio/mpeg' }),
+    })
+    vi.stubGlobal('fetch', fetchAudio)
+    vi.stubGlobal('OfflineAudioContext', class {
+      async decodeAudioData() { return { duration: 90.6 } }
+    })
+    const { agent } = await setup([...models, seedance])
+    const selected = { id: 'prior', name: '演讲', kind: 'audio' as const, url: 'https://example.com/voice.mp3?sig=private' }
+    await agent.send('按音频原样制作口播视频', 'writer', [selected], false)
+    await until(() => !agent.busy.value)
+    expect(fetchAudio).toHaveBeenCalledOnce()
+    expect(agent.activeSession.value!.runs[0].error).toMatch(/人物图/)
+    expect(JSON.stringify(storage.values.get('user:42'))).not.toContain('data:audio')
+    expect(callChat).not.toHaveBeenCalled()
+    expect(submitTool).not.toHaveBeenCalled()
+  })
+  it('aligns a short original-voice talk without ASR or a multi-part preview and retries just the render', async () => {
+    vi.stubGlobal('OfflineAudioContext', class {
+      async decodeAudioData() {
+        const data = new Float32Array(8250 * 24)
+        return { numberOfChannels: 1, length: data.length, getChannelData: () => data }
+      }
+    })
+    const asr = { key: 'transcribe_audio:muse', tool: 'transcribe_audio', model: 'muse', name: 'Muse', capabilities: {} }
+    const { agent } = await setup([...models, seedance, asr])
+    const actor = { id: 'pic', name: '讲者', kind: 'image' as const, url: 'https://example.com/actor.png' }
+    vi.mocked(agentJson).mockReset().mockResolvedValueOnce({ ready: true }).mockRejectedValueOnce(new Error('合成断开'))
+      .mockResolvedValue({ url: 'https://example.org/short.mp4', timing: ['retimed'] })
+    vi.mocked(prepareTool).mockImplementation(step => ({ model: step.model, kind: 'video', prompt: step.prompt }))
+    vi.mocked(submitTool).mockResolvedValue({ task: { kind: 'video', id: '9' }, outputs: [] })
+    vi.mocked(watchTool).mockResolvedValue([{ id: 'clip', kind: 'video', name: '原片', url: 'https://example.org/raw.mp4' }])
+    await agent.send('按原声制作口播视频', 'writer', [{ ...recording, audioDuration: 8.25 }, actor], false)
+    await until(() => !agent.busy.value)
+    const run = agent.activeSession.value!.runs[0]
+    expect(run.state).toBe('review')
+    expect(run.steps.map(s => s.tool)).toEqual(['create_video'])
+    expect(run.speech?.ends).toEqual([8250])
+    expect(run.messages.join('')).not.toContain('分为 1 段')
+    expect(callChat).not.toHaveBeenCalled()
+    expect(submitTool).not.toHaveBeenCalled()
+    await agent.resume(run, undefined, true)
+    expect(submitTool).not.toHaveBeenCalled()
+    await agent.resume(run)
+    expect(run.error).toContain('合成断开')
+    await agent.resume(run)
+    expect(run.state, run.error).toBe('completed')
+    expect(run.speech?.output?.url).toBe('https://example.org/short.mp4')
+    expect(run.speech?.preview).toBeUndefined()
+    expect(submitTool).toHaveBeenCalledOnce()
+    expect(vi.mocked(agentJson).mock.calls.map(([path]) => path.split('/').at(-1))).toEqual(['ready', 'compose', 'compose'])
+    expect(vi.mocked(agentJson).mock.calls[2][2]).toMatchObject({ clips: [{ id: 9, durationMs: 8250 }], audioData: recording.dataUrl })
+  })
+  it('plans four segments, resumes an existing paid task and retries only composition after a disconnect', async () => {
+    vi.stubGlobal('OfflineAudioContext', class {
+      sampleRate = 24000
+      async decodeAudioData() {
+        const data = new Float32Array(90600 * 24)
+        return { numberOfChannels: 1, sampleRate: 24000, length: data.length, duration: 90.6, getChannelData: () => data }
+      }
+    })
+    const { agent } = await setup([...models, seedance])
+    const actor = { id: 'pic', name: '讲者', kind: 'image' as const, url: 'https://example.com/actor.png' }
+    let submitted = 0, merges = 0, frames = 0
+    vi.mocked(agentJson).mockReset().mockImplementation(async path => {
+      if (path.endsWith('/ready')) return { ready: true }
+      if (path.endsWith('/frame')) {
+        if (!frames++) throw new Error('提取失败')
+        return { image: 'data:image/jpeg;base64,AAAA' }
+      }
+      if (!merges++) throw new Error('合成断开')
+      return { url: 'https://example.com/final.mp4' }
+    })
+    vi.mocked(prepareTool).mockImplementation((step, model, refs) => ({
+      kind: 'video', model: model.model, prompt: step.prompt, body: { images: [actor.url], audio: refs.find(a => a.kind === 'audio')?.dataUrl },
+    }))
+    vi.mocked(submitTool).mockImplementation(async () => ({ task: { kind: 'video', id: String(++submitted) }, outputs: [] }))
+    vi.mocked(watchTool).mockRejectedValueOnce(new Error('断开')).mockResolvedValue([
+      { id: 'video', kind: 'video', name: '片段', url: 'https://example.com/clip.mp4' },
+    ])
+    await agent.send('按原声制作 16:9 单人口播视频', 'writer', [recording, actor], false)
+    await until(() => !agent.busy.value)
+    const run = agent.activeSession.value!.runs[0]
+    expect(run.state, run.error).toBe('review')
+    expect(run.steps).toHaveLength(4)
+    expect(submitted).toBe(0)
+    expect(callChat).not.toHaveBeenCalled()
+    await agent.resume(run)
+    expect(run.state, run.error).toBe('paused')
+    expect(submitted).toBe(1)
+    const next = await setup([...models, seedance])
+    const saved = next.agent.activeSession.value!.runs[0]
+    await next.agent.resume(saved)
+    expect(saved.error).toContain('尾帧')
+    expect(saved.state).toBe('paused')
+    expect(submitted).toBe(1)
+    await next.agent.resume(saved)
+    expect(saved.error).toContain('合成断开')
+    expect(submitted).toBe(4)
+    await next.agent.resume(saved)
+    expect(saved.state, saved.error).toBe('completed')
+    expect(saved.speech?.output?.url).toBe('https://example.com/final.mp4')
+    expect(submitted).toBe(4)
+    expect(watchTool).toHaveBeenCalledTimes(5)
+    const calls = vi.mocked(submitTool).mock.calls
+    expect(calls[0][0].body?.audio).toMatch(/^data:audio\/wav;base64,/)
+    expect(calls[1][0].body?.images).toEqual([actor.url, 'data:image/jpeg;base64,AAAA'])
+    expect(calls[1][0].prompt).toMatch(/图2.*尾帧.*首帧/)
+    const requests = vi.mocked(agentJson).mock.calls.filter(([path]) => path.endsWith('/compose'))
+    expect(requests).toHaveLength(2)
+    expect(requests[0][2]).toEqual(requests[1][2])
+    expect(requests[0][2]).toMatchObject({ audioData: recording.dataUrl, clips: [1, 2, 3, 4].map(id => ({ id })) })
+    expect(JSON.stringify(storage.values.get('user:42'))).not.toContain('data:audio/wav')
+    vi.mocked(agentJson).mockClear().mockResolvedValue({
+      url: 'https://example.org/joined.mp4', timingVersion: 3, joined: [true, true, true], timing: Array(4).fill('retimed'),
+    })
+    await next.agent.resume(saved, undefined, 'rejoin')
+    await next.agent.resume(saved, undefined, 'rejoin')
+    expect(saved.speech?.output?.url).toBe('https://example.org/joined.mp4')
+    expect(saved.messages.join('')).toContain('3 处')
+    expect(vi.mocked(agentJson).mock.calls.map(([path]) => path)).toEqual(['/luma_video/speech/compose'])
+    expect(submitted).toBe(4)
+  })
+  it('stores large uploads separately from per-step snapshots and scopes them to the account', async () => {
+    const token = (id: number) => `header.${btoa(JSON.stringify({ id, exp: 4102444800 }))}.signature`
+    const big = { ...recording, dataUrl: 'data:audio/mpeg;base64,' + 'A'.repeat(1024 * 1024) }
+    const original = big.dataUrl
+    await cacheRecording(big, token(42))
+    expect(big).not.toHaveProperty('dataUrl')
+    const signal = new AbortController().signal
+    expect((await resolveReferenceAudio(big, signal, token(42))).dataUrl).toBe(original)
+    await expect(resolveReferenceAudio(big, signal, token(2))).rejects.toThrow(/本机录音/)
+  })
+  it.each([
+    ['seedance-2.5', 30, 30],
+    ['seedance-2.0', 15, 60],
+  ] as const)('plans the entire 15 minutes with %s, skipping an 8 minute transcriber', async (model, seconds, count) => {
+    const video = { ...seedance, model, key: 'create_video:' + model,
+      config: { ...seedance.config, model, capabilities: { supportsAudio: true, durations: [4, seconds] } } }
+    const asr = { key: 'transcribe_audio:muse', tool: 'transcribe_audio', model: 'muse', name: 'Muse',
+      capabilities: { convertToMonoWav: true, maxDuration: 480, maxUploadMB: 24 } }
+    vi.stubGlobal('OfflineAudioContext', class {
+      async decodeAudioData() {
+        const data = new Float32Array(900 * 24000)
+        return { numberOfChannels: 1, length: data.length, duration: 900, getChannelData: () => data }
+      }
+    })
+    const { agent } = await setup([...models, video, asr])
+    const actor = { id: 'pic', kind: 'image' as const, name: '人物', url: 'https://example.org/actor.jpg' }
+    await agent.send('按原声制作演讲视频', 'writer', [{ ...recording, audioDuration: 900 }, actor], false)
+    await until(() => !agent.busy.value)
+    const run = agent.activeSession.value!.runs[0]
+    expect(run.state, run.error).toBe('review')
+    expect(run.steps).toHaveLength(count)
+    expect(run.steps.every(step => step.tool === 'create_video' && step.parameters.duration === seconds)).toBe(true)
+    expect(run.speech?.ends.at(-1)).toBe(900000)
+    expect(submitTool).not.toHaveBeenCalled()
+  })
+  it('combines ordered recordings across reload, splits beyond six clips and only charges after review', async () => {
+    vi.stubGlobal('OfflineAudioContext', class {
+      async decodeAudioData(bytes: ArrayBuffer) {
+        const data = new Float32Array(102000 * 24).fill(new Uint8Array(bytes)[0] === 65 ? 0.25 : -0.5)
+        return { numberOfChannels: 1, length: data.length, duration: 102, getChannelData: () => data }
+      }
+    })
+    const { agent } = await setup([...models, seedance])
+    const voices = ['QQ==', 'Qg=='].map((b, i) => ({
+      ...recording, id: 'v' + i, name: i + '.mp3', audioDuration: 102, dataUrl: 'data:audio/mpeg;base64,' + b,
+    }))
+    const actor = { id: 'pic', kind: 'image' as const, name: '讲者', url: 'https://example.org/p.jpg' }
+    let submitted = 0
+    vi.mocked(agentJson).mockReset().mockImplementation(async path => {
+      if (path.endsWith('/ready')) return { ready: true, maxDurationMs: 900000, maxClips: 60 }
+      if (path.endsWith('/frame')) return { image: 'data:image/jpeg;base64,AAAA' }
+      if (path.endsWith('/compose')) return { pending: true, job: 'speech-test' }
+      return { url: 'https://example.org/final.mp4' }
+    })
+    vi.mocked(prepareTool).mockImplementation(step => ({ model: step.model, kind: 'video', prompt: step.prompt, body: { images: [actor.url] } }))
+    vi.mocked(submitTool).mockImplementation(async () => ({ task: { kind: 'video', id: String(++submitted) }, outputs: [] }))
+    await agent.send('用这些录音制作口播视频', 'writer', [voices[1], actor, voices[0]], false)
+    await until(() => !agent.busy.value)
+    const run = agent.activeSession.value!.runs[0]
+    expect(run.state, run.error).toBe('review')
+    expect(run.speech?.audioIds).toEqual(['v1', 'v0'])
+    expect(run.speech?.ends.at(-1)).toBe(204000)
+    expect(run.steps).toHaveLength(7)
+    expect(run.messages.join('')).toMatch(/1\.mp3.*0\.mp3/)
+    vi.mocked(agentJson).mockResolvedValueOnce({ ready: true })
+    await agent.resume(run)
+    expect(run.error).toMatch(/合成服务/)
+    expect(submitted).toBe(0)
+    expect(callChat).not.toHaveBeenCalled()
+    const { agent: next } = await setup([...models, seedance])
+    const saved = next.activeSession.value!.runs[0]
+    await next.resume(saved)
+    expect(saved.state, saved.error).toBe('completed')
+    expect(submitted).toBe(7)
+    expect(vi.mocked(agentJson).mock.calls.at(-1)?.slice(0, 3)).toEqual(['/luma_video/speech/status', 'signed-token', { job: 'speech-test' }])
+    const payload = vi.mocked(agentJson).mock.calls.find(([path]) => path.endsWith('/compose'))![2] as any
+    expect(payload.clips).toHaveLength(7)
+    expect(payload.deferred).toBe(true)
+    const merged = Buffer.from(payload.audioData.split(',')[1], 'base64')
+    expect(merged.length).toBe(44 + 204 * 24000 * 2)
+    expect(merged.readInt16LE(44)).toBe(-16384)
+    expect(merged.readInt16LE(44 + 102 * 24000 * 2)).toBe(8192)
+    expect(JSON.stringify(storage.values.get('user:42'))).not.toContain('data:audio/wav')
+  }, 10000)
+  it('limits a preview to one video through reload and reuses it only after a separate confirmation', async () => {
+    const asr = { key: 'transcribe_audio:muse', tool: 'transcribe_audio', model: 'muse', name: 'Muse', capabilities: {} }
+    vi.stubGlobal('OfflineAudioContext', class {
+      async decodeAudioData() {
+        const samples = new Float32Array(90600 * 24)
+        return { numberOfChannels: 1, length: samples.length, getChannelData: () => samples }
+      }
+    })
+    const catalog = [...models, seedance, asr]
+    const { agent } = await setup(catalog)
+    vi.mocked(agentJson).mockReset().mockImplementation(async path => path.endsWith('/ready')
+      ? { ready: true } : { url: 'https://example.org/output.mp4' })
+    vi.mocked(prepareTool).mockImplementation(step => ({ model: step.model, kind: 'video', prompt: step.prompt, body: { images: ['https://example.org/p.jpg'] } }))
+    let submissions = 0
+    vi.mocked(submitTool).mockImplementation(async () => ({ task: { kind: 'video', id: String(++submissions) }, outputs: [] }))
+    vi.mocked(watchTool).mockRejectedValueOnce(new Error('网络断开')).mockResolvedValue([
+      { id: 'clip', kind: 'video', name: '片段', url: 'https://example.org/clip.mp4' },
+    ])
+    await agent.send('制作口播视频', 'writer', [recording, { id: 'pic', kind: 'image', name: '人物图', url: 'https://example.org/p.jpg' }], false)
+    await until(() => !agent.busy.value)
+    const run = agent.activeSession.value!.runs[0]
+    expect(run.steps[0].tool).toBe('transcribe_audio')
+    await agent.resume(run, undefined, true)
+    expect(run.state).toBe('paused')
+    expect(vi.mocked(prepareTool).mock.calls[0][0].tool).toBe('create_video')
+    const next = (await setup(catalog)).agent
+    const saved = next.activeSession.value!.runs[0]
+    await next.resume(saved)
+    expect(saved.state, saved.error).toBe('review')
+    expect(saved.speech?.preview?.url).toBe('https://example.org/output.mp4')
+    expect(saved.steps.slice(1).every(step => step.state === 'planned')).toBe(true)
+    expect(submissions).toBe(1)
+    const payload = vi.mocked(agentJson).mock.calls.find(([path]) => path.endsWith('/compose'))![2] as any
+    expect(payload.clips).toEqual([{ id: 1, durationMs: saved.speech!.ends[0] }])
+    expect(payload.audioData).toMatch(/^data:audio\/wav;base64,/)
+    await agent.resume(run)
+    expect(submissions).toBe(1)
+    vi.mocked(agentJson).mockClear().mockImplementation(async () => ({ url: 'https://example.org/retimed.mp4', timing: ['retimed'], timingVersion: 2 }))
+    await next.resume(saved, undefined, 'realign')
+    expect(saved.state).toBe('review')
+    expect(saved.speech?.preview?.url).toBe('https://example.org/retimed.mp4')
+    expect(saved.speech?.previewTimingVersion).toBe(2)
+    await next.resume(saved, undefined, 'realign')
+    expect(saved.messages.join('')).toContain('校准')
+    expect(vi.mocked(agentJson).mock.calls.map(([path]) => path)).toEqual(['/luma_video/speech/compose'])
+    expect(vi.mocked(agentJson).mock.calls[0][2]).toEqual(payload)
+    expect(submissions).toBe(1)
+    vi.mocked(agentJson).mockImplementation(async path => path.endsWith('/ready')
+      ? { ready: true } : path.endsWith('/frame') ? { image: 'data:image/jpeg;base64,AAAA' } : { url: 'https://example.org/final.mp4', timing: ['retimed', 'unverified', 'matched', 'matched'] })
+    await next.resume(saved)
+    expect(saved.state).toBe('completed')
+    expect(submissions).toBe(4)
+    expect(saved.messages.join('')).toMatch(/第 2 段.*未能/)
+  })
+  it('does not block an unrelated request to discard the original sound', async () => {
+    const { agent } = await setup([...models, seedance])
+    vi.mocked(callChat).mockReset().mockResolvedValue(plan([]))
+    await agent.send('制作口播视频，不用原声', 'writer', [recording], false)
+    await until(() => !agent.busy.value)
+    expect(agent.activeSession.value!.runs[0].state).toBe('completed')
+    expect(callChat).toHaveBeenCalledOnce()
+  })
+  it('offers local uploads and personal creations, and sends selected results without re-uploading', async () => {
+    mockChatCatalog()
+    vi.mocked(uploadFileDirect).mockClear()
+    vi.mocked(callChat).mockReset().mockResolvedValue(plan([]))
+    const wrapper = shallowMount(AgentWorkspace, { global: { stubs: { RouterLink: true } } })
+    try {
+      await flushPromises()
+      const dropdown = wrapper.getComponent(NDropdown)
+      expect(dropdown.props('options')?.map(item => item.label)).toEqual(['本地上传', '我的创作'])
+      const upload = vi.spyOn(wrapper.get('input[type=file]').element as HTMLInputElement, 'click')
+      dropdown.vm.$emit('select', 'upload')
+      expect(upload).toHaveBeenCalledOnce()
+      dropdown.vm.$emit('select', 'creations')
+      await flushPromises()
+      const picker = wrapper.getComponent(CreationPicker)
+      const image = { id: 'image-1', kind: 'image', name: '角色', url: 'https://example.com/role.png' }
+      const script = { id: 'text-1', kind: 'text', name: '文案', text: '你好' }
+      picker.vm.$emit('confirm', [image, { ...image, id: 'duplicate' }, script])
+      await flushPromises()
+      expect(wrapper.findAll('.ca-reference-chips > div')).toHaveLength(2)
+      expect(uploadFileDirect).not.toHaveBeenCalled()
+      dropdown.vm.$emit('select', 'creations')
+      await flushPromises()
+      const reopened = wrapper.getComponent(CreationPicker)
+      expect(reopened.props('references')).toMatchObject([image, script])
+      reopened.vm.$emit('close')
+      await wrapper.get('textarea').setValue('结合这些素材写故事')
+      await wrapper.get('textarea').trigger('keydown', { key: 'Enter' })
+      await until(() => wrapper.text().includes('本轮完成'))
+      const refs = storage.values.get('user:42').sessions[0].runs[0].references
+      expect(refs).toMatchObject([{ kind: 'image', url: image.url }, { kind: 'text', text: '你好' }])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+  it('inserts a material at the cursor by keyboard or click without submitting the prompt', async () => {
+    mockChatCatalog()
+    const wrapper = shallowMount(AgentWorkspace, { global: { stubs: { RouterLink: true } }, attachTo: document.body })
+    try {
+      await flushPromises()
+      wrapper.getComponent(NDropdown).vm.$emit('select', 'creations')
+      await flushPromises()
+      wrapper.getComponent(CreationPicker).vm.$emit('confirm', [
+        { id: 'voice', kind: 'audio', name: '3.mp3', url: 'https://example.org/3.mp3' },
+        { id: 'pic', kind: 'image', name: '角色图', url: 'https://example.org/p.jpg' },
+      ])
+      await flushPromises()
+      const editor = wrapper.get('textarea')
+      await editor.setValue('原声是@3.mp')
+      expect(wrapper.findAll('.ca-mention-menu [role="option"]')).toHaveLength(1)
+      await editor.trigger('keydown', { key: 'Enter' })
+      expect(editor.element.value).toBe('原声是@音频1 ')
+      expect(callChat).not.toHaveBeenCalled()
+      await editor.setValue('原声是@音频1 ，就是演讲人物')
+      editor.element.setSelectionRange(9, 9)
+      await wrapper.get('[aria-label="引用素材"]').trigger('click')
+      await wrapper.get('.ca-mention-menu [role="option"]:last-child').trigger('click')
+      expect(editor.element.value).toBe('原声是@音频1 ，@图1 就是演讲人物')
+      expect(editor.element.selectionStart).toBe(13)
+      await editor.setValue('test@example.com')
+      expect(wrapper.find('.ca-mention-menu').exists()).toBe(false)
+      await editor.setValue('使用＠')
+      await editor.trigger('keydown', { key: 'Enter', isComposing: true })
+      expect(editor.element.value).toBe('使用＠')
+      expect(wrapper.find('.ca-mention-menu').exists()).toBe(true)
+      await editor.trigger('keydown', { key: 'ArrowDown' })
+      await editor.trigger('keydown', { key: 'Enter' })
+      expect(editor.element.value).toBe('使用@音频1 ')
+      await editor.setValue('@')
+      await editor.trigger('keydown', { key: 'Escape' })
+      expect(wrapper.find('.ca-mention-menu').exists()).toBe(false)
+      await editor.setValue('使用@图8')
+      await editor.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(wrapper.text()).toContain('@图8 没有对应的素材')
+      expect(callChat).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+  it('lets the user reorder only the recordings while preserving picture order', async () => {
+    mockChatCatalog()
+    const wrapper = shallowMount(AgentWorkspace, { global: { stubs: { RouterLink: true } } })
+    try {
+      await flushPromises()
+      wrapper.getComponent(NDropdown).vm.$emit('select', 'creations')
+      await flushPromises()
+      const files = ['开场', '人物', '结尾'].map((name, i) => ({
+        name, id: String(i), kind: i === 1 ? 'image' : 'audio', url: 'https://example.org/' + i,
+      }))
+      wrapper.getComponent(CreationPicker).vm.$emit('confirm', files)
+      await flushPromises()
+      const editor = wrapper.get('textarea')
+      await editor.setValue('先@音频1 再@音频2 ，由@图1 演讲')
+      await wrapper.get('[aria-label="前移 结尾"]').trigger('click')
+      expect(editor.element.value).toBe('先@音频2 再@音频1 ，由@图1 演讲')
+      expect(wrapper.findAll('.ca-reference-chips span').map(el => el.text())).toEqual(['结尾', '人物', '开场'])
+      await wrapper.get('[aria-label="后移 结尾"]').trigger('click')
+      expect(wrapper.findAll('.ca-reference-chips span').map(el => el.text())).toEqual(['开场', '人物', '结尾'])
+      await wrapper.get('[aria-label="移除 开场"]').trigger('click')
+      expect(editor.element.value).toBe('先 再@音频1 ，由@图1 演讲')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+  it('prefills a single-speaker video prompt without sending it', async () => {
+    mockChatCatalog()
+    const wrapper = shallowMount(AgentWorkspace, { attachTo: document.body, global: { stubs: { RouterLink: true } } })
+    try {
+      await flushPromises()
+      const starter = wrapper.findAll('.ca-starters button').find(button => button.text().includes('制作口播视频'))
+      expect(starter).toBeDefined()
+      await starter!.trigger('click')
+      const input = wrapper.get('textarea').element
+      expect(input.value).toContain('全程出镜')
+      expect(document.activeElement).toBe(input)
+      expect(callChat).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
   it('finishes a saved video task when the planner splits its final message and completion status', async () => {
     const steps = [
       {

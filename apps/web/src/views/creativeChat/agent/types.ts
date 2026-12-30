@@ -10,6 +10,10 @@ export type ToolName =
 export type AssetKind = 'text' | 'image' | 'video' | 'audio' | 'model3d'
 export interface AgentAsset {
   id: string
+  audioGenerationId?: number
+  audioDuration?: number
+  localAudio?: boolean
+  sentenceEndsMs?: number[]
   kind: AssetKind
   name: string
   url?: string
@@ -56,13 +60,29 @@ export interface AgentStep extends AgentCall {
   previewText?: string
 }
 export interface AgentPlan {
+  requiresReview?: boolean
   message: string
   calls: AgentCall[]
   done: boolean
 }
 export type RunState =
   'planning' | 'review' | 'running' | 'paused' | 'completed' | 'failed' | 'uncertain' | 'limited' | 'cancelled'
+export type SpeechImageRole = 'speaker' | 'background' | 'reference'
+export interface SpeechPlan {
+  audioId: string
+  audioIds?: string[]
+  digest: string
+  maxMs: number
+  ends: number[]
+  previewOnly?: boolean
+  preview?: AgentAsset
+  previewTimingVersion?: number
+  outputTimingVersion?: number
+  output?: AgentAsset
+}
 export interface AgentRun {
+  speech?: SpeechPlan
+  imageQuestion?: Pick<AgentAsset, 'id' | 'name' | 'url'>[]
   revision?: number
   id: string
   prompt: string

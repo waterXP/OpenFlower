@@ -124,6 +124,20 @@ describe('audio downloads', () => {
 })
 
 describe('audio studio interactions', () => {
+  it('omits speed for Seed 1.0 even if a legacy catalog lists it', async () => {
+    mocks.fetchAudioModels.mockResolvedValue({ data: [
+      makeModel('tts', 'seed-tts-1.0', { voices: ['v'], outputFormats: ['wav'], controls: ['speed'], options: { speed: { type: 'number', default: 1.5 } } }),
+    ] })
+    mocks.createAudioGeneration.mockResolvedValueOnce({ data: { id: 8, status: 2, audioUrl: '/voice.wav' } })
+    const wrapper = createWrapper()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('语速')
+    await wrapper.find('textarea').setValue('试音')
+    await wrapper.find('.generate-action').trigger('click')
+    await flushPromises()
+    expect(mocks.createAudioGeneration).toHaveBeenCalledExactlyOnceWith({ model: 'seed-tts-1.0', text: '试音', voice: 'v', format: 'wav' })
+  })
+
   it('submits KM voice IDs with readable labels and keeps the text after a failed request', async () => {
     const voice = 'zh_female_vv_uranus_bigtts'
     mocks.fetchAudioModels.mockResolvedValue({ data: [

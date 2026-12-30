@@ -108,7 +108,18 @@ export function buildAudioTtsRequest(model: any, body: any) {
     if (body.language && body.language !== 'Auto' && body.language !== 'auto') input.language_hints = [body.language];
     return { path: '/api/v1/services/audio/tts/SpeechSynthesizer', data: { model: model.model, input } };
   }
-  if (protocol === 'openai_speech') return { path: '/v1/audio/speech', data: { model: model.model, input: text, voice, response_format: format, ...pickAudioOptions(body, { speed: 'speed', instruction: 'instructions' }) } };
+  if (protocol === 'openai_speech') {
+    const options = pickAudioOptions(body, { instruction: 'instructions' });
+    if (defined(body.speed)) {
+      if (model.model === 'seed-tts-2.0') {
+        // Seed expects the percentage change from normal speed (0.5× → -50, 1× → 0, 2× → 100).
+        options.req_params = { audio_params: { speech_rate: Math.round(Number(body.speed) * 100) - 100 } };
+      } else {
+        options.speed = body.speed;
+      }
+    }
+    return { path: '/v1/audio/speech', data: { model: model.model, input: text, voice, response_format: format, ...options } };
+  }
   throw new HttpException('该模型没有对应的音频合成协议', HttpStatus.BAD_REQUEST);
 }
 

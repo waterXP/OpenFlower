@@ -76,11 +76,12 @@ function http<T = any>({
 		afterRequest?.()
 		if (isTurnstileChallenge(error)) throw error
 		const data = error.response?.data
+		const requestError = (message: string) => Object.assign(new Error(message), { status: error.response?.status })
 		if (url.startsWith('/auth/km/')) throw new Error(data?.message || '登录请求失败，请重试')
 		if (error.response?.status === 401) {
 			const authStore = useAuthStore()
 			if (!shouldHandleUnauthorized(error.config ?? error.response.config, authStore))
-				throw new Error(data?.message || error.message || 'Error')
+				throw requestError(data?.message || error.message || 'Error')
 			authStore.removeToken()
 			if (!hasWhitePath(error.request?.responseURL)) {
 				if (authStore.loadInit) authStore.setLoginDialog(true)
@@ -91,9 +92,9 @@ function http<T = any>({
 		} else if (data && !data.success) {
 			const message = data.message || '请求接口错误！'
 			showErrorOnce(message)
-			throw new Error(message)
+			throw requestError(message)
 		}
-		throw new Error(data?.message || error.message || 'Error')
+		throw requestError(data?.message || error.message || 'Error')
 	}
 
 	beforeRequest?.()
@@ -107,7 +108,7 @@ function http<T = any>({
 
   if (method === 'GET') {
     return request
-      .get(url, { params, signal, onDownloadProgress })
+      .get(url, { params, signal, onDownloadProgress, timeout })
       .then(successHandler, failHandler)
   }
   if (method === 'DELETE') {
@@ -152,6 +153,7 @@ export function get<T = any>({
 	method = 'GET',
 	onDownloadProgress,
 	signal,
+	timeout,
 	beforeRequest,
 	afterRequest,
 }: HttpOption): Promise<Response<T>> {
@@ -161,6 +163,7 @@ export function get<T = any>({
 		data,
 		onDownloadProgress,
 		signal,
+		timeout,
 		beforeRequest,
 		afterRequest,
 	})

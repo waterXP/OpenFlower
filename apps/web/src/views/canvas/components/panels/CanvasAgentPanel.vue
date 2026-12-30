@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { NButton, NIcon, NSelect } from 'naive-ui'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import type { CanvasAgentMention } from '@/api/canvasAgent'
+import { imageSeriesCount } from '../../agent/imageSeries'
 import { plainMentionText } from '../../utils/mentionText'
 import { useMentionMenuNavigation } from '../../composables/useMentionMenuNavigation'
 import { useMentionMenuPosition } from '../../composables/useMentionMenuPosition'
@@ -54,9 +55,13 @@ const imageCount = computed(() => references.value.filter(ref => ref.item?.type 
 const incompatibleImages = computed(() => imageCount.value > 0 && !supportsImages.value)
 const modelOptions = computed(() => !imageCount.value ? props.models : props.models.map(option =>
   option.vision ? option : { ...option, disabled: true, label: option.label + '（不支持图片附件）' }))
-const canSend = computed(() => !props.busy && !props.readonly && activeModel.value && !incompatibleImages.value && !mentions.invalid.value && Boolean(draft.value.trim()))
+const seriesCount = computed(() => imageSeriesCount(draft.value, true))
+const canSend = computed(() => !props.busy && !props.readonly && (seriesCount.value || (activeModel.value && !incompatibleImages.value)) && !mentions.invalid.value && Boolean(draft.value.trim()))
 const inputHint = computed(() => {
   if (props.readonly) return '当前画布为只读，暂时无法使用助手。'
+  if (seriesCount.value) return activeModel.value
+    ? `将规划 ${seriesCount.value} 张图片，规划和生图分别计费。规划失败时最多提交一次生图。`
+    : '暂无助手模型，将按原提示词提交一次生图。'
   if (!props.models.length) return '暂无可用模型，请联系管理员配置。'
   if (!activeModel.value) return '请选择一个可用模型。'
   if (incompatibleImages.value) return '当前助手模型不支持图片附件，请切换模型或移除图片引用。'

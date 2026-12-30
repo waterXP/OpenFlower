@@ -1,4 +1,4 @@
-import { fetchModelDisplayConfig, fetchAudioModels } from '@/api/modelDisplayConfig'
+import { fetchModelDisplayConfig, fetchAudioModels, type AudioModelConfig } from '@/api/modelDisplayConfig'
 import { musicFeatures } from '@/constants/musicFeatures'
 import { isEnabled, modelSettings } from '../generation'
 import { canvasAgentVideoUnavailableReason } from '../../canvas/agent/canvasAgentVideo'
@@ -20,7 +20,7 @@ export async function loadAgentCatalog(
   const scenes = ['chat', 'image', 'video'] as const
   const responses = await Promise.allSettled([
     ...scenes.map(fetchModelDisplayConfig),
-    ...(km ? [] : [fetchAudioModels()]),
+    km ? fetchAudioModels('asr') : fetchAudioModels(),
   ])
   const models: AgentModel[] = [],
     errors: string[] = []
@@ -32,6 +32,8 @@ export async function loadAgentCatalog(
     let preferred = km
     for (const row of result.value.data || []) {
       if (!isEnabled(row.enabled) || !isEnabled(row.visible)) continue
+      const audio = index === 3 ? row as AudioModelConfig : undefined
+      if (audio && km && (audio.billingSource !== 'ai_paas' || audio.mode !== 'asr' || audio.model !== 'muse-voice-transcribe-1.0')) continue
       const tool: ToolName =
         index === 0
           ? 'create_text'
@@ -39,16 +41,16 @@ export async function loadAgentCatalog(
             ? 'create_image'
             : index === 2
               ? 'create_video'
-              : (row as any).mode === 'asr'
+              : audio?.mode === 'asr'
                 ? 'transcribe_audio'
                 : 'synthesize_speech'
-      let disabledReason = ''
-      if (index === 2 && !isKlingCatalog(row))
+      let disabledReason = row.disabledReason || ''
+      if (!disabledReason && index === 2 && !isKlingCatalog(row))
         disabledReason = canvasAgentVideoUnavailableReason(row as any) ? '该协议暂未适配，请使用视频工作台' : ''
       if (
-        index === 3 &&
-        !((row as any).mode === 'tts' && row.model === 'mimo-v2.5-tts') &&
-        !((row as any).mode === 'asr' && row.model === 'mimo-v2.5-asr')
+        audio && !km &&
+        !(audio.mode === 'tts' && row.model === 'mimo-v2.5-tts') &&
+        !(audio.mode === 'asr' && row.model === 'mimo-v2.5-asr')
       )
         disabledReason = '服务端尚未开放该模型的调用通道'
       models.push({
@@ -104,6 +106,12 @@ export const isKlingCatalog = (row: { model: string; capabilities?: Record<strin
   row.capabilities?.runtimeMode === 'keling' || /^kling[-_]/i.test(row.model)
 export function findAgentModel(models: AgentModel[], tool: ToolName, model: string): AgentModel {
   const entry = models.find((item) => item.tool === tool && item.model === model && !item.disabledReason)
+  if (!entry && tool === 'transcribe_audio') {
+    const available = models.filter(item => item.tool === tool && !item.disabledReason)
+    throw new Error(available.length
+      ? `当前语音识别模型不可用，可用模型为${available.map(item => item.name).join('、')}。请重新选择。`
+      : '当前账号没有可用的语音识别模型，请检查模型授权或直接提供口播文案。')
+  }
   if (!entry) throw new Error('所选模型当前不可用，请刷新模型目录或换一个模型')
   return entry
 }
