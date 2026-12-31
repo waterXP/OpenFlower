@@ -1,5 +1,6 @@
 import type { ModelDisplayScene } from '../modelDisplayConfig.entity';
 import { kmDisplayNames } from './displayNames';
+import seedAudio10 from './audio/seed-audio-1.0';
 import seedTts20 from './audio/seed-tts-2.0';
 import museVoiceTranscribe10 from './audio/muse-voice-transcribe-1.0';
 import doubaoSeedream50Pro260628 from './image/doubao-seedream-5-0-pro-260628';
@@ -49,6 +50,7 @@ export const kmDefinitions: readonly Definition[] = [
 
 export const kmAudioDefinitions = ([
   { model: 'seed-tts-2.0', mode: 'tts', ...seedTts20 },
+  { model: 'seed-audio-1.0', mode: 'voice_clone', ...seedAudio10 },
   { model: 'muse-voice-transcribe-1.0', mode: 'asr', ...museVoiceTranscribe10 },
 ] as const).map(item => ({ ...item, displayName: kmDisplayNames[item.model] }));
 

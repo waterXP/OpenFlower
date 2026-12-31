@@ -11,7 +11,7 @@ export class AudioGenerationEntity {
   userId: number;
 
   @Column({ type: 'varchar', length: 24 })
-  mode: AudioMode;
+  mode: AudioMode | 'recording';
 
   @Column({ type: 'varchar', length: 128 })
   model: string;

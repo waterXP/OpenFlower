@@ -11,6 +11,23 @@ export async function transcriptionWave(file: File, maxDuration: number) {
   return new Blob([encodeMonoWave(decoded)], { type: 'audio/wav' })
 }
 
+export const VOICE_SAMPLE_SECONDS = 30
+
+// Both speech surfaces send only the reference excerpt, never the whole recording.
+export async function referenceWave(bytes: ArrayBuffer, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const decoded = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(bytes).catch(() => {
+    throw new Error('无法解码音色样本，请重新选择 MP3 或 WAV 录音。')
+  })
+  signal.throwIfAborted()
+  if (!decoded.length) throw new Error('音色样本没有可用的音频内容。')
+  const wave = encodeMonoWave({
+    length: Math.min(decoded.length, VOICE_SAMPLE_SECONDS * 24000), sampleRate: 24000,
+    numberOfChannels: decoded.numberOfChannels, getChannelData: c => decoded.getChannelData(c),
+  })
+  return new Blob([wave], { type: 'audio/wav' })
+}
+
 export function encodeMonoWave(audio: Pick<AudioBuffer, 'length' | 'sampleRate' | 'numberOfChannels' | 'getChannelData'>) {
   const bytes = audio.length * 2
   const buffer = new ArrayBuffer(44 + bytes)

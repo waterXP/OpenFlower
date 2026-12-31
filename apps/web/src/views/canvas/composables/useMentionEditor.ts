@@ -1,17 +1,58 @@
 import { watch, type Ref } from 'vue'
 import { mentionBoundary, plainMentionText, replacePromptRange } from '../utils/mentionText'
-import { createMentionChip, keepLastLine, promptSelection, removeEditingBreaks, serializeNodeToPromptText, setCaretByTextOffset } from '../utils/promptEditor'
-import { mentionPattern, type mentionCandidates } from './canvasAgentMentions'
+import { type ChipOptions, createMentionChip, keepLastLine, promptSelection, removeEditingBreaks, serializeNodeToPromptText, setCaretByTextOffset } from '../utils/promptEditor'
 
-type Reference = { token: string; nodeId?: string; item?: ReturnType<typeof mentionCandidates>[number] }
+export type MentionReference = Omit<ChipOptions, 'label'> & { unavailable?: boolean }
 const limit = 8000
+
+export function renderMentionPrompt(
+  editor: HTMLElement,
+  text: string,
+  mentionPattern: RegExp,
+  references: MentionReference[],
+  onRemove?: (start: number, end: number) => void,
+) {
+  const parts = document.createDocumentFragment()
+  let cursor = 0
+  for (const match of text.matchAll(mentionPattern)) {
+    const token = '@' + match[0].slice(1)
+    const ref = references.find(entry => entry.token === token)
+    if (!ref) continue
+    const chip = createMentionChip({ ...ref, token: token.slice(1), label: token.slice(1).replace(/^图片/, '图') })
+    if (ref.unavailable) chip.classList.add('is-unavailable')
+    if (onRemove) {
+      const remove = document.createElement('button')
+      remove.type = 'button'
+      remove.tabIndex = -1
+      remove.className = 'agent-mention-remove'
+      remove.setAttribute('aria-label', '移除引用 ' + token)
+      remove.title = '移除引用'
+      remove.onmousedown = event => event.preventDefault()
+      remove.onclick = () => {
+        const before = document.createRange()
+        before.selectNodeContents(editor)
+        before.setEndBefore(chip)
+        const start = serializeNodeToPromptText(before.cloneContents()).length
+        onRemove(start, start + token.length)
+      }
+      chip.append(remove)
+    }
+    if (cursor < match.index) parts.append(text.slice(cursor, match.index))
+    parts.append(chip)
+    cursor = match.index + token.length
+    if (text[cursor] === mentionBoundary) cursor++
+  }
+  if (cursor < text.length) parts.append(text.slice(cursor))
+  editor.replaceChildren(parts)
+}
 
 /** Keep native text editing and IME composition intact. Only rebuild for external edits
  * or changes to the inline chips, preserving offsets in the serialized prompt. */
-export function useCanvasAgentEditor(
+export function useMentionEditor(
   composer: Ref<HTMLDivElement | null>,
   draft: Ref<string>,
-  references: Readonly<Ref<Reference[]>>,
+  mentionPattern: RegExp,
+  references: Readonly<Ref<MentionReference[]>>,
   readonly: () => boolean,
   search: () => void,
   closeMenu: () => void,
@@ -19,53 +60,21 @@ export function useCanvasAgentEditor(
   let composing = false
 
   function render(editor: HTMLElement, caret?: number) {
-    const parts = document.createDocumentFragment()
-    let cursor = 0
-    for (const match of draft.value.matchAll(mentionPattern)) {
-      const token = match[0]
-      const ref = references.value.find(entry => entry.token === token)
-      if (!ref?.nodeId) continue
-      const { item } = ref
-      const label = token.slice(1).replace(/^图片/, '图')
-      const chip = createMentionChip({
-        token: token.slice(1), label, title: item?.name || '已失效',
-        mediaType: item?.type === 'music' ? 'audio' : item?.type || 'text',
-        url: item?.preview,
-      })
-      if (!item || item.unavailable) chip.classList.add('is-unavailable')
-      if (!readonly()) {
-        const remove = document.createElement('button')
-        remove.type = 'button'
-        remove.tabIndex = -1
-        remove.className = 'agent-mention-remove'
-        remove.setAttribute('aria-label', '移除引用 ' + token)
-        remove.title = '移除引用'
-        remove.onmousedown = event => event.preventDefault()
-        remove.onclick = () => {
-          const before = document.createRange()
-          before.selectNodeContents(editor)
-          before.setEndBefore(chip)
-          const start = serializeNodeToPromptText(before.cloneContents()).length
-          replace(start, start + token.length, '')
-        }
-        chip.append(remove)
-      }
-      if (cursor < match.index) parts.append(draft.value.slice(cursor, match.index))
-      parts.append(chip)
-      cursor = match.index + token.length
-      if (draft.value[cursor] === mentionBoundary) cursor++
-    }
-    if (cursor < draft.value.length) parts.append(draft.value.slice(cursor))
-    editor.replaceChildren(parts)
+    renderMentionPrompt(editor, draft.value, mentionPattern, references.value,
+      readonly() ? undefined : (start, end) => replace(start, end, ''))
     keepLastLine(editor, draft.value)
     if (caret !== undefined) setCaretByTextOffset(editor, caret)
   }
 
-  const chipState = () => JSON.stringify(references.value.map(({ token, nodeId, item }) =>
-    [token, nodeId, item?.name, item?.preview, item?.unavailable]))
+  const chipState = () => JSON.stringify(references.value)
   watch([composer, draft, chipState, readonly], ([editor, text, chips, locked], [, , oldChips, wasLocked]) => {
     if (!editor || composing) return
-    if (chips === oldChips && locked === wasLocked && serializeNodeToPromptText(editor) === text) return
+    if (chips === oldChips && locked === wasLocked && serializeNodeToPromptText(editor) === text) {
+      // A complete reference may also have been typed directly, including via IME.
+      const expected = (text.match(mentionPattern) || []).filter(token =>
+        references.value.some(ref => ref.token === '@' + token.slice(1)))
+      if (editor.querySelectorAll('[data-media-token]').length === expected.length) return
+    }
     render(editor, promptSelection(editor)?.end)
   }, { flush: 'post' })
 
@@ -136,12 +145,12 @@ export function useCanvasAgentEditor(
     for (const match of draft.value.matchAll(mentionPattern)) {
       const end = match.index + match[0].length
       if (selection.start !== (event.key === 'Backspace' ? end : match.index)) continue
-      if (!references.value.some(ref => ref.nodeId && ref.token === match[0])) continue
+      if (!references.value.some(ref => ref.token === '@' + match[0].slice(1))) continue
       event.preventDefault()
       replace(match.index, end, '')
       return
     }
   }
 
-  return { input, composition, isComposing: () => composing, beforeInput, lineBreak, deleteChip, paste, copy }
+  return { replace, input, composition, isComposing: () => composing, beforeInput, lineBreak, deleteChip, paste, copy }
 }

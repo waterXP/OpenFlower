@@ -4,6 +4,16 @@ import { promises as fs } from 'fs';
 import { basename, extname, join, resolve, sep } from 'path';
 import { map } from 'rxjs/operators';
 
+export const MAX_RECORDING_BYTES = 42 * 1024 * 1024;
+
+export function recordingFormat(bytes: Buffer): 'mp3' | 'wav' {
+  if (!bytes?.length || bytes.length > MAX_RECORDING_BYTES) throw new BadRequestException('请选择不超过 42 MB 的非空录音');
+  const header = bytes.toString('latin1', 0, 12);
+  if (bytes.length > 44 && header.startsWith('RIFF') && header.endsWith('WAVE')) return 'wav';
+  if (bytes.length > 10 && (header.startsWith('ID3') || (bytes[0] === 0xff && (bytes[1] & 0xe6) === 0xe2))) return 'mp3';
+  throw new BadRequestException('请上传有效的 MP3 或 WAV 录音');
+}
+
 const formats = { mp3: 'audio/mpeg', wav: 'audio/wav', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac',
   ogg: 'audio/ogg', opus: 'audio/ogg', pcm: 'application/octet-stream', pcm16: 'application/octet-stream', webm: 'audio/webm', mp4: 'audio/mp4' };
 const keyPattern = /^([1-9]\d{0,14})_([0-9a-f-]{36})\.([a-z0-9]+)$/;
@@ -33,6 +43,21 @@ export async function savePrivateAudio(userId: number, filename: string, bytes: 
   const key = `${userId}_${randomUUID()}.${ext}`;
   await fs.writeFile(join(dir, key), bytes, { flag: 'wx', mode: 0o600 });
   return { storageType: 'private', url: prefix + key };
+}
+
+function ownedAudioPath(ref: string, userId: number) {
+  if (!ref?.startsWith(prefix)) throw new NotFoundException();
+  const key = ref.slice(prefix.length);
+  if (parse(key).owner !== userId) throw new NotFoundException();
+  return join(directory(), key);
+}
+
+export async function readPrivateAudio(ref: string, userId: number) {
+  return fs.readFile(ownedAudioPath(ref, userId));
+}
+
+export async function removePrivateAudio(ref: string, userId: number) {
+  await fs.rm(ownedAudioPath(ref, userId), { force: true });
 }
 
 function signature(key: string, exp: number) {

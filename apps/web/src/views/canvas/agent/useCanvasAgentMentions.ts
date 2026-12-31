@@ -1,7 +1,7 @@
 import { computed, nextTick, ref, watch, type Ref } from 'vue'
 import { replacePromptRange } from '../utils/mentionText'
 import { promptSelection, setCaretByTextOffset } from '../utils/promptEditor'
-import { useCanvasAgentEditor } from './useCanvasAgentEditor'
+import { useMentionEditor, type MentionReference } from '../composables/useMentionEditor'
 import type { CanvasAgentMention } from '@/api/canvasAgent'
 import { mentionCandidates, mentionPattern, type MentionNode } from './canvasAgentMentions'
 
@@ -105,6 +105,10 @@ export function useCanvasAgentMentions(
     if (!tokens.value.length) bindings.value = []
   })
   watch([() => props.open, () => props.readonly], closeMenu)
-  const editor = useCanvasAgentEditor(composer, draft, references, () => !!props.readonly, search, closeMenu)
+  const chips = computed<MentionReference[]>(() => references.value.filter(ref => ref.nodeId).map(({ token, item }) => ({
+    token, title: item?.name || '已失效', url: item?.preview, unavailable: !item || item.unavailable,
+    mediaType: item?.type === 'music' ? 'audio' : item?.type || 'text',
+  })))
+  const editor = useMentionEditor(composer, draft, mentionPattern, chips, () => !!props.readonly, search, closeMenu)
   return { editor, range, options, hiddenImages, references, invalid, error, closeMenu, toggleMenu, insert, takeMentions }
 }

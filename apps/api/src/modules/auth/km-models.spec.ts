@@ -41,6 +41,7 @@ it.each([
   ['video', 'doubao-seedance-2-0-mini-260615', 'Seedance 2.0 Mini'],
   ['video', 'doubao-seedance-2-5-flash-261115', 'Seedance 2.5 Flash'],
   ['audio', 'seed-tts-2.0', '豆包语音合成 2.0'],
+  ['audio', 'seed-audio-1.0', '豆包参考音色 1.0'],
   ['audio', 'muse-voice-transcribe-1.0', 'Muse 语音识别 1.0'],
 ] as const)('labels %s model %s consistently without changing its ID', (scene, id, displayName) => {
   const grant = { ...entry(id, scene), name: id + ' (upstream)' };

@@ -1,5 +1,78 @@
 import { lumaVideoController } from './lumaVideo.controller';
 import Utils from './common/utils';
+import { kmContext } from '../auth/km-models';
+
+describe('recover interrupted KM Seedance video progress', () => {
+  afterEach(() => jest.restoreAllMocks());
+  function setup(overrides = {}) {
+    const row = {
+      id: 27, userId: 7, modelsellOwnerUserId: 7, mode: 'seedanceModel', model: 'seedance-2.5',
+      status: 'failed', failed_reason: '系统重启,任务失败!', luma_video_id: 'original', updatedAt: new Date(),
+      video_info: { catalogModel: 'seedance-2.5', state: 'processing' }, ...overrides,
+    };
+    const update = jest.fn().mockResolvedValue({ affected: 1 });
+    const uploadFile = jest.fn().mockResolvedValue('https://example.org/saved.mp4');
+    const runKmVideo = jest.fn(async (_id, _owner, callback) => callback());
+    const query = jest.spyOn(Utils, 'seedanceGetVideoTaskInfo').mockResolvedValue({
+      id: 'original', state: 'completed', video: { url: 'https://example.org/clip.mp4' },
+    } as any);
+    const controller = new lumaVideoController(
+      { getEntity: () => ({ findOne: async () => row, update }) } as any,
+      {} as any, { uploadFile } as any, { runKmVideo } as any,
+      { stream: async (_req, _res, _id, load, poll) => poll(await load(), async () => {}) } as any,
+    );
+    const read = () => kmContext.run({ owner: 7 } as any, () => controller.stream('27', {} as any, { user: { id: 7 } } as any));
+    return { read, query, runKmVideo, update, uploadFile };
+  }
+
+  it('uses the original binding and persists a usable clip before reporting completion', async () => {
+    const { read, query, runKmVideo, update, uploadFile } = setup();
+    await expect(read()).resolves.toMatchObject({ state: 'completed', videoUrl: 'https://example.org/saved.mp4' });
+    expect(runKmVideo).toHaveBeenCalledWith(27, 7, expect.any(Function));
+    expect(query).toHaveBeenCalledWith(expect.anything(), 'original', 'seedance-2.5');
+    expect(uploadFile).toHaveBeenCalledWith('https://example.org/clip.mp4');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      id: 27, userId: 7, status: 'failed', isDelete: 0, luma_video_id: 'original', failed_reason: '系统重启,任务失败!',
+    }), expect.objectContaining({
+      status: 'completed', video_url: 'https://example.org/saved.mp4', failed_reason: null,
+      video_info: expect.objectContaining({ catalogModel: 'seedance-2.5', state: 'completed' }),
+    }));
+  });
+
+  it('keeps checking an existing provider task until the video is ready', async () => {
+    const { read, query, update } = setup();
+    query.mockResolvedValueOnce({ state: 'processing', progress: 75 } as any);
+    await expect(read()).resolves.toMatchObject({ state: 'processing', progress: 75 });
+    expect(update).not.toHaveBeenCalled();
+    await expect(read()).resolves.toMatchObject({ state: 'completed' });
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
+  it('preserves actual upstream failures', async () => {
+    const { read, query, update, uploadFile } = setup();
+    query.mockResolvedValueOnce({ state: 'failed', fail_reason: '视频处理失败' } as any);
+    await expect(read()).resolves.toMatchObject({ state: 'failed', message: '视频处理失败' });
+    expect(update).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: 'failed', failed_reason: '视频处理失败' }));
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
+  it.each([{ failed_reason: '生成失败' }, { userId: 9 }, { luma_video_id: '' }, { modelsellOwnerUserId: null }])(
+    'does not recover unrelated or unauthorized rows %p', async overrides => {
+      const { read, query, update } = setup(overrides);
+      await expect(read()).resolves.toMatchObject({ state: 'failed' });
+      expect(query).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+    });
+
+  it('keeps a failed download recoverable and never hands out an unpersisted URL', async () => {
+    const { read, uploadFile, update } = setup();
+    uploadFile.mockRejectedValueOnce(new Error('lost connection'));
+    await expect(read()).resolves.toMatchObject({ type: 'error', state: 'interrupted' });
+    expect(update).not.toHaveBeenCalled();
+    await expect(read()).resolves.toMatchObject({ state: 'completed' });
+  });
+});
 
 describe('lumaVideoController deletion', () => {
   it('passes a path id to the ownership-aware deletion service', async () => {

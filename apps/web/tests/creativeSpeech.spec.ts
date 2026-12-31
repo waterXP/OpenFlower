@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 vi.mock('@/utils/request', () => ({ post: vi.fn() }))
+import { narrationParts, planVoiceOver, prepareVoiceSample, shouldPlanVoiceOver } from '@/views/creativeChat/agent/voiceOver'
 import { speechRequest, spokenImageRoles } from '@/views/creativeChat/agent/speechVideo'
 import { prepareTool } from '@/views/creativeChat/agent/tools'
 import { buildAgentContext } from '@/views/creativeChat/agent/protocol'
@@ -73,4 +74,57 @@ it('maps mentions to the attached asset IDs and recognizes speaker and audio ins
   expect(speechRequest(session, run)?.voices.map(asset => asset.id)).toEqual(['second'])
   run.prompt = '制作口播视频，先 @音频2 再 @音频1'
   expect(speechRequest(session, run)?.voices.map(asset => asset.id)).toEqual(['second', 'voice'])
+})
+
+it('does not use a voice sample as the original narration when the script is separate', () => {
+  const run = { id: 'r', prompt: '用 @音频1 的音色，@图1 的人物，以 @文本1 内容做一段口播视频',
+    references: [voice, image, { id: 'script', kind: 'text', name: '文案', text: '演讲稿' }] } as unknown as AgentRun
+  const session = { runs: [run] } as AgentSession
+  expect(speechRequest(session, run)).toBeUndefined()
+  run.prompt = '按 @音频1 原声制作口播视频，保持音色不变'
+  expect(speechRequest(session, run)?.audio).toBe(voice)
+})
+
+it('uses the selected sample, preserves quoted words and keeps script contents out of routing', () => {
+  const model: AgentModel = { key: 'synthesize_speech:seed-audio-1.0', model: 'seed-audio-1.0',
+    name: '参考音色', tool: 'synthesize_speech', capabilities: { supportsReferenceAudio: true } }
+  const run = { prompt: '用 @音频2 的音色配音，文案：怎么做视频？我们今天讨论 9:16 的画面。',
+    references: [voice, { ...voice, id: 'chosen' }], steps: [] } as unknown as AgentRun
+  expect(shouldPlanVoiceOver(run)).toBe(true)
+  planVoiceOver(run, [model])
+  expect(run.voiceOver).toMatchObject({ sampleId: 'chosen', previewOnly: false })
+  expect(run.voiceOver?.videoModel).toBeUndefined()
+  const sample = { ...voice, dataUrl: 'data:audio/wav;base64,UklGRg==' }
+  const request = prepareTool(run.steps[0], model, [sample])
+  expect(request.body).toEqual({
+    model: model.model, mode: 'voice_clone', referenceAudioData: sample.dataUrl, referenceAudioName: '1.mp3', text: '怎么做视频？我们今天讨论 9:16 的画面。',
+  })
+  expect(() => prepareTool(run.steps[0], model, [])).toThrow(/参考/)
+  run.prompt = '可以克隆 @音频1 的音色吗？'
+  expect(shouldPlanVoiceOver(run)).toBe(false)
+  run.prompt = '使用原声，不要克隆音色'
+  expect(shouldPlanVoiceOver(run)).toBe(false)
+})
+
+it('splits a long script at pauses without dropping repeated phrases or splitting surrogate pairs', () => {
+  const text = '开场白。'.repeat(15) + '大家好，今天的主题是海洋。'.repeat(123) + '🌊'.repeat(302)
+  const parts = narrationParts(text)
+  expect(parts[0].length).toBeLessThanOrEqual(64)
+  expect(parts.every(p => p.length > 0 && p.length <= 320 && !/[\uD800-\uDBFF]$/.test(p))).toBe(true)
+  expect(parts.join('')).toBe(text)
+})
+
+it('limits the reference to the disclosed first 30 seconds and rejects a changed sample on resume', async () => {
+  vi.stubGlobal('OfflineAudioContext', class {
+    async decodeAudioData() {
+      const data = new Float32Array(31 * 24000)
+      return { numberOfChannels: 1, sampleRate: 24000, length: data.length, getChannelData: () => data }
+    }
+  })
+  const run = { references: [{ ...voice }], voiceOver: { sampleId: voice.id } } as unknown as AgentRun
+  const signal = new AbortController().signal
+  const sample = await prepareVoiceSample(run, 'token', signal)
+  expect(atob(sample.dataUrl.split(',')[1]).length).toBe(44 + 30 * 24000 * 2)
+  run.references[0].dataUrl = 'data:audio/mpeg;base64,QUJDRA=='
+  await expect(prepareVoiceSample(run, 'token', signal)).rejects.toThrow(/音色参考已改变/)
 })

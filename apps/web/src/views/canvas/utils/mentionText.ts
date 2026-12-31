@@ -3,11 +3,11 @@
 export const mentionBoundary = '\u2060'
 
 export function plainMentionText(text: string) {
-  return text.replace(/(@(?:图片?|视频|音频|文本|便签)\d+)\u2060(?=\d)/g, '$1 ')
+  return text.replace(/(@(?:图片?|视频|音频|文本|便签|3D)\d+)\u2060(?=\d)/g, '$1 ')
 }
 
 function join(left: string, right: string) {
-  return /^\d/.test(right) && /@(?:图片?|视频|音频|文本|便签)\d+$/.test(left)
+  return /^\d/.test(right) && /@(?:图片?|视频|音频|文本|便签|3D)\d+$/.test(left)
     ? left + mentionBoundary + right
     : left + right
 }

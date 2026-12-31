@@ -12,7 +12,7 @@ export async function agentFetch(path: string, token: string, options: RequestIn
   })
   if (!response.ok) {
     const error = await response.json().catch(() => null)
-    throw new Error(String(error?.message || `请求失败（${response.status}）`).slice(0, 500))
+    throw Object.assign(new Error(String(error?.message || `请求失败（${response.status}）`).slice(0, 500)), { status: response.status })
   }
   return response
 }
@@ -24,7 +24,7 @@ export async function agentJson(path: string, token: string, body?: unknown, sig
   })
   const json = await response.json()
   if (json.success === false || Number(json.code) >= 400)
-    throw new Error(String(json.message || '请求未成功').slice(0, 500))
+    throw Object.assign(new Error(String(json.message || '请求未成功').slice(0, 500)), { status: Number(json.code) })
   return json.data ?? json
 }
 const MAX_CHAT_RECORD_BYTES = 2_000_000

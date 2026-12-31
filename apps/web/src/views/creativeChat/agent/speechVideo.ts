@@ -1,6 +1,6 @@
 import { encodeMonoWave } from '@/views/audio/transcriptionWave'
 import { modelSettings, safeMediaUrl, videoAudioLimit } from '../generation'
-import { promptMentions, speechPromptText } from './referenceMentions'
+import { promptMentions, speechPromptText, usesReferenceVoice } from './referenceMentions'
 import { agentJson } from './api'
 import { audioDataUrl, MAX_SPEECH_BYTES, recordingFile, resolveReferenceAudio } from './assetReferences'
 import { MAX_SPEECH_MS, sentenceBreaks, speechCuts } from './speechCuts'
@@ -51,9 +51,13 @@ export function speechRequest(session: AgentSession, run: AgentRun) {
   const previous = session.runs[session.runs.findIndex(item => item.id === run.id) - 1]
   const prompt = run.prompt
   if (/(?:不|别|无需|不要)(?:使用|用|保留|按|沿用)?原声|仅用音色|只用音色|只(?:需要|需|要)?转(?:录|写|文字)/.test(prompt)) return
+  if (usesReferenceVoice(run)) return
   const raw = /按(?:原)?音频原样|(?:保留|沿用|使用|用|按)原声|原声口播|自动分段/.test(prompt)
   const talking = /口播|对口型|口型同步|演讲视频/
-  const follow = raw && /口播|视频|对口型/.test(previous?.prompt || '')
+  // A corrected draft is a fresh request. Don't append the rejected instructions
+  // or silently bring back a recording the user removed.
+  const follow = raw && previous?.state !== 'failed' && previous?.state !== 'cancelled'
+    && /口播|视频|对口型/.test(previous?.prompt || '')
   if (!talking.test(prompt) && !(raw && /视频/.test(prompt)) && !follow) return
   const selected = (kind: 'audio' | 'image') => {
     const current = run.references.filter(asset => asset.kind === kind)
@@ -157,14 +161,14 @@ function timing(ends: number[], index: number, durations: string[]) {
   return { duration, title: `第 ${index + 1} 段 · ${clock(start)} – ${clock(end)}` }
 }
 
-export function planSpeech(run: AgentRun, request: NonNullable<ReturnType<typeof speechRequest>>,
+export function planSpeech(run: AgentRun, request: { images: AgentAsset[]; voices: AgentAsset[]; context: string },
   source: Source, model: AgentModel, models: AgentModel[], roles: SpeechImageRole[]) {
   const maxMs = videoAudioLimit(model.config!) * 1000
   const { images, context } = request
   const options = modelSettings(model.config)
   const total = Math.round(source.samples.length * 1000 / sampleRate)
   const ends = speechCuts(source.samples, sampleRate, maxMs, source.boundaries)
-  if (total < 2000) throw new Error('口播录音不能短于 2 秒，请更换录音。')
+  if (total < 2000) throw new Error(run.voiceOver ? '合成的配音不足 2 秒，请加长朗读文案。' : '口播录音不能短于 2 秒，请更换录音。')
   const ratio = [...context.matchAll(/\b(16|9|1|3|4|21)\s*[:：]\s*(16|9|1|3|4)\b/g)].map(m => m[1] + ':' + m[2]).at(-1)
     || (/竖屏|竖版/.test(context) ? '9:16' : '16:9')
   const resolution = context.match(/\b(480|720|1080)p/i)?.[0]?.toLowerCase() || options.resolutions[0]
@@ -197,7 +201,7 @@ export function planSpeech(run: AgentRun, request: NonNullable<ReturnType<typeof
     : undefined
   const audioIds = request.voices.map(asset => asset.id)
   run.speech = { audioId: source.audio.id, audioIds, digest: source.digest, ends, maxMs }
-  if (audioIds.length > 1) run.messages.push(`按以下顺序连续播放 ${audioIds.length} 段原声，保留各段停顿。\n${request.voices.map(asset => asset.name).join(' → ')}`)
+  if (audioIds.length > 1 && !run.voiceOver) run.messages.push(`按以下顺序连续播放 ${audioIds.length} 段原声，保留各段停顿。\n${request.voices.map(asset => asset.name).join(' → ')}`)
   if (transcriber) run.steps.push({
     tool: 'transcribe_audio', id: 'speech-asr', title: '识别句子并微调切点', model: transcriber.model,
     assetIds: [source.audio.id], prompt: '转录口播录音，辅助判断句子边界', parameters: {}, state: 'planned', inputSteps: [], outputs: [],
@@ -205,7 +209,7 @@ export function planSpeech(run: AgentRun, request: NonNullable<ReturnType<typeof
   run.steps.push(...videos)
   const plan = count === 1 ? '一次生成即可。'
     : `已按停顿规划为 ${count} 段。${transcriber ? '确认后会先识别语句，微调切点。' : ''}每段沿用原人物图，后续片段用上一段尾帧作为起始画面参考。`
-  run.messages.push(`录音约 ${speechSeconds(ends)} 秒，${plan}合成时会比对发音和停顿，调整画面节奏，保留完整原声。`)
+  run.messages.push(`${run.voiceOver ? '配音' : '录音'}约 ${speechSeconds(ends)} 秒，${plan}合成时会比对发音和停顿，调整画面节奏，保留完整${run.voiceOver ? '配音' : '原声'}。`)
 }
 
 export function refineSpeech(run: AgentRun, model: AgentModel, source: Source) {

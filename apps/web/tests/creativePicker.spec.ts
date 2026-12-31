@@ -1,26 +1,30 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, expect, it, vi } from 'vitest'
+import { reactive } from 'vue'
+import { ss } from '@/utils/storage'
 import { agentJson } from '@/views/creativeChat/agent/api'
 import CreationPicker from '@/views/creativeChat/agent/CreationPicker.vue'
 import type { AgentAsset, AgentSession } from '@/views/creativeChat/agent/types'
 
 vi.mock('@/views/creativeChat/agent/api', () => ({ agentJson: vi.fn() }))
-vi.mock('@/store', () => ({
-  useAuthStore: () => ({
-    token: `header.${btoa(JSON.stringify({ id: 7, exp: 4102444800 }))}.signature`,
-    userInfo: { km: {} },
-  }),
-}))
+const tokenFor = (id: number, tag = 'initial') => 'header.' + btoa(JSON.stringify({ id, km: true, exp: 4102444800 })) + '.' + tag
+const auth = reactive({ token: tokenFor(7), userInfo: { km: {}, id: 7 }, setLoginDialog: vi.fn() })
+vi.mock('@/store', () => ({ useAuthStore: () => auth }))
 enableAutoUnmount(afterEach)
-afterEach(() => vi.resetAllMocks())
+afterEach(() => {
+  vi.resetAllMocks()
+  auth.token = tokenFor(7)
+  ss.remove('SECRET_TOKEN')
+  ss.remove('loginRedirect')
+})
 
 const image = { id: 'original', kind: 'image' as const, name: '海报', url: 'https://example.com/image.png' }
 const video = { id: 2, status: 'completed', video_url: 'https://example.com/clip.mp4', user_prompt: '演讲' }
 const text = { id: 'script', kind: 'text', name: '文案', text: '欢迎' }
 const sessions = [{ runs: [{ createdAt: 100, references: [image], steps: [{ state: 'completed', outputs: [text] }] }] }] as AgentSession[]
-function picker(references: AgentAsset[] = []) {
+function picker(references: AgentAsset[] = [], replaceAudio = false, onlyKind?: 'image') {
   return mount(CreationPicker, {
-    props: { sessions, references },
+    props: { sessions, references, replaceAudio, onlyKind },
     global: { stubs: { Modal: { props: ['show'], template: '<div v-if="show"><slot /></div>' } } },
   })
 }
@@ -65,4 +69,79 @@ it('keeps working when one source fails, retries and pages past failed tasks wit
   expect(view.find('button[aria-label="海报"]').exists()).toBe(true)
   expect(view.find('button[aria-label="文案"]').exists()).toBe(false)
   expect(view.find('.load-more').exists()).toBe(false)
+})
+
+it('accepts exactly one replacement recording even if every attachment slot is used', async () => {
+  vi.mocked(agentJson).mockResolvedValue({ rows: [1, 2].map(id => ({
+    id, status: 2, text: '录音' + id, audioUrl: 'https://example.org/' + id + '.mp3',
+  })) })
+  const view = picker(Array(8).fill(image), true)
+  await flushPromises()
+  expect(vi.mocked(agentJson).mock.calls.map(([path]) => path)).toEqual(['/audio/generations?page=1&size=20'])
+  expect(view.find('[data-kind="image"]').exists()).toBe(false)
+  await view.get('button[aria-label="录音1"]').trigger('click')
+  expect(view.get('button[aria-label="录音2"]').attributes('disabled')).toBeDefined()
+  expect(view.get('.confirm').text()).toBe('替换录音')
+  await view.get('.confirm').trigger('click')
+  expect(view.emitted('confirm')).toMatchObject([[[{ kind: 'audio', name: '录音1' }]]])
+})
+
+it('offers the complete original recording as audio for a speech, without adding its filename as a script', async () => {
+  const audioUrl = '/api/audio/media/7_full.wav?exp=4102444800&sig=test'
+  vi.mocked(agentJson).mockImplementation(async path => ({ rows: path.startsWith('/audio/generations') ? [
+    { id: 55, userId: 7, mode: 'recording', status: 2, audioUrl, text: '演讲原声.wav', model: 'upload' },
+    { id: 56, userId: 8, mode: 'recording', status: 2, audioUrl, text: '其他账号.wav' },
+  ] : [] }))
+  const view = picker()
+  await flushPromises()
+  await view.get('[data-kind="audio"]').trigger('click')
+  expect(view.find('button[aria-label="其他账号.wav"]').exists()).toBe(false)
+  await view.get('button[aria-label="演讲原声.wav"]').trigger('click')
+  await view.get('.confirm').trigger('click')
+  expect(view.emitted('confirm')?.[0][0]).toMatchObject([{ kind: 'audio', audioGenerationId: 55, url: location.origin + audioUrl }])
+})
+
+it('offers login for an expired image session and reloads the same picker after sign-in', async () => {
+  vi.mocked(agentJson).mockRejectedValueOnce(Object.assign(new Error('unauthorized'), { status: 401 }))
+    .mockResolvedValue({ rows: [{ status: 3, imgUrl: image.url, title: image.name }] })
+  const view = picker([], false, 'image')
+  await flushPromises()
+  expect(view.get('[role=alert]').text()).toContain('登录已失效')
+  await view.get('[role=alert] button').trigger('click')
+  expect(auth.setLoginDialog).toHaveBeenCalledWith(true)
+  auth.token = tokenFor(7, 'renewed')
+  await flushPromises()
+  expect(view.find('[role=alert]').exists()).toBe(false)
+  expect(view.find('[aria-label=海报]').exists()).toBe(true)
+  expect(vi.mocked(agentJson).mock.calls[1][1]).toBe(auth.token)
+})
+
+it('uses a renewed KM session from the same account, never another account', async () => {
+  vi.mocked(agentJson).mockResolvedValue({ rows: [] })
+  ss.set('SECRET_TOKEN', tokenFor(8, 'wrong'))
+  const view = picker([], false, 'image')
+  await flushPromises()
+  expect(vi.mocked(agentJson).mock.calls[0][1]).toBe(tokenFor(7))
+  view.unmount()
+  ss.set('SECRET_TOKEN', tokenFor(7, 'renewed'))
+  picker([], false, 'image')
+  await flushPromises()
+  expect(vi.mocked(agentJson).mock.calls[1][1]).toBe(tokenFor(7, 'renewed'))
+})
+
+it('shows a retry and HTTP status instead of a login action on upstream failures', async () => {
+  vi.mocked(agentJson).mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 502 }))
+  const view = picker([], false, 'image')
+  await flushPromises()
+  expect(view.get('[role=alert]').text()).toContain('502')
+  expect(view.get('[role=alert] button').text()).toBe('重试')
+  expect(auth.setLoginDialog).not.toHaveBeenCalled()
+})
+
+it.each([200, 401])('keeps a session error code from an HTTP %s response', async status => {
+  const api = await vi.importActual<typeof import('@/views/creativeChat/agent/api')>('@/views/creativeChat/agent/api')
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 401, success: false, message: '登录过期' }, { status })))
+  try {
+    await expect(api.agentJson('/midjourney/drawList', 'expired')).rejects.toMatchObject({ status: 401 })
+  } finally { vi.unstubAllGlobals() }
 })

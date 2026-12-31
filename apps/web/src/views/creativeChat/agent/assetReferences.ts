@@ -53,6 +53,30 @@ export function referenceKey(asset: AgentAsset) {
   return asset.kind + ':' + (url || asset.text || asset.id)
 }
 
+// Public tracks have no local expiry. Only refresh links issued by our own media endpoint.
+export function privateAudioExpiry(url?: string) {
+  if (!url?.startsWith(location.origin + '/api/audio/media/')) return Infinity
+  return Number(new URL(url).searchParams.get('exp')) * 1000 || 0
+}
+
+export async function renewAudioLink(asset: AgentAsset, token: string, signal: AbortSignal) {
+  const id = Number(asset.audioGenerationId)
+  const source = audioResultUrl(asset.url)
+  if (!Number.isSafeInteger(id) || id < 1 || !Number.isFinite(privateAudioExpiry(source)))
+    throw new Error('音频链接已过期，请从我的创作重新选择')
+  const row = await agentJson(`/audio/generations/${id}`, token, undefined, signal)
+  const outputs = row?.resultMetadata?.outputs
+  const urls = [row?.audioUrl, ...(Array.isArray(outputs) ? outputs.map(item => item?.audioUrl) : [])]
+  // A multi-track generation can return several files. Never fall back to a different track.
+  const path = new URL(source).pathname
+  const refreshed = urls.map(audioResultUrl).find(url => {
+    const expiry = privateAudioExpiry(url)
+    return Number.isFinite(expiry) && expiry > Date.now() + 5000 && new URL(url).pathname === path
+  })
+  if (!refreshed) throw new Error('音频链接已失效，请从我的创作重新选择')
+  return refreshed
+}
+
 // Download private recordings only for a tool that needs the bytes. Never pass a signed URL to a model.
 export async function resolveReferenceAudio(asset: AgentAsset, signal: AbortSignal, token: string, limit = maxAudioBytes): Promise<AgentAsset> {
   if (asset.kind !== 'audio' || asset.dataUrl) return asset
@@ -63,19 +87,9 @@ export async function resolveReferenceAudio(asset: AgentAsset, signal: AbortSign
     return { ...asset, dataUrl }
   }
   if (!asset.url) return asset
-  let url = audioResultUrl(asset.url)
-  if (!url) throw new Error('音频地址不可用')
-  const current = new URL(url)
-  if (current.pathname.startsWith('/api/audio/media/') && Number(current.searchParams.get('exp')) * 1000 <= Date.now() + 5000) {
-    const id = Number(asset.audioGenerationId)
-    if (!Number.isSafeInteger(id) || id < 1) throw new Error('音频链接已过期，请从我的创作重新选择')
-    const row = await agentJson(`/audio/generations/${id}`, token, undefined, signal)
-    const outputs = row.resultMetadata?.outputs
-    const urls = [row.audioUrl, ...(Array.isArray(outputs) ? outputs.map(item => item?.audioUrl) : [])]
-    const refreshed = urls.map(audioResultUrl).find(item => item && new URL(item).pathname === current.pathname)
-    if (!refreshed) throw new Error('音频链接已失效，请从我的创作重新选择')
-    url = refreshed
-  }
+  const source = audioResultUrl(asset.url)
+  if (!source) throw new Error('音频地址不可用')
+  const url = privateAudioExpiry(source) <= Date.now() + 5000 ? await renewAudioLink(asset, token, signal) : source
   const response = await fetch(previewMediaUrl(url) || url, {
     credentials: 'omit',
     referrerPolicy: 'no-referrer',

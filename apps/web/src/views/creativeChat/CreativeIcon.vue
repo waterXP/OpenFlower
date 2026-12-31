@@ -3,6 +3,12 @@ import { computed } from 'vue'
 const props = defineProps<{ icon: string }>()
 // Local outlines keep core controls visible without an external icon service.
 const paths: Record<string, string> = {
+  person: 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2zM16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
+  document: 'M13 2H5v20h14V8zM13 2v6h6M9 12h6m-6 4h4',
+  wave: 'M2 10v4m5-9v14M12 2v20m5-15v10m5-7v4',
+  sliders: 'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z',
+  'chevron-right': 'm9 6 6 6-6 6',
+  'arrow-right': 'M4 12h16m-6-6 6 6-6 6',
   upload: 'M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5',
   folder: 'M3 5h7l2 3h9v12H3z',
   play: 'M7 4l12 8-12 8z',

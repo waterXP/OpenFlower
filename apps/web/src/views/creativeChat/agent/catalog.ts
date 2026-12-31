@@ -2,7 +2,7 @@ import { fetchModelDisplayConfig, fetchAudioModels, type AudioModelConfig } from
 import { musicFeatures } from '@/constants/musicFeatures'
 import { isEnabled, modelSettings } from '../generation'
 import { canvasAgentVideoUnavailableReason } from '../../canvas/agent/canvasAgentVideo'
-import type { AgentModel, ToolName } from './types'
+import { REFERENCE_VOICE_MODEL, type AgentModel, type ToolName } from './types'
 
 export function choosePlanner(choices: { value: string }[], current: string, km: boolean) {
   if (choices.some(({ value }) => value === current)) return current
@@ -20,7 +20,7 @@ export async function loadAgentCatalog(
   const scenes = ['chat', 'image', 'video'] as const
   const responses = await Promise.allSettled([
     ...scenes.map(fetchModelDisplayConfig),
-    km ? fetchAudioModels('asr') : fetchAudioModels(),
+    fetchAudioModels(),
   ])
   const models: AgentModel[] = [],
     errors: string[] = []
@@ -33,7 +33,12 @@ export async function loadAgentCatalog(
     for (const row of result.value.data || []) {
       if (!isEnabled(row.enabled) || !isEnabled(row.visible)) continue
       const audio = index === 3 ? row as AudioModelConfig : undefined
-      if (audio && km && (audio.billingSource !== 'ai_paas' || audio.mode !== 'asr' || audio.model !== 'muse-voice-transcribe-1.0')) continue
+      if (audio && km) {
+        const supported = (audio.mode === 'asr' && audio.model === 'muse-voice-transcribe-1.0')
+          || (audio.mode === 'tts' && audio.model === 'seed-tts-2.0' && audio.capabilities?.voices?.length)
+          || (audio.mode === 'voice_clone' && audio.model === REFERENCE_VOICE_MODEL && audio.capabilities?.supportsReferenceAudio)
+        if (audio.billingSource !== 'ai_paas' || !supported) continue
+      }
       const tool: ToolName =
         index === 0
           ? 'create_text'

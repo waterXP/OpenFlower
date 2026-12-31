@@ -5,6 +5,8 @@ import { computed, h, nextTick, onMounted, ref, watch } from 'vue'
 import { NDropdown, NSelect } from 'naive-ui'
 import { v4 as newId } from 'uuid'
 import { useAuthStore } from '@/store'
+import SpeechSetupDialog from './SpeechSetupDialog.vue'
+import { briefPrompt, designingSpeaker, speechQuestion } from './speechBrief'
 import SpeechImageQuestion from './SpeechImageQuestion.vue'
 import CreationPicker from './CreationPicker.vue'
 import { transcriptionWave } from '@/views/audio/transcriptionWave'
@@ -18,11 +20,15 @@ import AgentArtifact from './AgentArtifact.vue'
 import { modelDisplayName } from '@/utils/modelDisplayName'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
 import { choosePlanner, loadAgentCatalog } from './catalog'
-import { useReferenceMentions } from './useReferenceMentions'
-import { referenceMentions } from './referenceMentions'
+import { plainMentionText } from '@/views/canvas/utils/mentionText'
+import { setCaretByTextOffset } from '@/views/canvas/utils/promptEditor'
+import { useReferenceMentions, vRunPrompt } from './useReferenceMentions'
+import { referenceMentions, scriptMarker, usesReferenceVoice } from './referenceMentions'
+import { writingVoiceScript } from './voiceOver'
 import { canChangePlanner, useCreativeAgent, type PreviewAction } from './useCreativeAgent'
-import { canRejoinSpeech, speechRetry, speechSeconds } from './speechVideo'
-import { TOOL_LABELS, type AgentAsset, type AgentModel, type AgentRun, type AgentStep } from './types'
+import { canRejoinSpeech, speechRequest, speechRetry, speechSeconds } from './speechVideo'
+import { useSpeechNotices, useSpeechProgress } from './speechProgress'
+import { TOOL_LABELS, type AgentAsset, type AgentModel, type AgentRun, type AgentStep, type SpeechSubmission } from './types'
 import '../creativeChat.css'
 import './agent.css'
 const auth = useAuthStore()
@@ -37,6 +43,7 @@ const agent = useCreativeAgent({
   refreshBalance: () => auth.getUserInfo(),
 })
 const { sessions, activeId, activeSession, busy, runningId, loading, storageError } = agent
+const notices = useSpeechNotices(() => activeSession.value?.runs || [], () => auth.token || '', () => runningId.value)
 const planner = ref(''),
   pinnedModel = ref(''),
   prompt = ref(''),
@@ -49,10 +56,10 @@ const sidebarOpen = ref(false),
   search = ref(''),
   timeline = ref<HTMLElement>(),
   conversation = ref<HTMLElement>(),
-  input = ref<HTMLTextAreaElement>(),
+  input = ref<HTMLDivElement | null>(null),
   fileInput = ref<HTMLInputElement>()
 const mentions = useReferenceMentions(input, prompt, references)
-const { range: mentionRange, items: mentionItems, options: mentionOptions,
+const { editor, range: mentionRange, items: mentionItems, options: mentionOptions,
   active: activeMention, activeId: activeMentionId } = mentions
 const following = ref(true)
 const chatModels = computed(() =>
@@ -89,15 +96,118 @@ const filteredSessions = computed(() =>
 const pending = computed(() =>
   activeSession.value?.runs.find((run) => ['planning', 'review', 'running', 'paused'].includes(run.state)),
 )
+const { activity, elapsed } = useSpeechProgress(() => pending.value?.id === runningId.value ? pending.value : undefined)
+const speechDialog = ref<{ initial: SpeechSubmission; run?: AgentRun; focus?: string }>()
+const dialogError = ref('')
+const submittingSetup = ref(false)
+const waiting = computed(() => {
+  const run = pending.value
+  return run?.brief && run.state === 'review' && !run.steps.length ? run : undefined
+})
+const question = computed(() => {
+  const run = waiting.value
+  return run?.brief && speechQuestion(run.brief, run.references, models.value)
+})
+
+function openSpeech(run?: AgentRun) {
+  if (busy.value || uploading.value) return
+  mentions.close()
+  dialogError.value = ''
+  if (run?.brief) {
+    const brief = { ...run.brief }
+    if (run.voiceOver?.draft?.text) {
+      brief.content = 'text'
+      brief.text = run.voiceOver.draft.text
+    }
+    speechDialog.value = {
+      run, initial: { brief, references: run.references },
+      focus: run === waiting.value ? question.value?.field : undefined,
+    }
+    return
+  }
+  const assets = references.value
+  const images = assets.filter(a => a.kind === 'image')
+  const script = assets.find(a => a.kind === 'text')
+  const original = assets.some(a => a.kind === 'audio') && !script
+  const text = plainMentionText(prompt.value).trim()
+  if ((assets.some(a => !['image', 'audio', 'text'].includes(a.kind)) || images.length > 2 ||
+      assets.filter(a => a.kind === 'text').length > 1 || (script && assets.filter(a => a.kind === 'audio').length > 1))
+      && !window.confirm('这份草稿有口播表单无法使用的素材。继续后只保留表单中选中的内容，确定打开吗？')) return
+  speechDialog.value = { initial: {
+    brief: {
+      mode: original ? 'original' : 'script', content: script ? 'text' : 'topic',
+      text: script?.text || (original ? '' : text), direction: original || script ? text : '',
+      speakerId: images[0]?.id, backgroundId: images[1]?.id,
+    },
+    references: assets,
+  } }
+}
+
+async function submitSpeech(data: SpeechSubmission, run?: AgentRun) {
+  if (!userId()) { auth.setLoginDialog(true); return }
+  if (busy.value || submittingSetup.value || loading.value || uploading.value) return
+  const session = activeSession.value
+  submittingSetup.value = true
+  following.value = true
+  error.value = dialogError.value = ''
+  try {
+    if (run && run === waiting.value) {
+      await agent.resume(run, undefined, data)
+      if (session !== activeSession.value) return
+    } else {
+      if (!planner.value) throw new Error(catalogError.value || '请先选择可用的对话模型。')
+      if (run && (run.state === 'paused' || run.state === 'review')) {
+        await agent.finish(run)
+        if (session !== activeSession.value || pending.value) return
+      }
+      if (!await agent.send(briefPrompt(data), planner.value, data.references, true, '', data.brief)) return
+    }
+    speechDialog.value = undefined
+    prompt.value = ''
+    references.value = []
+    await nextTick()
+    scrollToBottom()
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : '暂时无法继续口播创作'
+    if (speechDialog.value) dialogError.value = message
+    else error.value = message
+  } finally {
+    submittingSetup.value = false
+  }
+}
+
+function answerSpeech(run: AgentRun, text: string, items: AgentAsset[]) {
+  if (!run.brief || !question.value) return openSpeech(run)
+  const brief = { ...run.brief }
+  const field = question.value.field
+  const images = items.filter(a => a.kind === 'image')
+  const audio = items.filter(a => a.kind === 'audio')
+  const script = items.find(a => a.kind === 'text')
+  if (images.length > 1 || (images.length && brief.speakerId) || (script && field !== 'text') ||
+      (audio.length && brief.mode !== 'original' && field !== 'voice') ||
+      items.length !== images.length + audio.length + Number(!!script) || (field === 'voice' && audio.length > 1)) {
+    error.value = '请在口播表单中分别指定讲者、背景和声音的用途。'
+    return
+  }
+  if (images[0]) brief.speakerId = images[0].id
+  if (field === 'text') {
+    if (script) brief.content = 'text'
+    brief.text = script?.text || text
+  } else if (field === 'speaker' && !brief.speakerId) brief.character = text
+  else if ((field === 'audio' || field === 'voice') && !audio.length) return openSpeech(run)
+  const references = [...run.references, ...images, ...audio]
+  return submitSpeech({ brief, references }, run)
+}
+
 const canSend = computed(
   () =>
-    !!prompt.value.trim() &&
+    (!!prompt.value.trim() || (!!waiting.value && !!references.value.length)) &&
     !!planner.value &&
     !busy.value &&
     !loading.value &&
     !uploading.value &&
     !catalogLoading.value &&
-    !pending.value,
+    (!pending.value || !!waiting.value),
 )
 const outputCount = computed(
   () => activeSession.value?.runs.flatMap(run => run.speech ? [run.speech.output || run.speech.preview].filter(Boolean) : run.steps.flatMap(step => step.outputs)).length || 0,
@@ -120,8 +230,9 @@ const starters = [
   {
     icon: 'microphone',
     title: '制作口播视频',
-    desc: '多段原声自动拼接，最长 15 分钟',
-    prompt: '请根据我提供的人物图和口播内容制作单人口播视频。讲者全程出镜，正视镜头，表情和手势自然，保持机位和背景不变，不穿插其他画面。缺少素材时请先向我确认。',
+    desc: '文稿配音或直接使用原声',
+    speech: true,
+    prompt: '',
   },
   {
     icon: 'flower',
@@ -139,7 +250,7 @@ const starters = [
 const runLabel = (run: AgentRun) =>
   ({
     planning: '正在理解与规划',
-    review: run.imageQuestion ? '等待你确认图片用途' : '等待你确认方案',
+    review: run === waiting.value ? '等你补充' : run.imageQuestion ? '等待你确认图片用途' : '等待你确认方案',
     running: '正在创作',
     paused: '已暂停',
     completed: runningId.value === run.id && canRejoinSpeech(run) ? '正在重新合成' : '本轮完成',
@@ -148,15 +259,31 @@ const runLabel = (run: AgentRun) =>
     uncertain: '提交结果待核对',
     limited: '已达到本轮执行上限',
   })[run.state]
-const stepLabel = (step: AgentStep) =>
-  ({
-    planned: '待执行',
+function stepStatus(run: AgentRun, step: AgentStep) {
+  const notice = notices.value[run.id]
+  if (notice?.step === step) return notice.status || 'interrupted'
+  if (step.state === 'running' && run.state !== 'running') return 'interrupted'
+  return step.state
+}
+function stepLabel(run: AgentRun, step: AgentStep) {
+  const notice = notices.value[run.id]
+  if (notice?.step === step) return notice.label
+  if (activity.value?.step === step) {
+    if (step.state === 'planned') return '准备中'
+    if (step.tool === 'synthesize_speech') return '配音中'
+    if (step.tool === 'create_text') return '撰写中'
+    if (step.tool === 'transcribe_audio') return '识别中'
+  }
+  return {
+    planned: notice ? '未提交' : run.state === 'cancelled' ? '未执行' : '待执行',
     submitting: '正在提交',
     running: `生成中${step.progress ? ` · ${step.progress}%` : ''}`,
     completed: '已完成',
     failed: '未完成',
     uncertain: '待核对',
-  })[step.state]
+    interrupted: run.state === 'cancelled' ? '已停止跟踪' : '待核对',
+  }[stepStatus(run, step)]
+}
 const historyPath = (step: AgentStep) =>
   ({
     create_text: '/chat',
@@ -190,7 +317,37 @@ async function loadModels() {
 function chooseStarter(value: string) {
   mentions.close()
   prompt.value = value
-  input.value?.focus()
+  nextTick(() => {
+    input.value?.focus()
+    setCaretByTextOffset(input.value, prompt.value.length)
+  })
+}
+
+async function reedit(run: AgentRun) {
+  const session = activeSession.value
+  if (!session || uploading.value || busy.value || (pending.value && pending.value !== run)) return
+  if ((prompt.value.trim() || references.value.length) && !window.confirm('用这次创作的内容和素材替换当前草稿？')) return
+  if (run.brief) return openSpeech(run)
+  if (run.state === 'paused' || run.state === 'review') {
+    await finish(run)
+    if (pending.value || session !== activeSession.value || busy.value) return
+  }
+  // A short follow-up like “16:9，按原声” may have used the previous turn's materials.
+  const inherited = !run.references.length && speechRequest(session, run)
+  const previous = session.runs[session.runs.indexOf(run) - 1]
+  const assets = inherited && previous ? previous.references : run.references
+  references.value = assets.map(asset => ({ ...asset }))
+  review.value = !!run.review
+  if (chatModels.value.some(model => model.value === run.model)) planner.value = run.model
+  pinnedModel.value = models.value.find(model => model.key === run.pinnedModel && !model.disabledReason)?.key || ''
+  error.value = run.pinnedModel && !pinnedModel.value ? '原创作模型已不可用，请重新选择模型。' : ''
+  const draft = run.voiceOver?.draft
+  if (draft?.text) {
+    const editable = run.prompt.split(scriptMarker, 1)[0].trimEnd() + '\n\n文案：' + draft.text.trim()
+    if (editable.length <= 8000) return chooseStarter(editable)
+    if (references.value.length < MAX_REFERENCES) references.value.push({ ...draft })
+  }
+  chooseStarter(inherited && inherited.context.length <= 8000 ? inherited.context : run.prompt)
 }
 function selectSession(id: string) {
   agent.selectSession(id)
@@ -203,27 +360,31 @@ function newSession() {
   input.value?.focus()
 }
 const showCreations = ref(false)
+const replaceId = ref<string>()
 const recordings = computed(() => references.value.filter(asset => asset.kind === 'audio'))
 function moveRecording(asset: AgentAsset, direction: number) {
   const target = recordings.value[recordings.value.indexOf(asset) + direction]
   if (!target) return
   const a = references.value.indexOf(asset), b = references.value.indexOf(target)
-  references.value.splice(a, 1, target)
-  references.value.splice(b, 1, asset)
+  const next = [...references.value]
+  next[a] = target
+  next[b] = asset
+  mentions.reorder(next)
 }
 const sourceMenu = [
   { key: 'upload', label: '本地上传', icon: () => h(Icon, { icon: 'upload' }) },
   { key: 'creations', label: '我的创作', icon: () => h(Icon, { icon: 'photo-spark' }) },
 ]
-function chooseSource(key: string) {
+function chooseSource(key: string, audioId?: string) {
   if (uploading.value) return
   if (!userId()) return auth.setLoginDialog(true)
-  if (references.value.length >= MAX_REFERENCES) {
+  if (!audioId && references.value.length >= MAX_REFERENCES) {
     error.value = '每轮最多添加 8 个参考素材'
     return
   }
   error.value = ''
-  if (key === 'upload') fileInput.value?.click()
+  replaceId.value = audioId
+  if (key === 'upload') nextTick(() => fileInput.value?.click())
   else if (key === 'creations') showCreations.value = true
 }
 function addReferences(items: AgentAsset[]) {
@@ -242,10 +403,18 @@ function addReferences(items: AgentAsset[]) {
   references.value.push(...additions)
   nextTick(() => input.value?.focus())
 }
+function replaceRecording(id: string, asset: AgentAsset) {
+  const index = references.value.findIndex(item => item.id === id && item.kind === 'audio')
+  if (index < 0 || asset.kind !== 'audio') return
+  references.value[index] = { ...asset }
+  nextTick(() => input.value?.focus())
+}
 function addCreations(items: AgentAsset[]) {
   if (!showCreations.value || !userId()) return
   showCreations.value = false
-  addReferences(items)
+  if (replaceId.value && items.length === 1) replaceRecording(replaceId.value, items[0])
+  else addReferences(items)
+  replaceId.value = undefined
 }
 async function send() {
   if (!userId()) {
@@ -253,7 +422,8 @@ async function send() {
     return
   }
   if (!canSend.value) return
-  const original = prompt.value,
+  if (waiting.value) return answerSpeech(waiting.value, plainMentionText(prompt.value).trim(), references.value)
+  const original = plainMentionText(prompt.value),
     sessionId = activeId.value
   error.value = ''
   following.value = true
@@ -273,19 +443,27 @@ async function send() {
 }
 function handleKey(event: KeyboardEvent) {
   if (mentions.keydown(event)) return
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
-    event.preventDefault()
-    void send()
-  }
+  if (event.key !== 'Enter') return editor.deleteChip(event)
+  if (event.shiftKey) return editor.lineBreak(event)
+  event.preventDefault()
+  void send()
 }
 function resumeLabel(run: AgentRun) {
+  if (designingSpeaker(run) && run.state === 'review') return '确认生成角色'
   if (speechRetry(run)) return '自动分段制作'
+  if (run.voiceOver && !run.speech && run.state === 'review') {
+    if (writingVoiceScript(run)) return '确认撰写口播稿'
+    if (run.brief?.voice && run.voiceOver.previewOnly) return '确认生成首段试听'
+    if (run.brief?.voice && run.steps.length === 1) return '确认生成配音'
+    if (run.voiceOver.previewOnly) return '确认授权并生成首段试听'
+    return run.steps.length === 1 ? '确认授权并生成配音' : '音色合适，继续配音'
+  }
   if (run.speech?.previewOnly) return '继续首段预览'
   if (run.speech?.ends.length === 1 && run.state === 'review') return '确认制作口播视频'
   if (run.speech?.preview && run.state === 'review') return `继续生成剩余 ${run.speech.ends.length - 1} 段并拼接`
   if (run.speech && run.state === 'review') return `确认生成 ${run.speech.ends.length} 段并拼接`
   if (readyToMerge(run)) return '继续合成成片'
-  if (run.speech) return '继续制作口播'
+  if (run.speech) return '继续'
   if (run.state === 'review') return '按方案开始创作'
   if (!canChangePlanner(run)) return '继续执行 / 查询结果'
   const selection = chatModels.value.find(model => model.value === planner.value)
@@ -306,7 +484,7 @@ async function finish(run: AgentRun) {
     error.value = cause instanceof Error ? cause.message : '暂时无法保存'
   }
 }
-async function upload(files: FileList | null) {
+async function upload(files: FileList | null, audioId?: string) {
   if (!files?.length || uploading.value) return
   if (!userId()) {
     auth.setLoginDialog(true)
@@ -318,10 +496,12 @@ async function upload(files: FileList | null) {
   uploading.value = true
   error.value = ''
   try {
-    if (files.length + references.value.length > MAX_REFERENCES) throw new Error('每轮最多添加 8 个参考素材')
+    if (audioId && files.length !== 1) throw new Error('请选择一份替换录音')
+    if (!audioId && files.length + references.value.length > MAX_REFERENCES) throw new Error('每轮最多添加 8 个参考素材')
     for (const file of Array.from(files)) {
       if (!current()) break
       const audio = /\.(mp3|wav)$/i.test(file.name) && (file.type.startsWith('audio/') || !file.type)
+      if (audioId && !audio) throw new Error('请选择 MP3 或 WAV 格式的替换录音')
       const kind = audio
         ? 'audio'
         : file.type.startsWith('image/')
@@ -349,12 +529,15 @@ async function upload(files: FileList | null) {
         if (!url) throw new Error('上传未返回可用地址')
         asset = { id: newId(), kind, name: file.name, url }
       }
-      if (current()) references.value.push(asset)
+      if (!current()) break
+      if (audioId) replaceRecording(audioId, asset)
+      else references.value.push(asset)
     }
   } catch (cause) {
     if (current()) error.value = cause instanceof Error ? cause.message : '上传未完成'
   } finally {
     uploading.value = false
+    replaceId.value = undefined
     if (fileInput.value) fileInput.value.value = ''
   }
 }
@@ -387,7 +570,9 @@ watch(
   },
 )
 watch(activeId, () => {
+  speechDialog.value = undefined
   showCreations.value = false
+  replaceId.value = undefined
   prompt.value = ''
   references.value = []
   error.value = ''
@@ -398,7 +583,9 @@ watch(
   () => auth.token,
   (token, previous) => {
     if (resolveCreativeUserId(token) !== resolveCreativeUserId(previous)) {
+      speechDialog.value = undefined
       showCreations.value = false
+      replaceId.value = undefined
       prompt.value = ''
       references.value = []
       planner.value = ''
@@ -477,7 +664,7 @@ onMounted(loadModels)
             ><span>3D</span>
           </div>
           <div class="ca-starters">
-            <button v-for="starter in starters" :key="starter.title" @click="chooseStarter(starter.prompt)">
+            <button v-for="starter in starters" :key="starter.title" @click="starter.speech ? openSpeech() : chooseStarter(starter.prompt)">
               <Icon :icon="starter.icon" /><strong>{{ starter.title }}</strong
               ><span>{{ starter.desc }}</span
               ><Icon icon="arrow-up-right" />
@@ -487,7 +674,7 @@ onMounted(loadModels)
         <div v-else ref="conversation" class="ca-conversation">
           <section v-for="run in activeSession?.runs" :key="run.id" class="ca-run" :data-run-state="run.state">
             <div class="ca-user">
-              <p>{{ run.prompt }}</p>
+              <p :key="run.prompt" v-run-prompt="run" />
               <div v-if="run.references.length" class="ca-user-refs">
                 <span v-for="{ asset, token } in referenceMentions(run.references)" :key="asset.id"
                   ><img v-if="asset.kind === 'image'" :src="previewMediaUrl(asset.url)" alt="" />{{ token }} {{ asset.name }}</span
@@ -499,25 +686,33 @@ onMounted(loadModels)
                 <img :src="previewMediaUrl(brandImage('robotAvatar', auth.globalConfig))" width="20" height="20" alt="" /><strong>{{ auth.siteName }}</strong
                 ><span :class="{ 'is-working': runningId === run.id }">{{ runLabel(run) }}</span>
               </div>
-              <p v-for="(message, index) in run.messages" :key="index" class="ca-message">{{ message }}</p>
+              <p v-for="(message, index) in activity?.run === run ? [] : run.messages" :key="index" class="ca-message">{{ message }}</p>
+              <template v-if="run.brief?.character && run.brief.speakerId && !run.speech?.output">
+                <a v-for="image in run.references.filter(a => a.id === run.brief?.speakerId)" :key="image.id"
+                  class="ca-speaker-preview" :href="previewMediaUrl(image.url)" target="_blank" rel="noopener noreferrer">
+                  <img :src="previewMediaUrl(image.url)" alt="生成的出镜角色" />查看出镜角色 ↗
+                </a>
+              </template>
               <p v-if="run.state === 'planning'" class="ca-thinking"><i />正在整理需求与下一步…</p>
               <div v-if="run.steps.length" class="ca-plan">
                 <div class="ca-plan-heading">
-                  <strong>{{ run.speech ? '原声口播 · ' + speechSeconds(run.speech.ends) + ' 秒' : '创作步骤' }}</strong
+                  <strong v-if="run.speech">{{ run.voiceOver ? '配音口播' : '原声口播' }} · {{ speechSeconds(run.speech.ends) }} 秒</strong>
+                  <strong v-else-if="writingVoiceScript(run)">口播稿创作</strong>
+                  <strong v-else>{{ run.brief?.voice && run.voiceOver ? '系统配音 · ' + run.brief.voice.name : run.voiceOver ? '参考音色配音' : '创作步骤' }}</strong
                   ><span
-                    >{{ run.steps.filter((step) => step.state === 'completed').length }} / {{ run.steps.length }}</span
+                    >{{ run.steps.filter((step) => stepStatus(run, step) === 'completed').length }} / {{ run.steps.length }}</span
                   >
                 </div>
-                <details v-for="(step, index) in run.steps" :key="step.id" class="ca-step" :data-state="step.state">
+                <details v-for="(step, index) in run.steps" :key="step.id" class="ca-step" :data-state="stepStatus(run, step)" :class="{ 'is-active': activity?.step === step }">
                   <summary>
                     <span class="ca-step-number"
-                      ><Icon v-if="step.state === 'completed'" icon="circle-check" /><template v-else>{{
+                      ><Icon v-if="activity?.step === step" class="ca-spinner" icon="loader-2" /><Icon v-else-if="stepStatus(run, step) === 'completed'" icon="circle-check" /><template v-else>{{
                         index + 1
                       }}</template></span
                     ><span class="ca-step-title"
                       ><strong>{{ step.title }}</strong
                       ><small>{{ TOOL_LABELS[step.tool] }} · {{ modelLabel(step.model, step.tool) }}</small></span
-                    ><span class="ca-step-status">{{ stepLabel(step) }}</span>
+                    ><span class="ca-step-status">{{ stepLabel(run, step) }}</span>
                   </summary>
                   <div class="ca-step-detail">
                     <p>{{ step.prompt }}</p>
@@ -552,10 +747,28 @@ onMounted(loadModels)
                 </details>
                 <div v-if="run.speech" class="ca-speech-merge">
                   <Icon icon="movie" />
-                  <span>校准画面节奏 · {{ run.speech.ends.length > 1 ? '自动拼接 · ' : '' }}保留完整原声</span>
+                  <span>校准画面节奏 · {{ run.speech.ends.length > 1 ? '自动拼接 · ' : '' }}保留完整{{ run.voiceOver ? '配音' : '原声' }}</span>
                   <small>{{ run.speech.output ? '已完成' : readyToMerge(run) && run.state === 'running' ? '正在合成…' : run.state === 'cancelled' ? '已取消' : '待合成' }}</small>
                 </div>
+                <div v-if="notices[run.id]" class="ca-interruption" :class="{ 'is-failed': notices[run.id].status === 'failed' }" role="status">
+                  <Icon icon="alert-circle" />
+                  <div>
+                    <strong>{{ notices[run.id].title }}</strong>
+                    <p>{{ notices[run.id].detail }}</p>
+                  </div>
+                </div>
               </div>
+              <details v-if="run.voiceOver?.draft" class="ca-narration" :open="!run.speech && run.steps[0]?.state === 'planned'">
+                <summary>口播稿{{ run.voiceOver.draft.model ? ' · ' + modelLabel(run.voiceOver.draft.model, 'create_text') : '' }}</summary>
+                <p class="ca-message">{{ run.voiceOver.draft.text }}</p>
+              </details>
+              <details v-if="run.voiceOver?.narration" class="ca-narration" :open="run.state === 'review' && !run.speech?.preview">
+                <summary>试听配音 · 共 {{ run.voiceOver.narration.length }} 段</summary>
+                <div class="ca-results">
+                  <AgentArtifact v-for="asset in run.voiceOver.narration" :key="asset.id" :asset="asset"
+                    :model-name="modelLabel(asset.model, 'synthesize_speech')" @reference="asset => addReferences([asset])" />
+                </div>
+              </details>
               <div v-if="run.speech?.output" class="ca-results">
                 <AgentArtifact :asset="run.speech.output" :model-name="modelLabel(run.speech.output.model, 'create_video')" @reference="asset => addReferences([asset])" />
               </div>
@@ -566,11 +779,16 @@ onMounted(loadModels)
                 <p v-if="step.previewText" class="ca-stream-text">{{ step.previewText }}</p>
                 <AgentArtifact v-for="asset in step.outputs" :key="asset.id" :asset="asset" :model-name="modelLabel(asset.model, step.tool)" @reference="asset => addReferences([asset])" />
               </div>
-              <p v-if="run.error" class="ca-run-error" role="status">{{ run.error }}</p>
+              <p v-if="run.error && run.error !== notices[run.id]?.detail" class="ca-run-error" role="status">{{ run.error }}</p>
               <div v-if="canRejoinSpeech(run)" class="ca-run-actions">
                 <button :disabled="busy || !!pending" title="沿用原声和已有片段，不重新调用生成模型" @click="resume(run, 'rejoin')">
                   {{ runningId === run.id ? '正在重新合成…' : '用首尾帧重新合成' }}
                 </button>
+              </div>
+              <div v-else-if="run === waiting" class="ca-run-actions">
+                <button class="ca-primary" :disabled="busy || uploading" @click="openSpeech(run)">{{ question?.title || '补充口播信息' }}</button>
+                <button v-if="question?.field === 'speaker'" :disabled="busy" @click="answerSpeech(run, '自然亲切的专业讲者，穿着简洁得体', [])">让 AI 设计角色</button>
+                <button :disabled="busy" @click="finish(run)">结束本轮</button>
               </div>
               <SpeechImageQuestion v-else-if="run.imageQuestion && run.state === 'review'" :images="run.imageQuestion" :busy="busy"
                 @confirm="roles => resume(run, { roles })" @cancel="finish(run)" />
@@ -580,20 +798,37 @@ onMounted(loadModels)
                   :disabled="busy" title="只处理已有首段，不调用视频生成模型" @click="resume(run, 'realign')">重新对齐首段原声</button>
                 <button class="ca-primary" :disabled="busy || !models.length || (canChangePlanner(run) && !planner)" @click="resume(run)">
                   {{ resumeLabel(run) }}</button
-                ><button v-if="!speechRetry(run)" :disabled="busy" @click="finish(run)">
-                  {{ run.speech?.preview ? '保留首段，结束本轮' : run.state === 'review' ? '取消方案，重新描述' : '结束本轮' }}
+                >
+                <button v-if="(run.voiceOver || run.brief) && run.state === 'review'" :disabled="busy || uploading" @click="reedit(run)">重新编辑</button>
+                <button v-if="!speechRetry(run)" :disabled="busy" @click="finish(run)">
+                  {{ run.speech?.preview ? '保留首段，结束本轮' : run.state === 'review' && !run.voiceOver && !run.brief ? '取消方案，重新描述' : '结束本轮' }}
                 </button>
               </div>
+              <div v-if="run.state === 'failed' || (run.state === 'paused' && run.error && (!run.steps.length || (run.voiceOver && !run.speech)))
+                || (run.state === 'completed' && !run.steps.length && usesReferenceVoice(run))" class="ca-run-actions">
+                <button :disabled="busy || uploading || catalogLoading || (!!pending && pending !== run)" @click="reedit(run)">重新编辑</button>
+              </div>
               <p v-if="run.speech && run.state === 'review'" class="ca-run-note">
-                <template v-if="run.speech.ends.length === 1">将调用 1 次视频生成。原声校时不额外调用模型。</template>
+                <template v-if="run.speech.ends.length === 1">将调用 1 次视频生成。音画校时不额外调用模型。</template>
                 <template v-else-if="run.speech.preview">继续将调用 {{ run.speech.ends.length - 1 }} 次视频生成，首段不会重复计费。</template>
                 <template v-else>首段预览只调用 1 次视频生成，跳过转录。完整方案将调用 {{ run.speech.ends.length }} 次视频生成{{ run.steps.length > run.speech.ends.length ? '和 1 次语音识别' : '' }}。</template>
                 按各模型实际调用计费。制作期间请保留此页面，中断后可继续。
               </p>
-              <p v-else-if="run.state === 'review' && !run.imageQuestion" class="ca-run-note">
+              <p v-else-if="writingVoiceScript(run) && run.state === 'review'" class="ca-run-note">
+                本次仅调用 1 次文字模型，按实际用量计费。确认稿件后再配音。
+              </p>
+              <p v-else-if="run.voiceOver && run.state === 'review'" class="ca-run-note">
+                <template v-if="run.voiceOver.previewOnly || run.steps.length === 1">
+                  <template v-if="!run.brief?.voice">请确认你有权使用这段声音。仅取前 30 秒作为音色参考。</template>本次调用 1 次配音，按 KM 实际用量计费。
+                </template>
+                <template v-else>将再调用 {{ run.steps.length - 1 }} 次配音，按 KM 实际用量计费。</template>
+                <template v-if="run.voiceOver.videoModel">本次不会提交视频任务。</template>
+              </p>
+              <p v-else-if="designingSpeaker(run) && run.state === 'review'" class="ca-run-note">确认后仅调用 1 次图片生成，按模型实际用量计费。</p>
+              <p v-else-if="run.state === 'review' && !run.imageQuestion && !run.brief" class="ca-run-note">
                 确认后按上述模型执行，沿用模型原有计费。最多 6 次创作调用。
               </p>
-              <p v-if="run.state === 'uncertain'" class="ca-run-note">
+              <p v-if="run.state === 'uncertain' && !notices[run.id]" class="ca-run-note">
                 未自动重试。请展开相关步骤，到生成记录核对后再发起新创作。
               </p>
             </div>
@@ -601,6 +836,11 @@ onMounted(loadModels)
         </div>
       </div>
       <div class="ca-composer-area">
+        <div v-if="activity" class="ca-live-progress">
+          <Icon icon="loader-2" class="ca-spinner" />
+          <strong role="status">{{ activity.label }}<template v-if="activity.count > 1">，共 {{ activity.count }} 段</template></strong>
+          <span aria-label="当前步骤用时">已用时 {{ elapsed }}</span>
+        </div>
         <div v-if="catalogError || storageError || error" class="ca-notice" role="alert">
           {{ error || storageError || catalogError
           }}<button v-if="catalogError && !error && !storageError" @click="loadModels">重试</button>
@@ -612,18 +852,22 @@ onMounted(loadModels)
           @drop.prevent="upload($event.dataTransfer?.files || null)"
         >
           <div v-if="references.length" class="ca-reference-chips">
-            <div v-for="{ asset, token } in mentionItems" :key="asset.id">
+            <div v-for="{ asset, token } in mentionItems" :key="asset.id" :class="{ 'ca-audio-reference': asset.kind === 'audio' }">
               <img v-if="asset.kind === 'image'" :src="previewMediaUrl(asset.url)" alt="" />
               <Icon v-else :icon="asset.kind === 'audio' ? 'microphone' : 'layout'" />
               <strong>{{ token }}</strong>
               <span :title="asset.name">{{ asset.name }}</span>
+              <NDropdown v-if="asset.kind === 'audio'" trigger="click" placement="top-start" :options="sourceMenu"
+                :disabled="uploading" @select="key => chooseSource(key, asset.id)">
+                <button class="ca-replace-audio" :aria-label="`替换 ${asset.name}`" :disabled="uploading">替换</button>
+              </NDropdown>
               <template v-if="asset.kind === 'audio' && recordings.length > 1">
                 <button :aria-label="`前移 ${asset.name}`" :disabled="recordings[0] === asset" @click="moveRecording(asset, -1)">←</button>
                 <button :aria-label="`后移 ${asset.name}`" :disabled="recordings.at(-1) === asset" @click="moveRecording(asset, 1)">→</button>
               </template>
               <button
                 :aria-label="`移除 ${asset.name}`"
-                @click="references = references.filter((item) => item.id !== asset.id)"
+                @click="mentions.reorder(references.filter((item) => item.id !== asset.id))"
               >
                 <Icon icon="x" />
               </button>
@@ -641,29 +885,36 @@ onMounted(loadModels)
               <span>{{ item.asset.name }}</span>
             </button>
           </div>
-          <textarea
+          <div
             ref="input"
-            v-model="prompt"
-            :placeholder="
-              pending
+            class="ca-prompt"
+            role="textbox"
+            contenteditable="true"
+            aria-multiline="true"
+            :data-placeholder="
+              activity ? '正在执行中，可在下方暂停后续步骤…' : question ? question.hint : pending
                 ? '先继续或结束当前任务，再开始下一轮创作…'
                 : '描述你想创作的内容，输入 @ 引用已添加的素材…'
             "
             aria-label="创作要求"
-            maxlength="8000"
-            rows="2"
             aria-autocomplete="list"
             :aria-controls="mentionRange ? mentions.menuId : undefined"
             :aria-activedescendant="mentionRange ? activeMentionId : undefined"
-            @input="mentions.update"
-            @compositionend="mentions.update"
+            @input="editor.input"
+            @beforeinput="editor.beforeInput"
+            @compositionstart="editor.composition"
+            @compositionend="editor.composition"
+            @paste="editor.paste"
+            @copy="editor.copy"
+            @cut="editor.copy"
+            @drop.prevent
             @click="mentions.close"
             @blur="mentions.close"
             @keydown="handleKey"
           />
           <div class="ca-composer-tools">
             <div class="ca-composer-left">
-              <NDropdown trigger="click" placement="top-start" :options="sourceMenu" :disabled="uploading" @select="chooseSource">
+              <NDropdown trigger="click" placement="top-start" :options="sourceMenu" :disabled="uploading" @select="key => chooseSource(key)">
                 <button class="ca-attach" :disabled="uploading" aria-label="添加参考素材" aria-haspopup="menu">
                   <Icon :icon="uploading ? 'loader-2' : 'plus'" />
                   <span>{{ uploading ? `上传 ${uploadProgress}%` : '素材' }}</span>
@@ -700,22 +951,30 @@ onMounted(loadModels)
               aria-label="Agent 对话模型" /></label
           ><span>普通创作每轮最多 6 次 · 原声口播最长 15 分钟 · 按模型计费</span>
         </div>
+        <SpeechSetupDialog v-if="speechDialog" :sessions="sessions" :models="models"
+          :initial="speechDialog.initial" :focus="speechDialog.focus" :error="dialogError"
+          :disabled="catalogLoading || busy || loading || submittingSetup"
+          @close="speechDialog = undefined" @confirm="data => submitSpeech(data, speechDialog?.run)" />
         <CreationPicker
           v-if="showCreations"
           :sessions="sessions"
           :references="references"
-          @close="showCreations = false"
+          :replace-audio="!!replaceId"
+          @close="showCreations = false; replaceId = undefined"
           @confirm="addCreations"
         />
         <input
           ref="fileInput"
           type="file"
-          accept="image/*,video/*,audio/mpeg,audio/wav,.mp3,.wav"
-          multiple
+          :accept="replaceId ? 'audio/mpeg,audio/wav,.mp3,.wav' : 'image/*,video/*,audio/mpeg,audio/wav,.mp3,.wav'"
+          :multiple="!replaceId"
+          @cancel="replaceId = undefined"
           hidden
-          @change="upload(($event.target as HTMLInputElement).files)"
+          @change="upload(($event.target as HTMLInputElement).files, replaceId)"
         />
       </div>
     </section>
   </div>
 </template>
+
+<style scoped src="../../canvas/components/prompt/mentionChip.css"></style>

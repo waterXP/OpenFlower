@@ -109,6 +109,14 @@ export function buildAudioTtsRequest(model: any, body: any) {
     return { path: '/api/v1/services/audio/tts/SpeechSynthesizer', data: { model: model.model, input } };
   }
   if (protocol === 'openai_speech') {
+    if (model.model === 'seed-audio-1.0' && model.mode === 'voice_clone') {
+      if (!body.referenceAudio?.base64) throw new HttpException('请提供音色参考', HttpStatus.BAD_REQUEST);
+      const prompt = `@音频1 用自然的语气说：“${text}”全程只有清晰的人声，没有背景音乐和音效。`;
+      return { path: '/v1/audio/speech', data: {
+        model: model.model, input: prompt, text_prompt: prompt, response_format: 'wav',
+        references: [{ audio_data: body.referenceAudio.base64 }], audio_config: { format: 'wav', sample_rate: 24000 },
+      } };
+    }
     const options = pickAudioOptions(body, { instruction: 'instructions' });
     if (defined(body.speed)) {
       if (model.model === 'seed-tts-2.0') {

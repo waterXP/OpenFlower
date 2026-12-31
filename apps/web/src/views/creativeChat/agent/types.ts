@@ -80,7 +80,39 @@ export interface SpeechPlan {
   outputTimingVersion?: number
   output?: AgentAsset
 }
+export const REFERENCE_VOICE_MODEL = 'seed-audio-1.0'
+export interface SpeechBrief {
+  mode: 'original' | 'script'
+  content: 'topic' | 'text'
+  text: string
+  speakerId?: string
+  character?: string
+  backgroundId?: string
+  background?: string
+  direction?: string
+  ratio?: '16:9' | '9:16'
+  duration?: string
+  personalVoice?: boolean
+  voice?: { model: string; id: string; name: string }
+}
+export interface SpeechSubmission {
+  brief: SpeechBrief
+  references: AgentAsset[]
+}
+export interface VoiceOverPlan {
+  sampleId?: string
+  visualPrompt?: string
+  sampleDigest?: string
+  draft?: AgentAsset
+  previewOnly: boolean
+  videoModel?: string
+  roles: SpeechImageRole[]
+  // Keep these separate from the video steps, which may be rebuilt for a first-clip preview.
+  narration?: AgentAsset[]
+}
 export interface AgentRun {
+  brief?: SpeechBrief
+  voiceOver?: VoiceOverPlan
   speech?: SpeechPlan
   imageQuestion?: Pick<AgentAsset, 'id' | 'name' | 'url'>[]
   revision?: number

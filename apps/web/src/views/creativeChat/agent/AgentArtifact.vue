@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import MarkdownIt from 'markdown-it'
 import { modelDisplayName } from '@/utils/modelDisplayName'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
+import { useAudioPreview } from './useAudioPreview'
 import type { AgentAsset } from './types'
 const props = defineProps<{ asset: AgentAsset; modelName?: string }>()
 defineEmits<{ (event: 'reference', asset: AgentAsset): void }>()
@@ -12,7 +13,9 @@ const md = new MarkdownIt({ html: false, linkify: false, breaks: true })
 // Only actual tool artifacts can render media; generated Markdown cannot insert tracking images.
 md.renderer.rules.image = (tokens, index) => md.utils.escapeHtml(tokens[index].content || '图片')
 const content = computed(() => md.render(props.asset.text || ''))
-const mediaUrl = computed(() => previewMediaUrl(props.asset.url))
+const panel = ref<HTMLElement>()
+const { src, playing, failed, onError, retry } = useAudioPreview(() => props.asset, panel)
+const mediaUrl = computed(() => previewMediaUrl(props.asset.kind === 'audio' ? src.value : props.asset.url))
 const coverUrl = computed(() => previewMediaUrl(props.asset.cover))
 async function copyText() {
   try {
@@ -38,9 +41,14 @@ async function copyText() {
       playsinline
       preload="metadata"
     />
-    <div v-else-if="asset.kind === 'audio'" class="ca-audio">
+    <div v-else-if="asset.kind === 'audio'" ref="panel" class="ca-audio">
       <img v-if="coverUrl" :src="coverUrl" alt="" loading="lazy" />
-      <div><span>音频作品</span><audio :src="mediaUrl" controls preload="metadata" /></div>
+      <div>
+        <span v-if="failed" role="alert">音频暂时无法播放。<button type="button" @click="retry">重新加载</button></span>
+        <span v-else>{{ mediaUrl ? '音频作品' : '正在加载音频…' }}</span>
+        <audio v-show="mediaUrl && !failed" :src="mediaUrl" controls preload="metadata"
+          @play="playing = true" @pause="playing = false" @ended="playing = false" @error="onError" />
+      </div>
     </div>
     <div v-else class="ca-model3d">
       <img v-if="coverUrl" :src="coverUrl" :alt="asset.name" loading="lazy" /><span v-else class="ca-cube"
@@ -56,7 +64,7 @@ async function copyText() {
       <div class="ca-artifact-actions">
         <button type="button" @click="$emit('reference', asset)">继续创作</button
         ><button v-if="asset.kind === 'text'" type="button" @click="copyText">{{ copied ? '已复制' : '复制' }}</button
-        ><a v-else :href="mediaUrl" target="_blank" rel="noopener noreferrer">{{
+        ><a v-else-if="mediaUrl && !failed" :href="mediaUrl" target="_blank" rel="noopener noreferrer">{{
           asset.kind === 'model3d' ? '下载模型' : '打开原文件'
         }}</a>
       </div>

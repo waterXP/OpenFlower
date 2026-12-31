@@ -1,10 +1,24 @@
-import { computed, nextTick, ref, watch, type Ref } from 'vue'
+import { computed, ref, watch, type Ref, type Directive } from 'vue'
 import { useMentionMenuNavigation } from '@/views/canvas/composables/useMentionMenuNavigation'
-import { referenceMentions, remapMentions, type ReferenceMention } from './referenceMentions'
-import type { AgentAsset } from './types'
+import { renderMentionPrompt, useMentionEditor } from '@/views/canvas/composables/useMentionEditor'
+import { promptSelection } from '@/views/canvas/utils/promptEditor'
+import { referenceMentions, remapMentions, tokenPattern, type ReferenceMention } from './referenceMentions'
+import type { AgentAsset, AgentRun } from './types'
+
+function chips(items: ReferenceMention[]) {
+  return items.map(({ token, asset }) => ({
+    token, title: asset.name, mediaType: asset.kind, url: asset.kind === 'image' ? asset.url : undefined,
+  }))
+}
+
+export const vRunPrompt: Directive<HTMLElement, AgentRun> = {
+  mounted(el, { value }) {
+    renderMentionPrompt(el, value.prompt, tokenPattern, chips(referenceMentions(value.references)))
+  },
+}
 
 export function useReferenceMentions(
-  input: Ref<HTMLTextAreaElement | undefined>, prompt: Ref<string>, references: Ref<AgentAsset[]>,
+  input: Ref<HTMLDivElement | null>, prompt: Ref<string>, references: Ref<AgentAsset[]>,
 ) {
   const menu = ref<HTMLElement | null>(null)
   const range = ref<{ start: number; end: number; query: string }>()
@@ -17,28 +31,32 @@ export function useReferenceMentions(
   })
   const { menuId, active, activeId, handleKey } = useMentionMenuNavigation(menu, options, insert, close)
 
-  watch(items, (after, before) => {
-    prompt.value = remapMentions(prompt.value, before, after)
-    close()
-  })
+  const editor = useMentionEditor(input, prompt, tokenPattern, computed(() => chips(items.value)), () => false, update, close)
+  watch(items, close)
+
+  // Only removal and reordering change the meaning of existing numbers.
+  // Replacing a recording in place or restoring a draft keeps its tokens.
+  function reorder(next: AgentAsset[]) {
+    prompt.value = remapMentions(prompt.value, items.value, referenceMentions(next))
+    references.value = next
+  }
 
   function close() {
     range.value = undefined
   }
 
-  function match(editor: HTMLTextAreaElement) {
-    const end = editor.selectionStart
-    if (editor.selectionEnd !== end) return
-    const trigger = /(?:^|[^a-zA-Z0-9_.%+-])[@＠]([^@＠\s，。；、！？,;!?]{0,40})$/.exec(editor.value.slice(0, end))
+  function match(el: HTMLDivElement) {
+    const selection = promptSelection(el)
+    if (!selection || selection.start !== selection.end) return
+    const { end } = selection
+    const trigger = /(?:^|[^a-zA-Z0-9_.%+-])[@＠]([^@＠\s，。；、！？,;!?]{0,40})$/.exec(prompt.value.slice(0, end))
     if (!trigger) return
     const query = trigger[1]
     return { start: end - query.length - 1, end, query }
   }
 
-  function update(event: Event) {
-    if ((event as InputEvent).isComposing) return
-    const editor = input.value
-    const found = editor && match(editor)
+  function update() {
+    const found = input.value ? match(input.value) : undefined
     // Stop capturing Enter once the user has typed a complete token or
     // continued writing a sentence. Ordinary @ text stays editable.
     range.value = found
@@ -46,31 +64,25 @@ export function useReferenceMentions(
   }
 
   function toggle() {
-    const editor = input.value
-    if (!editor || range.value) return close()
-    editor.focus()
-    const typed = match(editor)
-    range.value = typed && !typed.query ? typed : { start: editor.selectionStart, end: editor.selectionEnd, query: '' }
+    const el = input.value
+    if (!el || range.value) return close()
+    el.focus()
+    const typed = match(el)
+    const selection = promptSelection(el) || { start: prompt.value.length, end: prompt.value.length }
+    range.value = typed && !typed.query ? typed : { ...selection, query: '' }
   }
 
   function insert(item: ReferenceMention) {
-    const editor = input.value, target = range.value
-    if (!editor || !target) return
-    const { start, end } = target
+    if (!range.value) return
+    const { start, end } = range.value
     const suffix = prompt.value.slice(end)
     const token = item.token + (/^\s/.test(suffix) ? '' : ' ')
-    const next = prompt.value.slice(0, start) + token + suffix
-    if (next.length > editor.maxLength) return
-    prompt.value = next
-    close()
-    nextTick(() => {
-      editor.focus()
-      editor.setSelectionRange(start + token.length, start + token.length)
-    })
+    if (prompt.value.length - (end - start) + token.length > 8000) return
+    editor.replace(start, end, token)
   }
 
   function keydown(event: KeyboardEvent) {
-    if (event.isComposing || event.keyCode === 229) return true
+    if (editor.isComposing() || event.isComposing || event.keyCode === 229) return true
     if (!range.value) return false
     if (!event.shiftKey && (event.key === 'Enter' || event.key === 'Tab') && options.value.length) {
       event.preventDefault()
@@ -81,5 +93,5 @@ export function useReferenceMentions(
     if (['ArrowRight', 'ArrowLeft', 'Home', 'End', 'Tab'].includes(event.key)) close()
     return false
   }
-  return { menu, menuId, active, activeId, range, items, options, insert, close, toggle, update, keydown }
+  return { editor, reorder, menu, menuId, active, activeId, range, items, options, insert, close, toggle, keydown }
 }

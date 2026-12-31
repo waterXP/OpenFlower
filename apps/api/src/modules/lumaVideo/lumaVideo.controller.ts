@@ -97,6 +97,47 @@ export class lumaVideoController {
       let upstreamUrl = dbInfo.video_url || null; // 先取数据库里存的
       let progress = taskInfo?.progress;
 
+      // A restart stops the local worker, not the already submitted KM job. Keep
+      // the marker until a terminal result is durable so the next SSE tick can retry.
+      if (state === 'failed' && failReason === '系统重启,任务失败!' && !upstreamUrl &&
+        dbInfo.mode === 'seedanceModel' && dbInfo.luma_video_id && dbInfo.modelsellOwnerUserId &&
+        dbInfo.userId === req.user.id && kmContext.getStore()?.owner === dbInfo.userId) {
+        const interrupted = (message: string) => ({ state: 'interrupted', type: 'error', message });
+        const scope = {
+          id: taskId, userId: dbInfo.userId, modelsellOwnerUserId: dbInfo.modelsellOwnerUserId,
+          luma_video_id: dbInfo.luma_video_id, status: 'failed' as const, failed_reason: failReason,
+          video_url: IsNull(), isDelete: 0, deletedAt: IsNull(),
+        };
+        try {
+          await requireOwner();
+          const result = await this.modelsellJobRunner.runKmVideo(taskId, dbInfo.modelsellOwnerUserId, () =>
+            Utils.seedanceGetVideoTaskInfo(this.globalConfigService, dbInfo.luma_video_id, dbInfo.model));
+          const info = mergeSeedanceVideoInfo(dbInfo.video_info, result);
+          if (result.state === 'failed') {
+            const reason = String(info.fail_reason || info.error?.message || '视频生成失败，请核对生成记录。');
+            await requireOwner();
+            const saved = await entity.update(scope, { video_info: info, status: 'failed', failed_reason: reason });
+            return saved.affected ? { state: 'failed', message: reason } : interrupted('任务记录已更新，请重新查询。');
+          }
+          if (result.state !== 'completed') return { state: 'processing', progress: result.progress };
+          if (!result.video?.url) return interrupted('原任务暂未返回视频地址，请稍后继续查询。');
+          await requireOwner();
+          const videoUrl = await this.uploadService.uploadFile(result.video.url);
+          if (!videoUrl) return interrupted('原片暂时无法保存，请稍后继续。');
+          await requireOwner();
+          const saved = await entity.update(scope, {
+            video_info: info, status: 'completed', failed_reason: null, video_url: videoUrl,
+          });
+          if (!saved.affected) return interrupted('任务记录已更新，请重新查询。');
+          return { state: 'completed', videoUrl, lastFrameUrl: info.last_frame_url || null,
+            ...seedanceTaskMetadata({ ...dbInfo, video_info: info }) };
+        } catch (error) {
+          return interrupted(error?.getStatus?.() === 403
+            ? '原任务的查询凭证已失效，请在 KM 核对结果，避免重复生成。'
+            : '暂时无法取回原任务，请稍后点击继续。没有重新提交视频。');
+        }
+      }
+
       // 【兜底接管模式】：主动发一次第三方请求，替代挂掉的 Worker
       if (isFallbackMode && dbInfo.userId === req.user.id && state !== 'completed' && state !== 'failed') {
         // Logger.warn(`[SSE Stream] Worker 超过5分钟未更新状态，进入兜底轮询模式, id=${id}`);

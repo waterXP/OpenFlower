@@ -2,6 +2,8 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import localforage from 'localforage'
 import { v4 as newId } from 'uuid'
 import { callChat } from './api'
+import { acceptSpeaker, briefPrompt, designingSpeaker, planBrief } from './speechBrief'
+import { finishVoiceOver, planVoiceOver, prepareVoiceSample, shouldPlanVoiceOver } from './voiceOver'
 import { cacheRecording, MAX_SPEECH_BYTES, prepareTranscriptionAudio, readRecordingDuration, resolveReferenceAudio } from './assetReferences'
 import { videoAudioLimit } from '../generation'
 import {
@@ -14,6 +16,7 @@ import { AGENT_INSTRUCTIONS, buildAgentContext, parseAgentPlan } from './protoco
 import { prepareTool, submitTool, TaskFailed, toolFingerprint, watchTool } from './tools'
 import {
   MAX_AGENT_ROUNDS,
+  REFERENCE_VOICE_MODEL,
   MAX_TOOL_CALLS,
   type AgentAsset,
   type AgentModel,
@@ -21,15 +24,17 @@ import {
   type AgentSession,
   type AgentStep,
   type SpeechImageRole,
+  type SpeechBrief,
+  type SpeechSubmission,
 } from './types'
 
 const historyStore = localforage.createInstance({ name: 'openflower', storeName: 'creative_agent_v1' })
 const writes = new Map<string, Promise<unknown>>()
 const message = (error: unknown) => (error instanceof Error ? error.message : '暂时无法完成请求')
 const copy = <T>(data: T): T => JSON.parse(JSON.stringify(data))
-export type PreviewAction = boolean | 'realign' | 'rejoin' | { roles: SpeechImageRole[] }
+export type PreviewAction = boolean | 'realign' | 'rejoin' | { roles: SpeechImageRole[] } | SpeechSubmission
 export const canChangePlanner = (run: AgentRun) =>
-  !run.speech && run.state === 'paused' && run.steps.every(step => step.state === 'completed')
+  !run.speech && !run.voiceOver && run.state === 'paused' && run.steps.every(step => step.state === 'completed')
 
 export function mergeAgentHistory(saved: AgentSession[], incoming: AgentSession[]): AgentSession[] {
   const result = new Map(saved.map((session) => [session.id, session]))
@@ -53,13 +58,36 @@ export function mergeAgentHistory(saved: AgentSession[], incoming: AgentSession[
   return [...result.values()]
 }
 export function availableAssets(session: AgentSession, run?: AgentRun): AgentAsset[] {
-  const assets = session.runs.flatMap((item) => [...item.references, ...(item.speech?.output ? [item.speech.output] : item.steps.flatMap((step) => step.outputs))])
+  const assets = session.runs.flatMap((item) => [
+    ...item.references,
+    ...(item.voiceOver?.draft ? [item.voiceOver.draft] : []),
+    ...(item.voiceOver?.narration || []),
+    ...(item.speech?.output ? [item.speech.output] : item.steps.flatMap((step) => step.outputs)),
+  ])
   return [...new Map([...assets, ...(run?.references || [])].map((asset) => [asset.id, asset])).values()]
+}
+
+function interruptedVideo(step: AgentStep, reason = '') {
+  return step.tool === 'create_video' && step.task?.kind === 'video' && !!step.task.id &&
+    /^系统重启[,，]任务失败[!！]?$/.test(reason.trim())
+}
+
+// Older clients treated a local restart as a terminal provider failure.
+// Only reopen the latest run, with its original task ID and approvals.
+function recoverInterruptedSpeech(run: AgentRun) {
+  if (!run.speech || run.state !== 'failed') return
+  const step = run.steps.find(item => item.state !== 'completed')
+  if (step?.state !== 'failed' || !interruptedVideo(step, step.error || run.error)) return
+  step.state = 'running'
+  step.error = ''
+  run.error = ''
+  run.state = 'paused'
 }
 
 export function recoverSessions(sessions: AgentSession[]) {
   for (const session of sessions)
     for (const run of session.runs) {
+      if (run === session.runs.at(-1)) recoverInterruptedSpeech(run)
       for (const step of run.steps)
         if (step.state === 'submitting') {
           step.state = 'uncertain'
@@ -202,6 +230,7 @@ export function useCreativeAgent(deps: {
     }
     busy.value = true
     runningId.value = run.id
+    const reviewedRevision = run.revision
     const reviewing = run.state === 'review'
     const reviewedPreview = run.speech?.preview?.id
     const work = async () => {
@@ -213,6 +242,8 @@ export function useCreativeAgent(deps: {
         run.imageQuestion = undefined
         Object.assign(run, copy(latest))
         recoverSessions([{ ...session, runs: [run] }])
+        // A stale tab must not turn a sample approval into full narration or video approval.
+        if ((run.voiceOver || run.brief) && run.revision !== reviewedRevision) return
         if (run.speech && run.state === 'review' && (!reviewing || run.speech.preview?.id !== reviewedPreview)) return
         if (['completed', 'failed', 'uncertain', 'limited', 'cancelled'].includes(run.state) && !speechRetry(run) && action !== 'rejoin') return
       }
@@ -231,6 +262,14 @@ export function useCreativeAgent(deps: {
         run.messages.push(`已用原片重新合成，两个版本均保留在「我的创作」。${result.note}`)
         await persist()
         return
+      }
+      if (typeof action === 'object' && 'brief' in action) {
+        if (!run.brief || run.state !== 'review' || run.steps.length || run.speech || run.voiceOver) return
+        run.brief = copy(action.brief)
+        run.references = copy(action.references)
+        run.prompt = briefPrompt(action)
+        if (session.runs[0]?.id === run.id) session.title = run.prompt.slice(0, 28)
+        action = false
       }
       // A role answer only creates a proposal, even if another tab has already answered.
       if (typeof action === 'object' && (!run.imageQuestion || run.steps.length || run.state !== 'review')) return
@@ -261,7 +300,33 @@ export function useCreativeAgent(deps: {
         await cacheRecording(asset, token)
         assertActive()
       }
-      const request = speechRequest(session, run)
+      if (run.brief && !run.steps.length) {
+        try {
+          await planBrief(run, deps.models(), token, signal)
+          assertActive()
+        } catch (error) {
+          assertActive()
+          run.state = 'failed'
+          throw error
+        }
+        await persist()
+        return
+      }
+      if (!run.steps.length && shouldPlanVoiceOver(run)) {
+        try {
+          planVoiceOver(run, deps.models(), typeof action === 'object' ? action.roles : undefined)
+        } catch (error) {
+          run.state = 'failed'
+          throw error
+        }
+        await persist()
+        // Only a requested writing step can start immediately. Narration always needs approval.
+        if (run.state !== 'running') return
+        assertActive()
+      }
+      const voiceStage = run.voiceOver && !run.speech
+      let voiceSample: AgentAsset | undefined
+      const request = run.voiceOver || run.brief ? undefined : speechRequest(session, run)
       const original = request?.audio
       let originalSource: AgentAsset | undefined
       let speechSource: Awaited<ReturnType<typeof readSpeechSource>> | undefined
@@ -331,7 +396,8 @@ export function useCreativeAgent(deps: {
       }
       while (true) {
         assertActive()
-        for (const step of run.speech?.previewOnly ? run.steps.slice(0, 1) : run.steps) {
+        const firstOnly = run.speech?.previewOnly || (voiceStage && run.voiceOver?.previewOnly)
+        for (const step of firstOnly ? run.steps.slice(0, 1) : run.steps) {
           if (step.state === 'completed') continue
           assertActive()
           if (['failed', 'uncertain', 'submitting'].includes(step.state))
@@ -351,6 +417,13 @@ export function useCreativeAgent(deps: {
             try {
               const model = findAgentModel(deps.models(), step.tool, step.model)
               const unique = [...new Map(inputs.map((asset) => [asset.id, asset])).values()]
+              if (step.tool === 'synthesize_speech' && step.model === REFERENCE_VOICE_MODEL) {
+                if (!voiceStage || unique.length !== 1 || unique[0].id !== run.voiceOver?.sampleId)
+                  throw new Error('请先确认要使用的音色样本。')
+                voiceSample ??= await prepareVoiceSample(run, token, signal)
+                assertActive()
+                unique[0] = voiceSample
+              }
               if (step.tool === 'transcribe_audio' && unique.length === 1) {
                 unique[0] = speechSource && !speechSource.audio.dataUrl
                   ? await completeRecording(speechSource)
@@ -380,7 +453,7 @@ export function useCreativeAgent(deps: {
                 assertActive()
               }
               step.fingerprint = await toolFingerprint(prepared)
-              if (run.steps.some((other) => other.id !== step.id && other.fingerprint === step.fingerprint))
+              if (!voiceStage && run.steps.some((other) => other.id !== step.id && other.fingerprint === step.fingerprint))
                 throw new Error('已阻止重复的创作调用，请修改创作要求后再试')
             } catch (error) {
               // Pausing an audio read happens before any task has been submitted.
@@ -431,6 +504,12 @@ export function useCreativeAgent(deps: {
               await persist()
               balance()
             } catch (error) {
+              if (run.speech && interruptedVideo(step, message(error))) {
+                run.state = 'paused'
+                step.error = ''
+                await persist()
+                return
+              }
               if (error instanceof TaskFailed) {
                 step.state = 'failed'
                 run.state = 'failed'
@@ -442,6 +521,17 @@ export function useCreativeAgent(deps: {
           }
         }
         assertActive()
+        if (designingSpeaker(run)) {
+          acceptSpeaker(run)
+          await planBrief(run, deps.models(), token, signal)
+          await persist()
+          return
+        }
+        if (voiceStage) {
+          await finishVoiceOver(run, deps.models(), token, signal)
+          await persist()
+          return
+        }
         if (run.speech && speechSource) {
           run.state = 'running'
           await persist()
@@ -514,7 +604,7 @@ export function useCreativeAgent(deps: {
     } catch (error) {
       if (action !== 'rejoin' && !['uncertain', 'failed'].includes(run.state))
         run.state = run.imageQuestion ? 'review' : 'paused'
-      run.error = signal.aborted ? '已暂停后续步骤。已提交的任务会继续生成，点击继续可查询结果。' : message(error)
+      run.error = signal.aborted ? '已暂停后续步骤。点击继续可查询已提交的任务。' : message(error)
       await persist().catch(() => undefined)
     } finally {
       if (current()) {
@@ -525,11 +615,11 @@ export function useCreativeAgent(deps: {
       }
     }
   }
-  async function send(prompt: string, model: string, references: AgentAsset[], review: boolean, pinnedModel = '') {
+  async function send(prompt: string, model: string, references: AgentAsset[], review: boolean, pinnedModel = '', brief?: SpeechBrief) {
     if (!identity.value) throw new Error('请先登录后开始创作')
     if (busy.value || loading.value) return false
     if (!prompt.trim() || prompt.length > 8000) throw new Error('请输入创作要求，最多 8000 字')
-    promptMentions(prompt, references)
+    if (!brief) promptMentions(prompt, references)
     findAgentModel(deps.models(), 'create_text', model)
     if (activeSession.value?.runs.some((run) => ['paused', 'running', 'planning', 'review'].includes(run.state)))
       throw new Error('请先继续或结束当前任务，再发送新消息')
@@ -540,6 +630,7 @@ export function useCreativeAgent(deps: {
       prompt: prompt.trim(),
       model,
       pinnedModel,
+      ...(brief ? { brief: copy(brief) } : {}),
       createdAt: Date.now(),
       state: 'planning',
       messages: [],
@@ -566,7 +657,10 @@ export function useCreativeAgent(deps: {
         if (lock === null) throw new Error('另一个页面正在执行本轮创作，请先在那里暂停')
         const saved = await historyStore.getItem<{ sessions: AgentSession[] }>(identity.value)
         const latest = saved?.sessions?.flatMap((session) => session.runs).find((item) => item.id === run.id)
-        if (latest) Object.assign(run, copy(latest))
+        if (latest) {
+          Object.assign(run, copy(latest))
+          recoverInterruptedSpeech(run)
+        }
         if (['completed', 'failed', 'uncertain', 'limited', 'cancelled'].includes(run.state)) return
         run.state = 'cancelled'
         run.revision = (run.revision || 0) + 1

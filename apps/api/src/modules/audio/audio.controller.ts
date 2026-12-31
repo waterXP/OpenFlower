@@ -1,5 +1,6 @@
-import { PrivateAudioLinks } from './privateMedia';
-import { UseInterceptors } from '@nestjs/common';
+import { MAX_RECORDING_BYTES, PrivateAudioLinks } from './privateMedia';
+import { UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Body, Controller, Delete, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AdminAuthGuard } from '@/common/auth/adminAuth.guard';
@@ -25,6 +26,14 @@ export class AudioController {
     return this.service.generations(req, Number(page || 1), Number(size || 20), mode);
   }
 
+  @Post('recordings')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @UseInterceptors(FileInterceptor('file', { limits: { files: 1, fields: 2, fieldSize: 2048, fileSize: MAX_RECORDING_BYTES } }))
+  saveRecording(@Req() req: Request, @UploadedFile() file: Express.Multer.File, @Body() body: any) {
+    return this.service.saveRecording(req, file, body);
+  }
+
   @Get('generations/:id')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
@@ -39,6 +48,11 @@ export class AudioController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   createVoice(@Req() req: Request, @Body() body: any) { return this.service.createVoice(req, body); }
+
+  @Post('voices/reference')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  saveReferenceVoice(@Req() req: Request, @Body() body: any) { return this.service.saveReferenceVoice(req, body); }
 
   @Post('voices/sync')
   @UseGuards(JwtAuthGuard)

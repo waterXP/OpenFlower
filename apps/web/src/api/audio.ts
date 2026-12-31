@@ -21,7 +21,7 @@ export interface AudioModelConfig {
 
 export interface AudioGeneration {
   id: number
-  mode: AudioMode | 'music'
+  mode: AudioMode | 'music' | 'recording'
   model: string
   text: string
   voice?: string
@@ -64,6 +64,13 @@ export function fetchAudioGeneration(id: number) {
 export function deleteAudioGeneration(id: number) {
   return del<string>({ url: `/audio/generations/${id}` })
 }
+export function saveAudioRecording(file: Blob, name: string, source: 'microphone' | 'upload') {
+  const data = new FormData()
+  data.append('name', name)
+  data.append('source', source)
+  data.append('file', file, source === 'upload' && /\.mp3$/i.test(name) ? 'original.mp3' : 'original.wav')
+  return post<AudioGeneration>({ url: '/audio/recordings', data, timeout: 180000 })
+}
 export function createAudioGeneration(data: Record<string, unknown>) {
   return post<AudioGeneration>({ url: '/audio/generate', data, timeout: 300000 })
 }
@@ -75,6 +82,9 @@ export function createAudioChat(data: Record<string, unknown>) {
 }
 export function fetchAudioVoices() {
   return get<AudioVoice[]>({ url: '/audio/voices' })
+}
+export function saveReferenceVoice(data: { name: string; referenceAudioData: string }) {
+  return post<AudioVoice>({ url: '/audio/voices/reference', data })
 }
 export function createAudioVoice(data: Record<string, unknown>) {
   return post<{ voice: AudioVoice | null; generation: AudioGeneration }>({ url: '/audio/voices', data, timeout: 300000 })

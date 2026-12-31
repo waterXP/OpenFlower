@@ -1,7 +1,7 @@
-import type { AgentAsset } from './types'
+import { REFERENCE_VOICE_MODEL, type AgentAsset, type AgentRun } from './types'
 
 const labels = { image: '图', video: '视频', audio: '音频', text: '文本', model3d: '3D' } as const
-const tokenPattern = /[@＠](?:图|音频|视频|文本|3D)\d+/g
+export const tokenPattern = /[@＠](?:图|音频|视频|文本|3D)\d+/g
 
 export function referenceMentions(assets: AgentAsset[]) {
   const counts = new Map<string, number>()
@@ -38,4 +38,19 @@ export function remapMentions(text: string, before: ReferenceMention[], after: R
 // user's original recording was assembled from several different references.
 export function speechPromptText(text: string) {
   return text.replace(tokenPattern, token => token.slice(1).startsWith('音频') ? '音频1' : token.slice(1))
+}
+
+// A script can itself mention a video, an aspect ratio or another voice.
+export const scriptMarker = /(?:文案|演讲稿|口播稿|台词|稿件|朗读内容|朗读|正文)\s*[:：]\s*/
+export function voiceInstructions(prompt: string) {
+  return prompt.split(scriptMarker, 1)[0].replace(/(?:朗读|念出|读出|说)\s*[“「"][^”」"]+[”」"]/, '朗读')
+}
+
+export function usesReferenceVoice(run: AgentRun) {
+  const text = voiceInstructions(run.prompt).replace(/\s/g, '')
+  if (/(?:不用|不要|无需|不需要)(?:克隆|复刻|模仿|参考)|(?:只用|保留|沿用|按)原声|按音频原样/.test(text)) return false
+  return run.pinnedModel === 'synthesize_speech:' + REFERENCE_VOICE_MODEL
+    || /(?:克隆|复刻|模仿|提取|参考).{0,15}(?:声音|音色)|(?:声音|音色)(?:克隆|复刻)|(?:克隆|复刻)[@＠]?音频/.test(text)
+    || /(?:音频\d*|录音|样本)(?:的|作为|用作|当作|为)?音色|音色(?:用|取自|参考|来自|使用|是)[@＠]?音频|(?:只|仅)用音色/.test(text)
+    || /[@＠]音频\d+的声音/.test(text) && /朗读|配音|文案|[@＠]文本/.test(run.prompt)
 }

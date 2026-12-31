@@ -45,9 +45,9 @@ describe('audio native workflow, ownership and settlement', () => {
     const history = await service.generations(req, 2, 1);
     expect(history.count).toBe(2); expect(history.rows.map(row => row.id)).toEqual([1]); expect(history.rows[0].requestMetadata).toEqual({ text: 'hello' });
     const query = generations.findAndCount.mock.calls[0][0];
-    expect(query).toEqual(expect.objectContaining({ where: { userId: 7, mode: expect.anything() }, skip: 1, take: 1, order: { id: 'DESC' } })); expect(query.where.mode.value).toEqual(['tts', 'asr', 'voice_clone', 'voice_design', 'audio_chat']);
+    expect(query).toEqual(expect.objectContaining({ where: { userId: 7, mode: expect.anything() }, skip: 1, take: 1, order: { id: 'DESC' } })); expect(query.where.mode.value).toEqual(['tts', 'asr', 'voice_clone', 'voice_design', 'audio_chat', 'recording']);
   });
-  it.each(['music', 'tts', 'asr', 'voice_clone', 'voice_design', 'audio_chat'])('returns only the owner records for an explicit history mode (%s)', async mode => {
+  it.each(['music', 'tts', 'asr', 'voice_clone', 'voice_design', 'audio_chat', 'recording'])('returns only the owner records for an explicit history mode (%s)', async mode => {
     const { service, rows, generations } = setup('mimo-v2.5-tts');
     rows.push({ id: 3, userId: 7, mode: 'unrelated' }, { id: 2, userId: 9, mode }, { id: 1, userId: 7, mode, requestMetadata: { credentialScope: 'private', price: 2 } });
     const history = await service.generations(req, 1, 20, mode);

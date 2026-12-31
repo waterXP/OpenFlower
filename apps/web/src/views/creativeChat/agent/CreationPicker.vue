@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { NModal, NSpin } from 'naive-ui'
 import { useAuthStore } from '@/store'
+import { syncRequestToken } from '@/store/modules/auth/helper'
+import { ss } from '@/utils/storage'
 import { previewMediaUrl } from '@/utils/previewMediaUrl'
+import '../creativeChat.css'
 import Icon from '../CreativeIcon.vue'
 import { resolveCreativeUserId } from '../identity'
 import { MAX_REFERENCES, referenceKey } from './assetReferences'
@@ -12,26 +15,36 @@ import {
 } from './creationHistory'
 import type { AgentAsset, AgentSession } from './types'
 
-const props = defineProps<{ references: AgentAsset[]; sessions: AgentSession[] }>()
+const props = defineProps<{
+  references: AgentAsset[]
+  sessions: AgentSession[]
+  replaceAudio?: boolean
+  onlyKind?: 'audio' | 'image' | 'text'
+  maxItems?: number
+  confirmLabel?: string
+}>()
 const emit = defineEmits<{ close: []; confirm: [items: AgentAsset[]] }>()
 const auth = useAuthStore()
-const ownerId = resolveCreativeUserId(auth.token)
+const ownerId = resolveCreativeUserId(syncRequestToken(auth))
 const controller = new AbortController()
 const tabs = { all: '全部', image: '图片', video: '视频', audio: '音频', text: '文字' }
-const kind = ref<keyof typeof tabs>('all')
+const fixedKind = props.replaceAudio ? 'audio' : props.onlyKind
+const visibleTabs = fixedKind ? { [fixedKind]: tabs[fixedKind] } : tabs
+const kind = ref<keyof typeof tabs>(fixedKind || 'all')
 const search = ref('')
 const preview = ref<AgentAsset>()
 const selected = ref(new Map<string, AgentAsset>())
-const limit = computed(() => MAX_REFERENCES - props.references.length)
+const limit = computed(() => props.replaceAudio ? 1 : Math.min(props.maxItems ?? MAX_REFERENCES, MAX_REFERENCES - props.references.length))
 const excluded = computed(() => new Set(props.references.map(referenceKey)))
 const sources = reactive((Object.keys(historySources) as HistorySource[])
   .filter(key => !auth.userInfo.km || ['image', 'video', 'audio'].includes(key))
-  .map(key => ({ key, page: 1, items: [] as Creation[], more: true, loading: false, failed: false })))
+  .map(key => ({ key, page: 1, items: [] as Creation[], more: true, loading: false, failure: 0 })))
 const relevant = computed(() => sources.filter(source =>
   kind.value === 'all' || historySources[source.key].kinds.includes(kind.value)))
 const loading = computed(() => relevant.value.some(source => source.loading))
-const errors = computed(() => relevant.value.filter(source => source.failed))
-const more = computed(() => relevant.value.some(source => source.more && !source.failed))
+const errors = computed(() => relevant.value.filter(source => source.failure))
+const needsLogin = computed(() => !ownerId || errors.value.some(source => source.failure === 401))
+const more = computed(() => relevant.value.some(source => source.more && !source.failure))
 const texts = computed(() => conversationTexts(props.sessions))
 const results = computed(() => newestCreations([...sources.flatMap(source => source.items), ...texts.value]))
 const filtered = computed(() => {
@@ -42,22 +55,44 @@ const filtered = computed(() => {
 const date = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 async function load(source: typeof sources[number]) {
-  if (!auth.token || !ownerId || source.loading || !source.more) return
+  if (source.loading || !source.more || controller.signal.aborted) return
+  const token = syncRequestToken(auth)
+  if (!token || !ownerId || resolveCreativeUserId(token) !== ownerId) {
+    source.failure = 401
+    return
+  }
   source.loading = true
-  source.failed = false
+  source.failure = 0
   try {
-    const result = await loadCreationPage(source.key, source.page, ownerId, auth.token, controller.signal)
+    const result = await loadCreationPage(source.key, source.page, ownerId, token, controller.signal)
     if (controller.signal.aborted || ownerId !== resolveCreativeUserId(auth.token)) return
     source.items.push(...result.items)
     source.more = result.more
     source.page++
-  } catch {
-    if (!controller.signal.aborted) source.failed = true
+  } catch (error) {
+    if (!controller.signal.aborted) source.failure = Number((error as { status?: number })?.status) || -1
   } finally {
     source.loading = false
+    // Only retry a read when the same account has already renewed its session.
+    if (!controller.signal.aborted && source.failure === 401 && token !== syncRequestToken(auth)
+      && ownerId === resolveCreativeUserId(auth.token)) void load(source)
   }
 }
-onMounted(() => sources.forEach(load))
+function signIn() {
+  const current = auth.token
+  if (syncRequestToken(auth) !== current) return
+  ss.set('loginRedirect', location.pathname + location.search + location.hash)
+  auth.setLoginDialog(true)
+}
+watch(() => auth.token, token => {
+  if (!ownerId || resolveCreativeUserId(token) !== ownerId) {
+    controller.abort()
+    emit('close')
+    return
+  }
+  sources.filter(source => source.failure === 401).forEach(load)
+})
+onMounted(() => relevant.value.forEach(load))
 onBeforeUnmount(() => controller.abort())
 
 function disabled(asset: AgentAsset) {
@@ -77,7 +112,7 @@ function close() {
 
 <template>
   <NModal :show="true" @update:show="value => { if (!value) close() }">
-    <section class="creative-chat creation-picker" role="dialog" aria-modal="true" aria-label="我的创作">
+    <div class="creative-chat creation-picker" role="dialog" aria-modal="true" aria-label="我的创作">
       <header>
         <button v-if="preview" class="back" aria-label="返回我的创作" @click="preview = undefined"><Icon icon="arrow-up" /></button>
         <h2>{{ preview?.name || '我的创作' }}</h2>
@@ -92,15 +127,22 @@ function close() {
       <div v-show="!preview" class="browser">
         <div class="filters">
           <div class="tabs">
-            <button v-for="(label, key) in tabs" :key="key" :data-kind="key" :aria-pressed="kind === key" @click="kind = key">
+            <button v-for="(label, key) in visibleTabs" :key="key" :data-kind="key" :aria-pressed="kind === key" @click="kind = key as keyof typeof tabs">
               {{ label }}
             </button>
           </div>
           <label><Icon icon="search" /><input v-model="search" type="search" aria-label="搜索创作结果" placeholder="搜索作品、文字或模型" /></label>
         </div>
-        <div v-if="errors.length" role="alert">
-          {{ errors.map(source => historySources[source.key].name).join('、') }}加载失败
-          <button @click="errors.forEach(load)">重试</button>
+        <div v-if="needsLogin" role="alert">
+          <template v-if="auth.isAuthorizedLogin">登录已失效，请从原平台重新进入。</template>
+          <template v-else>
+            登录已失效，请重新登录后查看我的创作。
+            <button @click="signIn">重新登录</button>
+          </template>
+        </div>
+        <div v-for="source in needsLogin ? [] : errors" :key="source.key" role="alert">
+          {{ historySources[source.key].name }}加载失败{{ source.failure > 0 ? '（' + source.failure + '）' : '' }}
+          <button @click="load(source)">重试</button>
         </div>
         <div :key="kind" class="scroll">
           <div v-if="filtered.length" class="results">
@@ -123,12 +165,12 @@ function close() {
               </button>
             </article>
           </div>
-          <div v-else-if="!loading && !errors.length" class="empty">
+          <div v-else-if="!loading && !errors.length && !needsLogin" class="empty">
             <Icon icon="folder" />
             {{ search.trim() ? '已加载的作品中没有匹配结果' : more ? '这批记录中没有可引用的作品' : '暂无可引用的创作结果' }}
           </div>
           <div v-if="loading" class="progress"><NSpin :size="22" /></div>
-          <button v-else-if="more" class="load-more" @click="relevant.filter(item => !item.failed).forEach(load)">加载更多</button>
+          <button v-else-if="more" class="load-more" @click="relevant.filter(item => !item.failure).forEach(load)">加载更多</button>
         </div>
       </div>
       <footer>
@@ -143,11 +185,11 @@ function close() {
           <button v-if="selected.size" class="clear" @click="selected.clear()">清空</button>
           <button @click="close">取消</button>
           <button class="confirm" :disabled="!selected.size || selected.size > limit" @click="emit('confirm', Array.from(selected.values()))">
-            添加到对话
+            {{ confirmLabel || (replaceAudio ? '替换录音' : '添加到对话') }}
           </button>
         </template>
       </footer>
-    </section>
+    </div>
   </NModal>
 </template>
 

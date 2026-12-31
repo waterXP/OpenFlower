@@ -1,6 +1,6 @@
 import { assertPlatformToolAllowed } from '../auth/km-billing';
 import { approvedCredentialTarget } from '@/common/utils/approvedCredentialTarget';
-import { privateAudioLink } from './privateMedia';
+import { privateAudioLink, readPrivateAudio, recordingFormat, removePrivateAudio, savePrivateAudio } from './privateMedia';
 import { HttpException, HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Raw, Repository } from 'typeorm';
@@ -18,7 +18,7 @@ import { createPublicOnlyAgents } from '@/common/utils/publicHttpTarget';
 import { getAudioModelDescriptor } from './audioModelCatalog';
 import { AudioSettlementService } from './audioSettlement.service';
 import { kmConnection, kmContext } from '../auth/km-models';
-import { kmAudioCatalog, kmSpeechInput, kmSpeechResult, kmTranscriptionInput } from './km-audio';
+import { kmAudioCatalog, kmVoiceInput, kmVoiceSample, kmSpeechInput, kmSpeechResult, kmTranscriptionInput } from './km-audio';
 
 const MODES: AudioMode[] = ['tts', 'asr', 'voice_clone', 'voice_design', 'audio_chat'];
 const PROTOCOLS = ['mimo_chat_tts', 'mimo_chat_asr', 'dashscope_synthesizer', 'dashscope_qwen_http', 'dashscope_minimax', 'dashscope_inference_ws', 'dashscope_tts_realtime', 'dashscope_voice_customization', 'dashscope_omni_realtime', 'openai_speech', 'openai_transcription', 'dashscope_asr_async', 'openai_audio_chat'];
@@ -62,7 +62,7 @@ export class AudioModelService {
     const where: any = {};
     if (mode) where.mode = this.mode(mode);
     const scope = !admin && kmContext.getStore();
-    if (scope && mode && mode !== 'tts' && mode !== 'asr') return [];
+    if (scope && mode && mode !== 'tts' && mode !== 'asr' && mode !== 'voice_clone') return [];
     if (!admin && !scope) where.visible = 1;
     const rows = await this.repo.find({ where, order: { mode: 'ASC', sort: 'ASC', id: 'ASC' } });
     if (scope) return kmAudioCatalog(scope, rows, mode);
@@ -95,7 +95,7 @@ export class AudioModelService {
     return { ...row, requestMetadata };
   }
   async generations(req: Request, page = 1, size = 20, mode?: string) {
-    const historyMode = defined(mode) ? mode === 'music' ? 'music' : this.mode(mode) : In(MODES);
+    const historyMode = defined(mode) ? (mode === 'recording' || mode === 'music' ? mode : this.mode(mode)) : In([...MODES, 'recording' as const]);
     const take = Math.min(50, Math.max(1, Number(size) || 20));
     const [rows, count] = await this.generationRepo.findAndCount({ where: { userId: Number(req.user.id), mode: historyMode }, order: { id: 'DESC' }, skip: (Math.max(1, Number(page) || 1) - 1) * take, take });
     return { rows: rows.map(row => this.cleanGeneration(row)), count };
@@ -109,10 +109,13 @@ export class AudioModelService {
     // Keep this condition in the DELETE as well: a concurrent state/settlement change must not remove the refund anchor.
     const result = await this.generationRepo.delete({ id, userId, status: In([2, 3]), requestMetadata: Raw(alias => `(${alias} IS NULL OR JSON_EXTRACT(${alias}, '$.refundPending') IS NULL OR JSON_UNQUOTE(JSON_EXTRACT(${alias}, '$.refundPending')) <> 'true')`) } as any);
     if (!result.affected) throw new HttpException('音频记录不存在或无权删除', HttpStatus.NOT_FOUND);
+    if (row.mode === 'recording' && row.audioUrl && !await this.voiceRepo.existsBy({ userId, sampleUrl: row.audioUrl })) {
+      await removePrivateAudio(row.audioUrl, userId);
+    }
     return '音频记录删除成功';
   }
   private async availableModel(modelName: any, mode: AudioMode) {
-    if (kmContext.getStore() && (mode === 'tts' || mode === 'asr')) {
+    if (kmContext.getStore() && (mode === 'tts' || mode === 'asr' || mode === 'voice_clone')) {
       const model = (await this.list(mode)).find(item => item.mode === mode && item.model === modelName);
       if (!model) throw new HttpException('当前组织未授权该音频模型或模型已禁用', HttpStatus.BAD_REQUEST);
       return model;
@@ -122,7 +125,7 @@ export class AudioModelService {
     return this.described(model);
   }
   async resolveProviderCredential(req: Request, model?: any): Promise<AudioProviderCredential> {
-    if (model?.mode === 'tts' || model?.mode === 'asr') {
+    if (model?.mode === 'tts' || model?.mode === 'asr' || model?.billingSource === 'ai_paas') {
       const scope = kmContext.getStore();
       if (scope) {
         const { baseUrl, apiKey } = await kmConnection(scope, Number(req.user.id), 'audio', model.model);
@@ -188,6 +191,9 @@ export class AudioModelService {
   private safeRequest(body: any, credential: AudioProviderCredential, model: any) {
     const safe: any = {};
     for (const [key, value] of Object.entries(body)) if (!['audioData', 'referenceAudioData', 'audio', 'referenceAudio', 'model', 'apiKey', 'token', 'password', 'authorization'].includes(key) && defined(value)) safe[key] = value;
+    // Freeze the display name with the result, independently of subsequent catalog changes.
+    const systemLabel = model.mode === 'tts' && model.capabilities?.voiceLabels?.[body.voice];
+    if (typeof systemLabel === 'string') safe.voiceLabel = systemLabel;
     if (body.audio) safe.inputAudio = { format: body.audio.format, bytes: body.audio.buffer.length };
     if (body.referenceAudio) safe.referenceAudio = { format: body.referenceAudio.format, bytes: body.referenceAudio.buffer.length };
     return { ...safe, credentialScope: credential.scope, protocol: model.capabilities?.protocol };
@@ -249,10 +255,17 @@ export class AudioModelService {
   }
   async generate(req: Request, rawBody: any) {
     const mode: AudioMode = rawBody.mode && ['voice_clone', 'voice_design'].includes(rawBody.mode) ? rawBody.mode : 'tts';
-    if (mode !== 'tts') assertPlatformToolAllowed(req);
+    const kmVoice = kmContext.getStore() && mode === 'voice_clone' && rawBody.model === 'seed-audio-1.0';
+    if (mode !== 'tts' && !kmVoice) assertPlatformToolAllowed(req);
     const model = await this.availableModel(rawBody.model, mode);
-    if (mode === 'tts' && kmContext.getStore()) {
-      const body = this.validateBody(model, kmSpeechInput(rawBody, model.capabilities));
+    if (kmVoice || (mode === 'tts' && kmContext.getStore())) {
+      if (kmVoice && defined(rawBody.voicePresetId)) {
+        if (rawBody.referenceAudioData || rawBody.referenceAudioUrl) throw new HttpException('请只选择一个音色样本', HttpStatus.BAD_REQUEST);
+        const preset = await this.referenceVoice(req, rawBody.voicePresetId);
+        const bytes = await readPrivateAudio(preset.sampleUrl, Number(req.user.id));
+        rawBody = { text: rawBody.text, referenceAudioName: preset.name, referenceAudioData: 'data:audio/wav;base64,' + bytes.toString('base64') };
+      }
+      const body = this.validateBody(model, kmVoice ? kmVoiceInput(rawBody) : kmSpeechInput(rawBody, model.capabilities));
       const credential = await this.resolveProviderCredential(req, model);
       return this.execute(req, model, body, credential, async () => kmSpeechResult(await this.provider.synthesize(model, body, credential)));
     }
@@ -315,8 +328,61 @@ export class AudioModelService {
     const { userId, credentialScope, creationVerified, referenceAudioUrl, ...rest } = voice;
     return { ...rest, reusable: !!voice.upstreamVoiceId, localPreset: !voice.upstreamVoiceId };
   }
+  private referenceOwner(req: Request) {
+    const userId = Number(req.user.id);
+    if (kmContext.getStore()?.owner !== userId || !this.voiceRepo) throw new HttpException('请重新登录 KM', HttpStatus.FORBIDDEN);
+    return { userId, credentialScope: `km:${userId}`, creationVerified: true, mode: 'voice_clone', serviceModel: 'seed-audio-1.0' };
+  }
+
+  private async referenceVoice(req: Request, id: number) {
+    if (!Number.isSafeInteger(id) || id < 1) throw new HttpException('音色参数错误', HttpStatus.BAD_REQUEST);
+    const voice = await this.voiceRepo.findOne({ where: { ...this.referenceOwner(req), id } });
+    if (!voice?.sampleUrl || voice.upstreamVoiceId) throw new HttpException('音色已删除或不属于当前账号', HttpStatus.NOT_FOUND);
+    return voice;
+  }
+
+  async saveRecording(req: Request, file: Express.Multer.File, body: any): Promise<AudioGenerationEntity> {
+    const { userId } = this.referenceOwner(req);
+    const source = body?.source;
+    const name = typeof body?.name === 'string' ? body.name.trim() : '';
+    if (!['microphone', 'upload'].includes(source) || !name || name.length > 255 || name.startsWith('private-audio:')) {
+      throw new HttpException('录音来源或名称无效', HttpStatus.BAD_REQUEST);
+    }
+    const format = recordingFormat(file?.buffer);
+    const { url } = await savePrivateAudio(userId, 'original.' + format, file.buffer);
+    try {
+      const row = await this.generationRepo.save({
+        userId, mode: 'recording', model: source, text: name, format, audioUrl: url, status: 2,
+      });
+      return this.cleanGeneration(row);
+    } catch (error) {
+      await removePrivateAudio(url, userId);
+      throw error;
+    }
+  }
+
+  async saveReferenceVoice(req: Request, body: any) {
+    const owner = this.referenceOwner(req);
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name || name.length > 40) throw new HttpException('音色名称需为 1–40 个字符', HttpStatus.BAD_REQUEST);
+    const model = await this.availableModel(owner.serviceModel, 'voice_clone');
+    const sample = kmVoiceSample(body.referenceAudioData);
+    const { url } = await savePrivateAudio(owner.userId, 'reference.wav', sample.buffer);
+    try {
+      const voice = await this.voiceRepo.save({ ...owner, name, targetModel: model.model, provider: model.provider, sampleUrl: url, metadata: { preset: true } });
+      return this.voiceSummary(voice);
+    } catch (error) {
+      await removePrivateAudio(url, owner.userId);
+      throw error;
+    }
+  }
+
   async voices(req: Request) {
     if (!this.voiceRepo) return [];
+    if (kmContext.getStore()) {
+      const rows = await this.voiceRepo.find({ where: this.referenceOwner(req), order: { id: 'DESC' } });
+      return rows.map(voice => this.voiceSummary(voice));
+    }
     const scopes = new Set<string>();
     for (const model of [undefined, { model: 'mimo-v2.5-tts' }]) {
       try { scopes.add((await this.resolveProviderCredential(req, model)).scope); } catch {}
@@ -398,6 +464,16 @@ export class AudioModelService {
     return { voices: rows, usage: result.usage || null };
   }
   async deleteVoice(req: Request, id: number) {
+    if (kmContext.getStore()) {
+      const voice = await this.referenceVoice(req, id);
+      const owner = this.referenceOwner(req);
+      await this.voiceRepo.delete({ ...owner, id });
+      // An imported legacy recording and its voice may still point to one private file.
+      if (!await this.generationRepo.existsBy({ userId: owner.userId, mode: 'recording', audioUrl: voice.sampleUrl })) {
+        await removePrivateAudio(voice.sampleUrl, owner.userId);
+      }
+      return '音色样本已删除';
+    }
     if (!Number.isSafeInteger(id) || id <= 0 || !this.voiceRepo) throw new HttpException('音色参数错误', HttpStatus.BAD_REQUEST);
     const voice = await this.voiceRepo.findOne({ where: { id, creationVerified: true, userId: Number(req.user.id) } });
     if (!voice) throw new HttpException('音色不存在或不属于当前账号和通道', HttpStatus.NOT_FOUND);
@@ -409,6 +485,7 @@ export class AudioModelService {
     return voice.serviceModel.startsWith('MiniMax/') ? '本地音色记录已移除；该上游不提供删除音色接口' : '音色已删除';
   }
   async queryVoice(req: Request, id: number) {
+    if (kmContext.getStore()) return this.voiceSummary(await this.referenceVoice(req, id));
     if (!Number.isSafeInteger(id) || id <= 0 || !this.voiceRepo) throw new HttpException('音色参数错误', HttpStatus.BAD_REQUEST);
     const voice = await this.voiceRepo.findOne({ where: { id, creationVerified: true, userId: Number(req.user.id) } });
     if (!voice) throw new HttpException('音色不存在或不属于当前账号和通道', HttpStatus.NOT_FOUND);

@@ -2,8 +2,10 @@ import { BadRequestException, BadGatewayException } from '@nestjs/common';
 import { kmProfile, KmScope, orderedKmModels } from '../auth/km-models';
 import type { AudioModelEntity } from './audioModel.entity';
 import { AudioProviderResult, parseAudioData } from './audioProvider.client';
+import { matchSpeechLoudness } from './speechLoudness';
 
 import { kmAudioDefinitions } from '../modelDisplayConfig/km';
+import seedAudio from '../modelDisplayConfig/km/audio/seed-audio-1.0';
 import asr from '../modelDisplayConfig/km/audio/muse-voice-transcribe-1.0';
 
 // Only presentation and availability can be overridden locally. KM owns the protocol and billing.
@@ -35,19 +37,38 @@ export function kmSpeechInput(body: any, caps: AudioModelEntity['capabilities'])
   };
 }
 
-export function kmSpeechResult(result: AudioProviderResult) {
+export function kmVoiceSample(data: string) {
+  const caps = seedAudio.capabilities;
+  const referenceAudio = parseAudioData(data, caps.inputFormats, caps.maxUploadMB);
+  finalizeWave(referenceAudio.buffer, caps.maxReferenceDuration);
+  referenceAudio.base64 = referenceAudio.buffer.toString('base64');
+  return referenceAudio;
+}
+
+export function kmVoiceInput(body: any) {
+  if (typeof body.text !== 'string' || !body.text.trim()) throw new BadRequestException('请提供朗读文案');
+  const name = typeof body.referenceAudioName === 'string' ? body.referenceAudioName.trim() : '';
+  const voiceLabel = name && !/^(?:data:|blob:|private-audio:|https?:|\/api\/)/i.test(name)
+    ? Array.from(name.replace(/\s+/g, ' ')).slice(0, 128).join('') : '';
+  return { text: body.text.trim(), format: 'wav', referenceAudio: kmVoiceSample(body.referenceAudioData),
+    ...(voiceLabel ? { voiceLabel } : {}) };
+}
+
+export async function kmSpeechResult(result: AudioProviderResult) {
   const { audio, format } = result;
   if (!audio?.length) throw new BadGatewayException('语音合成未返回音频');
   if (format === 'wav') finalizeWave(audio);
   else if (audio.toString('ascii', 0, 3) !== 'ID3' && !(audio[0] === 0xff && (audio[1] & 0xe0) === 0xe0)) {
     throw new BadGatewayException('语音合成未返回有效的 MP3 音频');
   }
+  if (format === 'wav' || format === 'mp3') result.audio = await matchSpeechLoudness(audio, format);
   return result;
 }
 
 // Streaming WAV responses can leave RIFF and data lengths at 0xffffffff.
 // Finalize these before saving the file so players can seek and it can be transcribed.
-function finalizeWave(buffer: Buffer, input = false) {
+function finalizeWave(buffer: Buffer, inputLimit?: number) {
+  const input = inputLimit !== undefined;
   const invalid = () => {
     if (input) throw new BadRequestException('请上传 16 或 24 kHz 的单声道 16 位 PCM WAV 音频');
     throw new BadGatewayException('语音合成未返回有效的 WAV 音频');
@@ -66,7 +87,8 @@ function finalizeWave(buffer: Buffer, input = false) {
     if (chunk === 'data') {
       const length = size === 0xffffffff ? buffer.length - offset : size;
       if (!sampleRate || !length || offset + length > buffer.length || (input && length % 2)) invalid();
-      if (input && length / (sampleRate * 2) > asr.capabilities.maxDuration) {
+      if (input && length / (sampleRate * 2) > inputLimit) {
+        if (inputLimit === seedAudio.capabilities.maxReferenceDuration) throw new BadRequestException('音色参考不能超过 30 秒');
         throw new BadRequestException('音频不能超过 8 分钟');
       }
       buffer.writeUInt32LE(buffer.length - 8, 4);
@@ -81,6 +103,6 @@ function finalizeWave(buffer: Buffer, input = false) {
 export function kmTranscriptionInput(body: any) {
   if (!body.audioData || body.audioUrl) throw new BadRequestException('请上传待识别的音频文件');
   const audio = parseAudioData(body.audioData, ['wav'], asr.capabilities.maxUploadMB);
-  finalizeWave(audio.buffer, true);
+  finalizeWave(audio.buffer, asr.capabilities.maxDuration);
   return { audio };
 }

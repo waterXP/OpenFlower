@@ -384,11 +384,6 @@ watch(
 .canvas-agent-input { display: block; width: 100%; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; min-height: 66px; max-height: 160px; resize: vertical; border: 0; outline: 0; color: inherit; background: transparent; font: inherit; font-size: 13px; line-height: 1.7; }
 .canvas-agent-input:empty::before { content: attr(data-placeholder); pointer-events: none; color: var(--agent-muted); }
 .canvas-agent-input[aria-readonly=true] { cursor: not-allowed; }
-.canvas-agent-input :deep(.media-mention-chip) { position: relative; }
-.canvas-agent-input :deep(.media-mention-chip.is-unavailable) { border-color: #e88080; }
-.canvas-agent-input :deep(.agent-mention-remove) { position: absolute; left: 3px; width: 16px; height: 16px; border-radius: 50%; opacity: 0; background: #444; color: white; cursor: pointer; }
-.canvas-agent-input :deep(.agent-mention-remove::before) { content: '×'; }
-.canvas-agent-input :deep(.media-mention-chip:hover .agent-mention-remove) { opacity: 1; }
 .canvas-agent-composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; }
 .canvas-agent-keyboard-hint { color: var(--agent-muted); font-size: 9px; }
 .canvas-agent-stop { color: var(--agent-muted); }

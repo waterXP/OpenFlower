@@ -27,5 +27,6 @@ export const kmDisplayNames = {
   'doubao-seedance-2-5-flash-261115': 'Seedance 2.5 Flash',
 
   'seed-tts-2.0': '豆包语音合成 2.0',
+  'seed-audio-1.0': '豆包参考音色 1.0',
   'muse-voice-transcribe-1.0': 'Muse 语音识别 1.0',
 } as const;

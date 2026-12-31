@@ -2,7 +2,7 @@ import { v4 as newId } from 'uuid'
 import { buildCreativeRequest, modelSettings, parseGenerationEvent, safeMediaUrl } from '../generation'
 import { audioResultUrl } from './assetReferences'
 import { agentFetch, agentJson, callChat } from './api'
-import type { AgentAsset, AgentCall, AgentModel, AgentTask } from './types'
+import { REFERENCE_VOICE_MODEL, type AgentAsset, type AgentCall, type AgentModel, type AgentTask } from './types'
 
 export class TaskFailed extends Error {}
 export interface PreparedTool {
@@ -99,6 +99,15 @@ export function prepareTool(call: AgentCall, model: AgentModel, assets: AgentAss
       prompt,
       kind: 'audio',
       async: 'music',
+    }
+  }
+  if (call.tool === 'synthesize_speech' && model.model === REFERENCE_VOICE_MODEL) {
+    const sample = audios[0]?.dataUrl
+    if (assets.length !== 1 || !sample?.startsWith('data:audio/wav;base64,') || !call.prompt.trim() || call.prompt.length > 400)
+      throw new Error('请提供一段音色参考和有效的朗读文案。')
+    return {
+      path: '/audio/generate', kind: 'audio', model: model.model, prompt: call.prompt,
+      body: { mode: 'voice_clone', model: model.model, text: call.prompt, referenceAudioData: sample, referenceAudioName: audios[0].name },
     }
   }
   if (call.tool === 'synthesize_speech') {

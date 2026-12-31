@@ -70,11 +70,11 @@ export function serializeNodeToPromptText(node: Node, activeChipIds?: Set<string
   return text
 }
 
-type ChipOptions = {
+export type ChipOptions = {
   token: string
   label: string
   title?: string
-  mediaType: 'image' | 'video' | 'audio' | 'text' | 'note'
+  mediaType: 'image' | 'video' | 'audio' | 'text' | 'note' | 'model3d'
   url?: string
 }
 
@@ -88,7 +88,7 @@ export function createMentionChip({ token, label, title, mediaType, url }: ChipO
 
   const icon = document.createElement('span')
   icon.className = 'media-mention-icon'
-  icon.textContent = { image: 'I', video: 'V', audio: 'A', text: 'T', note: 'N' }[mediaType]
+  icon.textContent = { image: 'I', video: 'V', audio: 'A', text: 'T', note: 'N', model3d: '3D' }[mediaType]
   if (mediaType === 'image' && url) {
     const img = document.createElement('img')
     img.className = 'media-mention-thumb'

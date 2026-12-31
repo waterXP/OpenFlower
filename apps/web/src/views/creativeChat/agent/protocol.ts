@@ -1,6 +1,7 @@
 import { DEFAULT_SITE_NAME } from '@openflower/ui/home'
 import {
   MAX_AGENT_ROUNDS,
+  REFERENCE_VOICE_MODEL,
   MAX_TOOL_CALLS,
   TOOL_LABELS,
   type AgentAsset,
@@ -24,6 +25,7 @@ parameters 按工具严格限定：create_text 与 create_3d 必须为空对象�
 每个调用的 tool 和 model 必须来自同一条 catalog 记录。禁止猜测模型 ID，缺少对应工具时直接说明限制。只有用户需要转录、核对或改写台词时才调用 transcribe_audio。
 mentions 是用户在正文中明确引用的素材，token 对应唯一的 assetId。按上下文赋予素材用途，调用工具时将对应的 assetId 填入 assetIds，保持引用顺序。不要把 @ 标签当作台词、画面文字或素材地址。
 素材用途不明且影响创作时，先用简短问题请用户确认，返回空 calls，不提交任务。例如两张图片未区分讲者和背景，或录音未说明保留原声还是只参考音色。用户已说明的要求不必重复询问。
+音色参考不等于口播原声。referenceVoiceAvailable 为真时可通过专用流程用已授权的音色样本朗读文案。用户可引用一段音频和一份文案，若要口播视频再加讲者图。缺少文案时可先按要求写稿并让用户确认。禁止把样本当作台词或擅自替换为预置音色。不要自行提交参考音色任务。
 原声口播专用流程支持按选择顺序合并多段口播录音，总长最多 15 分钟。混有配乐或音色样本时请先明确哪些录音要原样朗读，不要把所有音轨当成口播内容。
 按原声制作口播时，create_video 必须同时引用人物图和原音频的 assetIds，选择 supportsAudio=true 的视频模型，提示词中说明按所给音频说话、口型同步。不要用转录文字代替原声，不要承诺逐帧对口型或精确保留音轨。按 audioDuration 选择能覆盖音频的时长，不确定时省略 duration。超过 maxAudioSeconds 时说明需要分段，不得截断、擅自生成短片或声称已拼接。
 在没有外部联网工具的情况下，不要声称进行了互联网搜索或核验了实时事实。不要返回代码执行、外部请求、删除、凭证、账户或计费操作。`
@@ -101,6 +103,7 @@ export function parseAgentPlan(raw: string, models: AgentModel[], assets: AgentA
         reviewMessage = `原方案使用的语音识别模型不可用。可改用${available[0].name}，请确认方案后再执行。`
       }
     }
+    if (model === REFERENCE_VOICE_MODEL) throw new Error('请通过参考音色试听流程确认配音。')
     findAgentModel(models, item.tool, model)
     const assetIds = stringList(item.assetIds),
       inputSteps = stringList(item.inputSteps)
@@ -184,8 +187,9 @@ export function buildAgentContext(
       ? '用户没有指定模型时，优先使用各工具中标记为 preferred 且支持任务要求的模型'
       : '自动选择适合任务的模型'),
     limits: { remainingTools: MAX_TOOL_CALLS - run.steps.length, remainingRounds: MAX_AGENT_ROUNDS - run.rounds },
+    referenceVoiceAvailable: models.some(model => model.model === REFERENCE_VOICE_MODEL && !model.disabledReason),
     catalog: models
-      .filter((model) => !model.disabledReason)
+      .filter((model) => !model.disabledReason && model.model !== REFERENCE_VOICE_MODEL)
       .map((model) => ({
         tool: model.tool,
         model: model.model,

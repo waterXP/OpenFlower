@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AudioStudio from '../src/views/audio/index.vue'
 
-const mocks = vi.hoisted(() => ({ fetchAudioModels: vi.fn(), fetchAudioGenerations: vi.fn(), fetchAudioGeneration: vi.fn(), fetchAudioVoices: vi.fn(), createAudioVoice: vi.fn(), createAudioGeneration: vi.fn(), createAudioTranscription: vi.fn(), createAudioChat: vi.fn(), deleteAudioGeneration: vi.fn(), deleteAudioVoice: vi.fn(), fetchAudioVoice: vi.fn(), updateAudioVoice: vi.fn(), syncAudioVoices: vi.fn() }))
+const mocks = vi.hoisted(() => ({ fetchAudioModels: vi.fn(), fetchAudioGenerations: vi.fn(), fetchAudioGeneration: vi.fn(), fetchAudioVoices: vi.fn(), saveAudioRecording: vi.fn(), saveReferenceVoice: vi.fn(), createAudioVoice: vi.fn(), createAudioGeneration: vi.fn(), createAudioTranscription: vi.fn(), createAudioChat: vi.fn(), deleteAudioGeneration: vi.fn(), deleteAudioVoice: vi.fn(), fetchAudioVoice: vi.fn(), updateAudioVoice: vi.fn(), syncAudioVoices: vi.fn() }))
 const auth = vi.hoisted(() => ({ userInfo: { km: null as object | null } }))
 vi.mock('@/store', () => ({ useAuthStore: () => auth }))
 const routerPush = vi.hoisted(() => vi.fn())
@@ -292,4 +292,250 @@ it('shows only KM speech and transcription controls without local voice or music
   expect(wrapper.findAll('.mode-grid button').map(button => button.text())).toEqual(['文字转语音', '语音转文字'])
   expect(wrapper.text()).not.toMatch(/我的音色|歌曲与音乐工具/)
   expect(mocks.fetchAudioVoices).not.toHaveBeenCalled()
+})
+
+describe('KM studio voice sources', () => {
+  const system = { ...makeModel('tts', 'seed-tts-2.0', {
+    voices: ['v', 'p'], voiceLabels: { v: 'Vivi · 女声', p: '深夜播客 · 男声' },
+    voiceCategories: { v: '日常', p: '播客' }, outputFormats: ['wav', 'mp3'], maxTextLength: 2000,
+    options: { speed: { type: 'number', default: 1 } },
+  }), billingSource: 'ai_paas' }
+  const reference = { ...makeModel('voice_clone', 'seed-audio-1.0', {
+    supportsReferenceAudio: true, maxReferenceDuration: 30, maxTextLength: 400, outputFormats: ['wav'],
+  }), billingSource: 'ai_paas' }
+  const saved = { id: 19, name: '我的旁白', localPreset: true, targetModel: reference.model, sampleUrl: '/my.wav' }
+  beforeEach(() => {
+    auth.userInfo.km = {}
+    mocks.fetchAudioModels.mockResolvedValue({ data: [system, reference] })
+    mocks.fetchAudioVoices.mockResolvedValue({ data: [saved] })
+    mocks.saveAudioRecording.mockImplementation(async (_sourceFile, name, source) => ({ data: {
+      id: 91, mode: 'recording', model: source, status: 2, text: name, audioUrl: '/original.wav', format: 'wav',
+    } }))
+    mocks.createAudioGeneration.mockImplementation(async payload => ({ data: { ...payload, id: 72, status: 2, audioUrl: '/result.wav' } }))
+  })
+  it('shows each recording’s original voice, even when the current selection is different', async () => {
+    mocks.fetchAudioGenerations.mockResolvedValueOnce({ data: { rows: [
+      { id: 1, status: 2, mode: 'tts', model: system.model, voice: 'p' },
+      { id: 2, status: 2, mode: 'tts', model: system.model, requestMetadata: { voice: 'v' } },
+      { id: 3, status: 2, mode: 'voice_clone', model: reference.model, requestMetadata: { voiceLabel: '课程旁白' } },
+      { id: 4, status: 2, mode: 'voice_clone', model: reference.model, requestMetadata: { voiceLabel: '4.mp3' } },
+      { id: 5, status: 2, mode: 'voice_clone', model: reference.model, requestMetadata: { referenceAudio: { bytes: 123 } } },
+      { id: 6, status: 2, mode: 'asr', model: 'muse-voice-transcribe-1.0', voice: 'zh' },
+      { id: 7, status: 2, mode: 'tts', model: system.model, voice: 'v', requestMetadata: { voiceLabel: '原来的音色' } },
+    ] } })
+    const wrapper = createWrapper(); await flushPromises()
+    await wrapper.get('[data-category="播客"]').trigger('click')
+    expect(wrapper.findAll('.audio-result-card__voice strong').map(node => node.text())).toEqual([
+      '深夜播客 · 男声', 'Vivi · 女声', '课程旁白', '4.mp3', '参考录音（未记录名称）', '原来的音色',
+    ])
+  })
+  it('keeps the draft, branches by source and never leaks reference data to system speech', async () => {
+    const wrapper = createWrapper(); await flushPromises()
+    await wrapper.get('textarea').setValue('今天是晴天。')
+    await wrapper.get('[data-source="reference"]').trigger('click'); await flushPromises()
+    expect(wrapper.get('.generate-action').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('我的创作')
+    await wrapper.get('[data-preset="19"]').trigger('click')
+    expect(wrapper.get('.voice-sample audio').attributes('src')).toBe('/my.wav')
+    await wrapper.get('.generate-action').trigger('click'); await flushPromises()
+    expect(mocks.createAudioGeneration).toHaveBeenCalledExactlyOnceWith({ model: reference.model, mode: 'voice_clone', format: 'wav', voicePresetId: 19, text: '今天是晴天。' })
+    expect(mocks.createAudioVoice).not.toHaveBeenCalled()
+    await wrapper.get('[data-source="system"]').trigger('click')
+    await wrapper.get('.generate-action').trigger('click'); await flushPromises()
+    expect(mocks.createAudioGeneration).toHaveBeenLastCalledWith({ model: system.model, text: '今天是晴天。', voice: 'v', format: 'wav', speed: 1 })
+  })
+  it('keeps the full upload in audio history and only clips the voice reference', async () => {
+    vi.stubGlobal('OfflineAudioContext', class {
+      async decodeAudioData() {
+        const data = new Float32Array(33 * 24000)
+        return { length: data.length, numberOfChannels: 1, getChannelData: () => data }
+      }
+    })
+    try {
+      mocks.saveReferenceVoice.mockResolvedValueOnce({ data: saved })
+      const wrapper = createWrapper(); await flushPromises()
+      await wrapper.get('[data-source="reference"]').trigger('click'); await flushPromises()
+      const file = { name: '长录音.mp3', size: 4096, arrayBuffer: async () => new ArrayBuffer(12) }
+      await wrapper.getComponent(Upload).props('customRequest')({ file: { file }, onFinish: vi.fn(), onError: vi.fn() })
+      const url = wrapper.get('.voice-sample audio').attributes('src')
+      expect(atob(url.split(',')[1]).length).toBe(44 + 30 * 48000)
+      expect(mocks.saveAudioRecording).toHaveBeenCalledExactlyOnceWith(file, '长录音.mp3', 'upload')
+      expect(wrapper.get('.audio-result-card').text()).toContain('长录音.mp3')
+      expect(wrapper.get('.audio-result-card').text()).toContain('上传录音')
+      expect(wrapper.get('.audio-result-card audio').attributes('src')).toBe('/original.wav')
+      expect(mocks.saveReferenceVoice).not.toHaveBeenCalled()
+      await wrapper.get('textarea').setValue('临时配音')
+      await wrapper.get('.generate-action').trigger('click'); await flushPromises()
+      expect(mocks.createAudioGeneration).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ referenceAudioName: '长录音.mp3', referenceAudioData: url }))
+      mocks.createAudioGeneration.mockClear()
+      await wrapper.get('.sample-name').setValue('我的旁白')
+      await wrapper.get('.save-sample').trigger('click'); await flushPromises()
+      expect(mocks.saveReferenceVoice).toHaveBeenCalledExactlyOnceWith({ name: '我的旁白', referenceAudioData: url })
+      expect(mocks.createAudioGeneration).not.toHaveBeenCalled()
+    } finally { vi.unstubAllGlobals() }
+  })
+  describe('live microphone references', () => {
+    const stopTrack = vi.fn()
+    const stream = { getTracks: () => [{ stop: stopTrack }] }
+    const getUserMedia = vi.fn()
+    const start = vi.fn()
+    const stop = vi.fn()
+    beforeEach(() => {
+      getUserMedia.mockResolvedValue(stream)
+      vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
+      vi.stubGlobal('MediaRecorder', class {
+        state = 'inactive'
+        mimeType = 'audio/webm'
+        ondataavailable?: (e: { data: Blob }) => void
+        onstop?: () => void
+        start() { this.state = 'recording'; start() }
+        stop() {
+          stop()
+          this.state = 'inactive'
+          this.ondataavailable?.({ data: new Blob(['recorded'], { type: this.mimeType }) })
+          this.onstop?.()
+        }
+      })
+      vi.stubGlobal('OfflineAudioContext', class {
+        async decodeAudioData() {
+          const data = new Float32Array(24000).fill(0.2)
+          return { length: data.length, numberOfChannels: 1, getChannelData: () => data }
+        }
+      })
+    })
+    afterEach(() => vi.unstubAllGlobals())
+
+    async function myVoices() {
+      const wrapper = createWrapper(); await flushPromises()
+      await wrapper.get('[data-source="reference"]').trigger('click'); await flushPromises()
+      expect(getUserMedia).not.toHaveBeenCalled()
+      return wrapper
+    }
+
+    it('records locally, supports retaking without losing the previous take and submits WAV only on generate', async () => {
+      const wrapper = await myVoices()
+      await wrapper.get('textarea').setValue('现场音色配音')
+      await wrapper.get('.record-start').trigger('click'); await flushPromises()
+      expect(getUserMedia).toHaveBeenCalledWith({ audio: true })
+      expect(start).toHaveBeenCalledOnce()
+      expect(wrapper.get('.generate-action').attributes('disabled')).toBeDefined()
+      await wrapper.get('.record-stop').trigger('click'); await flushPromises()
+      expect(stopTrack).toHaveBeenCalledOnce()
+      await vi.waitFor(() => {
+        expect(showError).not.toHaveBeenCalled()
+        expect(wrapper.find('.voice-sample audio').exists()).toBe(true)
+      })
+      const src = wrapper.get('.voice-sample audio').attributes('src')
+      expect(src).toMatch(/^data:audio\/wav;base64,UklG/)
+      expect(mocks.saveAudioRecording).toHaveBeenCalledExactlyOnceWith(expect.any(Blob), expect.stringContaining('现场录音'), 'microphone')
+      expect(wrapper.get('.record-start').text()).toContain('重录')
+      expect(wrapper.get('.sample-name').element.value).toContain('现场录音')
+      await wrapper.get('.record-start').trigger('click'); await flushPromises()
+      await wrapper.get('.record-cancel').trigger('click'); await flushPromises()
+      expect(stopTrack).toHaveBeenCalledTimes(2)
+      expect(mocks.saveAudioRecording).toHaveBeenCalledTimes(1)
+      expect(wrapper.get('.voice-sample audio').attributes('src')).toBe(src)
+      expect(mocks.saveReferenceVoice).not.toHaveBeenCalled()
+      expect(mocks.createAudioGeneration).not.toHaveBeenCalled()
+      await wrapper.get('.generate-action').trigger('click'); await flushPromises()
+      expect(mocks.createAudioGeneration).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        referenceAudioName: expect.stringContaining('现场录音'), referenceAudioData: src, text: '现场音色配音', mode: 'voice_clone',
+      }))
+    })
+    it('keeps the take available for retry when saving the original fails', async () => {
+      mocks.saveAudioRecording.mockRejectedValueOnce(new Error('网络异常'))
+      const wrapper = await myVoices()
+      await wrapper.get('.record-start').trigger('click'); await flushPromises()
+      await wrapper.get('.record-stop').trigger('click')
+      await vi.waitFor(() => expect(wrapper.find('.retry-original').exists()).toBe(true))
+      expect(wrapper.get('.voice-sample audio').attributes('src')).toMatch(/^data:audio\/wav/)
+      await wrapper.get('.retry-original').trigger('click'); await flushPromises()
+      expect(wrapper.find('.retry-original').exists()).toBe(false)
+      expect(wrapper.get('.audio-result-card').text()).toContain('现场录音')
+      expect(mocks.createAudioGeneration).not.toHaveBeenCalled()
+    })
+    it('stops at the 30 second sample limit and releases the microphone', async () => {
+      const wrapper = await myVoices()
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+      await wrapper.get('.record-start').trigger('click'); await flushPromises()
+      await vi.advanceTimersByTimeAsync(29000)
+      expect(wrapper.text()).toContain('00:29')
+      expect(stop).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1000); await flushPromises()
+      expect(stop).toHaveBeenCalledOnce()
+      expect(stopTrack).toHaveBeenCalledOnce()
+      expect(wrapper.find('.record-stop').exists()).toBe(false)
+      expect(mocks.createAudioGeneration).not.toHaveBeenCalled()
+    })
+    it('allows cancellation while permission is pending and closes a stream that arrives late', async () => {
+      const wrapper = await myVoices()
+      let grant!: (value: typeof stream) => void
+      getUserMedia.mockImplementationOnce(() => new Promise(resolve => { grant = resolve }))
+      await wrapper.get('.record-start').trigger('click')
+      await wrapper.get('.record-cancel').trigger('click'); await flushPromises()
+      expect(wrapper.get('.record-start').attributes('disabled')).toBeUndefined()
+      grant(stream); await flushPromises()
+      expect(stopTrack).toHaveBeenCalledOnce()
+      expect(start).not.toHaveBeenCalled()
+    })
+    it('recovers after denial and releases a live microphone when leaving the page', async () => {
+      const wrapper = await myVoices()
+      getUserMedia.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'))
+      await wrapper.get('.record-start').trigger('click'); await flushPromises()
+      expect(showError).toHaveBeenCalledWith(expect.stringMatching(/麦克风.*权限|允许.*麦克风/))
+      await wrapper.get('.record-start').trigger('click'); await flushPromises()
+      wrapper.unmount()
+      expect(stopTrack).toHaveBeenCalledOnce()
+      expect(mocks.saveReferenceVoice).not.toHaveBeenCalled()
+    })
+  })
+  it('filters the system catalog and charges for a preview only on explicit confirmation', async () => {
+    const wrapper = createWrapper(); await flushPromises()
+    await wrapper.get('textarea').setValue('不要把这段私密草稿用于试听')
+    await wrapper.get('[data-category="播客"]').trigger('click')
+    expect(wrapper.get('.system-voice').text()).not.toContain('Vivi')
+    await wrapper.get('.preview-voice').trigger('click')
+    expect(mocks.createAudioGeneration).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('计费')
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    try {
+      await wrapper.get('.confirm-preview').trigger('click'); await flushPromises()
+      expect(play).toHaveBeenCalledOnce()
+      await wrapper.get('[data-source="reference"]').trigger('click')
+      await wrapper.get('[data-source="system"]').trigger('click')
+      expect(play).toHaveBeenCalledOnce()
+    } finally { play.mockRestore() }
+    expect(mocks.createAudioGeneration).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: system.model, voice: 'p', text: expect.not.stringContaining('私密') }))
+    expect(wrapper.get('.system-voice audio').attributes('src')).toBe('/result.wav')
+    expect(wrapper.get('textarea').element.value).toContain('私密')
+  })
+  it('keeps long drafts intact and renews an expired sample without submitting to KM', async () => {
+    mocks.fetchAudioVoices.mockResolvedValueOnce({ data: [{ ...saved, sampleUrl: '/api/audio/media/sample.wav?exp=5' }] })
+    mocks.fetchAudioVoice.mockResolvedValueOnce({ data: { ...saved, sampleUrl: '/renewed.wav' } })
+    const wrapper = createWrapper(); await flushPromises()
+    const draft = '文'.repeat(401)
+    await wrapper.get('textarea').setValue(draft)
+    await wrapper.get('[data-source="reference"]').trigger('click'); await flushPromises()
+    await wrapper.get('[data-preset="19"]').trigger('click'); await flushPromises()
+    expect(wrapper.get('.voice-sample audio').attributes('src')).toBe('/renewed.wav')
+    expect(wrapper.text()).toContain('401 / 400')
+    expect(wrapper.get('.generate-action').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-source="system"]').trigger('click')
+    expect(wrapper.get('textarea').element.value).toBe(draft)
+    expect(wrapper.get('.generate-action').attributes('disabled')).toBeUndefined()
+    expect(mocks.createAudioGeneration).not.toHaveBeenCalled()
+  })
+  it('offers only authorized sources and does not require the system TTS grant for reference synthesis', async () => {
+    mocks.fetchAudioModels.mockResolvedValueOnce({ data: [system] })
+    const systemOnly = createWrapper(); await flushPromises()
+    expect(systemOnly.find('[data-source="reference"]').exists()).toBe(false)
+    expect(mocks.fetchAudioVoices).not.toHaveBeenCalled()
+    mocks.fetchAudioModels.mockResolvedValueOnce({ data: [reference] })
+    const refOnly = createWrapper(); await flushPromises()
+    expect(refOnly.text()).toContain('上传录音')
+    await refOnly.get('[data-preset="19"]').trigger('click')
+    await refOnly.get('textarea').setValue('语音测试')
+    await refOnly.get('.generate-action').trigger('click'); await flushPromises()
+    expect(mocks.createAudioGeneration).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ model: reference.model, voicePresetId: 19 }))
+  })
 })

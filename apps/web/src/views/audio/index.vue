@@ -14,6 +14,7 @@ import { useModelsellMode } from '@/composables/useModelsellMode'
 import { useBasicLayout } from '@/hooks/useBasicLayout'
 import { accountFeatures } from '@/constants/accountFeatures'
 import { allowedSampleRates, audioAccept, audioSpeedOption, buildAudioPayload, createAudioForm, createsReusableVoice, matchingVoices, normalizeAudioDataUrl, reconcileAudioSettings, stringOptions, supportsAudioBitRate, validateAudioFile, validateAudioForm } from './audioForm'
+import StudioVoicePicker, { type StudioSample } from './StudioVoicePicker.vue'
 import { transcriptionWave } from './transcriptionWave'
 
 const auth = useAuthStore()
@@ -65,6 +66,24 @@ const modes: Array<{ label: string; value: AudioMode; icon: string }> = [
 const visibleModes = computed(() => km.value ? modes.filter(item => ['tts', 'asr'].includes(item.value)) : modes)
 const models = computed(() => allModels.value.filter(item => item.mode === mode.value))
 const currentModel = computed(() => models.value.find(item => item.model === model.value))
+const systemSpeech = computed(() => km.value && mode.value === 'tts' && currentModel.value?.model === 'seed-tts-2.0'
+  && Number(currentModel.value.enabled) ? currentModel.value : undefined)
+const referenceSpeech = computed(() => km.value && mode.value === 'tts' ? allModels.value.find(item =>
+  item.mode === 'voice_clone' && item.model === 'seed-audio-1.0' && item.billingSource === 'ai_paas'
+  && Number(item.enabled) && item.capabilities?.supportsReferenceAudio) : undefined)
+const studioSpeech = computed(() => !!systemSpeech.value || !!referenceSpeech.value)
+const preferReference = ref(false)
+const useReference = computed({
+  get: () => !!referenceSpeech.value && (!systemSpeech.value || preferReference.value),
+  set: (value: boolean) => { preferReference.value = value },
+})
+const sample = ref<StudioSample>()
+const sampleBusy = ref(false)
+const previewing = ref(false)
+const previewText = '你好，欢迎收听。今天，让我们一起发现生活里的美好。'
+const preview = computed(() => systemSpeech.value && generations.value.find(item =>
+  item.model === systemSpeech.value?.model && item.voice === form.voice && item.text === previewText && item.status === 2 && item.audioUrl))
+const activeModel = computed(() => useReference.value ? referenceSpeech.value : currentModel.value)
 const capabilities = computed(() => currentModel.value?.capabilities || {})
 const modelOptions = computed<CreationModelOption[]>(() => models.value.map(item => ({ label: item.displayName, value: item.model, description: [item.description, !Number(item.enabled) ? item.disabledReason : ''].filter(Boolean).join('\n'), icon: item.icon, provider: item.provider, disabled: !Number(item.enabled) })))
 const customVoices = computed(() => currentModel.value?.billingSource === 'ai_paas' ? [] : matchingVoices(currentModel.value, voices.value))
@@ -83,7 +102,8 @@ const isVoiceMode = computed(() => mode.value === 'voice_clone' || mode.value ==
 const needsAudio = computed(() => !form.voicePresetId && (mode.value === 'asr' || mode.value === 'voice_clone' || mode.value === 'audio_chat' || capabilities.value.supportsReferenceAudio))
 const showVoice = computed(() => !isVoiceMode.value && mode.value !== 'asr' && (voiceOptions.value.length > 0 || capabilities.value.requireCustomVoice || capabilities.value.voiceSource === 'custom'))
 const inputFormatText = computed(() => stringOptions(capabilities.value.inputFormats).map(value => value.toUpperCase()).join('、') || '音频文件')
-const textMaxLength = computed(() => capabilities.value.textLimitUnit === 'tokens' ? undefined : Number(capabilities.value.maxTextLength) || undefined)
+const textMaxLength = computed(() => activeModel.value?.capabilities?.textLimitUnit === 'tokens' ? undefined : Number(activeModel.value?.capabilities?.maxTextLength) || undefined)
+const tooLong = computed(() => studioSpeech.value && textMaxLength.value && form.text.length > textMaxLength.value)
 const controls = computed(() => new Set(stringOptions(capabilities.value.controls)))
 const baseFields = new Set(['text', 'voice', 'format', 'language', 'instruction', 'audioData', 'audioUrl', 'referenceAudioData', 'referenceAudioUrl', 'referenceText', 'refText', 'name', 'prefix', 'targetModel', 'description', 'voicePrompt', 'previewText', 'task', 'responseFormat'])
 const controlLabels: Record<string, string> = { sampleRate: '采样率', speed: '语速', volume: '音量', pitch: '音调', bitRate: '音频码率', emotion: '情绪', optimizeInstructions: '优化风格指令', optimizeTextPreview: '优化试听文本', ssml: '启用 SSML', timestamps: '时间戳粒度', wordTimestamps: '词级时间戳', diarization: '区分说话人', hotwords: '热词', vocabularyId: '词表 ID', subtitles: '生成字幕', seed: '随机种子', watermark: '音频水印', hotFix: '发音修正', stream: '流式合成', inputMode: '输入模式' }
@@ -104,6 +124,9 @@ const responseOptions = computed(() => stringOptions(capabilities.value.options?
 const operationLabel = computed(() => mode.value === 'asr' ? '开始识别' : mode.value === 'audio_chat' ? '发送问题' : isVoiceMode.value ? (!reusableVoice.value ? '生成试听音频' : '创建音色') : '生成音频')
 
 function resetForm() {
+  preferReference.value = false
+  sample.value = undefined
+  sampleBusy.value = false
   clearAudio()
   submissionError.value = ''
   Object.assign(form, createAudioForm(currentModel.value, voices.value))
@@ -124,6 +147,11 @@ async function loadModels() {
 async function loadVoices() {
   if (km.value) return
   try { const response = await fetchAudioVoices(); if (!disposed) voices.value = Array.isArray(response.data) ? response.data : [] } catch { /* The model form remains usable when no personal voice inventory is available. */ }
+}
+function addOriginal(item: AudioGeneration) {
+  generations.value = [item, ...generations.value.filter(existing => existing.id !== item.id)]
+  activeWorkspace.value = 'generations'
+  resultView.value = 'audio'
 }
 async function loadGenerations() {
   try {
@@ -180,11 +208,27 @@ async function handleAudioUpload({ file, onFinish, onError }: UploadCustomReques
 }
 function clearAudio() { uploadRequest++; readingAudio.value = false; form.audioData = ''; form.audioName = ''; form.audioUrl = '' }
 function copyTranscript(value: string) { copyText({ text: value }); message.success('文本已复制') }
-function generationLabel(item: AudioGeneration) {
-  const label = modes.find(value => value.value === item.mode)?.label || '音频'
-  const displayName = allModels.value.find(value => value.mode === item.mode && value.model === item.model)?.displayName
-  return `${label} · ${modelDisplayName(item.model, displayName)}`
+function generationVoice(item: AudioGeneration, config?: AudioModelConfig): string {
+  if (item.mode !== 'tts' && item.mode !== 'voice_clone' && item.mode !== 'voice_design') return ''
+  const meta = item.requestMetadata
+  const name = meta?.voiceLabel || item.resultMetadata?.voiceName
+  if (typeof name === 'string' && name.trim()) return name.trim()
+  if (item.model === 'seed-audio-1.0') return '参考录音（未记录名称）'
+  if (item.mode !== 'tts') return ''
+  const voice = item.voice || meta?.voice
+  if (typeof voice !== 'string' || !voice || (!meta?.voice && voice === meta?.language)) return ''
+  const label = config?.capabilities?.voiceLabels?.[voice]
+  if (typeof label === 'string') return label
+  return voices.value.find(v => v.targetModel === item.model && v.upstreamVoiceId === voice)?.name || voice
 }
+const generationCards = computed(() => generations.value.map(item => {
+  const modeName = modes.find(value => value.value === item.mode)?.label || '音频'
+  const config = allModels.value.find(value => value.mode === item.mode && value.model === item.model)
+  const label = item.mode === 'recording'
+    ? item.model === 'microphone' ? '原声 · 现场录音' : item.model === 'upload' ? '原声 · 上传录音' : '原声 · 已保存的录音'
+    : `${modeName} · ${modelDisplayName(item.model, config?.displayName)}`
+  return { item, label, voiceLabel: generationVoice(item, config) }
+}))
 async function downloadAudio(item: AudioGeneration) {
   if (!item.audioUrl || downloading.has(item.id)) return
   downloading.add(item.id)
@@ -284,16 +328,23 @@ async function reuseVoice(item: AudioVoice) {
   mode.value = 'tts'; await nextTick(); model.value = target.model; await nextTick()
   form.voice = item.upstreamVoiceId || ''; resultView.value = 'audio'; message.success(`已选择音色「${item.name}」`)
 }
-async function generate() {
-  if (generating.value || readingAudio.value) return
+async function generate(isPreview = false) {
+  if (generating.value || readingAudio.value || sampleBusy.value) return
+  if (isPreview && (useReference.value || !systemSpeech.value || preview.value)) return
   submissionError.value = ''
   if (isModelsellSupplierSwitching()) return message.warning('请等待供应商切换完成')
-  const selected = currentModel.value
-  const error = validateAudioForm(mode.value, selected, form)
+  const selected = activeModel.value
+  const submittedMode = useReference.value ? 'voice_clone' : mode.value
+  const submitted = isPreview ? { ...createAudioForm(selected), text: previewText, voice: form.voice } : useReference.value
+    ? { ...createAudioForm(selected), text: form.text, voicePresetId: sample.value?.id ?? null, audioData: sample.value?.id ? '' : sample.value?.src || '' }
+    : form
+  const error = validateAudioForm(submittedMode, selected, submitted)
   if (error) return message.warning(error)
   generating.value = true
+  previewing.value = isPreview
   try {
-    const payload = buildAudioPayload(mode.value, selected!, form)
+    const payload = buildAudioPayload(submittedMode, selected!, submitted)
+    if (useReference.value && sample.value && !sample.value.id) payload.referenceAudioName = sample.value.name
     let generation: AudioGeneration | undefined
     if (mode.value === 'asr') generation = (await createAudioTranscription(payload)).data
     else if (mode.value === 'audio_chat') generation = (await createAudioChat(payload)).data
@@ -303,15 +354,16 @@ async function generate() {
       if (response.data?.voice) { await loadVoices(); message.success(response.data.voice.localPreset ? '声音预设已保存，可再次生成试听' : '音色已创建，可在目标模型中复用') }
     } else generation = (await createAudioGeneration(payload)).data
     if (generation) generations.value = [generation, ...generations.value.filter(item => item.id !== generation!.id)]
-    if (generation?.status === 2 && isSmallLg.value) panelCollapsed.value = true
+    if (!isPreview && generation?.status === 2 && isSmallLg.value) panelCollapsed.value = true
     activeWorkspace.value = 'generations'; resultView.value = 'audio'; schedulePoll()
     if (generation?.status === 1) message.success('任务已提交，完成后将自动更新')
     else if (generation?.status === 3) message.error(generation.errorMessage || '音频处理失败')
     else if (!isVoiceMode.value || !reusableVoice.value) message.success('音频处理完成')
   } catch (error: any) {
     submissionError.value = error?.message || '音频处理失败，请查看生成记录'
-  } finally { generating.value = false }
+  } finally { generating.value = false; previewing.value = false }
 }
+watch([useReference, () => form.voice, sample], () => { submissionError.value = '' })
 watch(isSmallLg, compact => { panelCollapsed.value = compact })
 watch(mode, () => { if (!models.value.some(item => item.model === model.value)) model.value = models.value.find(item => Number(item.enabled))?.model || models.value[0]?.model || ''; resetForm() })
 watch(currentModel, resetForm)
@@ -327,15 +379,18 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
     <template #slider>
       <section class="audio-section audio-modes">
         <div class="section-heading"><label>操作</label></div>
-        <div class="mode-grid"><button v-for="item in visibleModes" :key="item.value" type="button" :class="{ 'is-active': mode === item.value }" :disabled="generating" @click="mode = item.value"><SvgIcon :icon="item.icon" />{{ item.label }}</button></div>
+        <div class="mode-grid"><button v-for="item in visibleModes" :key="item.value" type="button" :class="{ 'is-active': mode === item.value }" :disabled="generating || sampleBusy" @click="mode = item.value"><SvgIcon :icon="item.icon" />{{ item.label }}</button></div>
       </section>
       <section class="audio-section">
-        <div class="section-heading"><label>模型</label><span>{{ loading ? '加载中' : `${models.length} 个模型` }}</span></div>
-        <CreationModelSelect v-model="model" :options="modelOptions" :disabled="generating || !modelOptions.length" placeholder="当前操作暂无可用模型" />
+        <StudioVoicePicker v-if="studioSpeech" :collapsed="panelCollapsed" v-model:voice="form.voice" v-model:reference="useReference"
+          v-model:sample="sample" v-model:busy="sampleBusy" :system="systemSpeech" :personal="referenceSpeech"
+          :disabled="generating" :previewing="previewing" :preview-url="preview?.audioUrl" @original="addOriginal" @preview="generate(true)" />
+        <div v-if="!studioSpeech" class="section-heading"><label>模型</label><span>{{ loading ? '加载中' : `${models.length} 个模型` }}</span></div>
+        <CreationModelSelect v-if="!studioSpeech" v-model="model" :options="modelOptions" :disabled="generating || !modelOptions.length" placeholder="当前操作暂无可用模型" />
         <p v-if="modelError" class="field-help unavailable-reason" role="alert">{{ modelError }} <button type="button" class="text-link" @click="loadModels">重新加载</button></p>
         <p v-if="submissionError" class="field-help unavailable-reason" role="alert">{{ submissionError }}</p>
-        <p v-if="currentModel?.description" class="field-help">{{ currentModel.description }}</p>
-        <p v-if="currentModel && !Number(currentModel.enabled)" class="field-help unavailable-reason">{{ currentModel.disabledReason || '此模型暂未开放' }}</p>
+        <p v-if="!studioSpeech && currentModel?.description" class="field-help">{{ currentModel.description }}</p>
+        <p v-if="!studioSpeech && currentModel && !Number(currentModel.enabled)" class="field-help unavailable-reason">{{ currentModel.disabledReason || '此模型暂未开放' }}</p>
         <p v-if="capabilities.transport === 'websocket' && mode === 'tts'" class="field-help">实时合成模型会按原生协议生成并保存完整音频。</p>
       </section>
       <section v-if="isVoiceMode && !form.voicePresetId" class="audio-section settings-grid">
@@ -346,7 +401,7 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
         <p v-if="reusableVoice" class="field-help settings-grid__wide">音色绑定选定的目标型号，创建后可在该型号中使用。</p>
       </section>
       <section v-if="form.voicePresetId" class="audio-section"><div class="section-heading"><label>正在使用已保存的声音预设</label><button type="button" @click="form.voicePresetId = null">创建新预设</button></div><p class="field-help">填写新的试听文本，继续使用保存的声音样本或音色描述。</p></section>
-      <section v-if="needsAudio" class="audio-section">
+      <section v-if="needsAudio && !studioSpeech" class="audio-section">
         <div class="section-heading"><label>{{ mode === 'asr' ? '待识别音频' : mode === 'audio_chat' ? '输入音频（可选）' : '声音样本' }}</label><button v-if="form.audioData || form.audioUrl" type="button" @click="clearAudio">清除</button></div>
         <n-upload :custom-request="handleAudioUpload" :accept="audioAccept(currentModel)" :show-file-list="false" :disabled="generating || readingAudio">
           <button type="button" class="sample-upload" :class="{ 'has-file': form.audioName }"><SvgIcon :icon="form.audioName ? 'tabler:file-music' : 'tabler:upload'" /><span><b>{{ readingAudio ? '正在读取音频…' : form.audioName || '上传音频文件' }}</b><small>{{ inputFormatText }} · 文件最大 {{ Math.min(capabilities.maxUploadMB || 35, 35) }}MB</small></span></button>
@@ -363,7 +418,11 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
       </section>
       <section v-if="mode !== 'asr' && !isVoiceMode" class="audio-section">
         <div class="section-heading"><label>{{ mode === 'audio_chat' ? '问题 / 指令' : '朗读文本' }}</label><button type="button" @click="form.text = ''">清空</button></div>
-        <n-input v-model:value="form.text" type="textarea" :autosize="{ minRows: 6, maxRows: 14 }" :maxlength="textMaxLength" show-count :placeholder="mode === 'audio_chat' ? '请输入问题，或上传音频后描述希望完成的任务...' : '输入要转换为语音的文本...'" />
+        <n-input v-model:value="form.text" type="textarea" :autosize="{ minRows: 6, maxRows: 14 }" :maxlength="studioSpeech ? undefined : textMaxLength" :show-count="!studioSpeech" :placeholder="mode === 'audio_chat' ? '请输入问题，或上传音频后描述希望完成的任务...' : '输入要转换为语音的文本...'" />
+        <p v-if="studioSpeech && textMaxLength" class="field-help draft-limit" :class="{ exceeded: tooLong }">
+          <span>{{ tooLong ? '请缩短文案，长文可在对话创作中分段配音。' : useReference ? '输出 WAV · 按参考音色朗读' : '' }}</span>
+          <span>{{ form.text.length }} / {{ textMaxLength }}</span>
+        </p>
         <p v-if="capabilities.textLimitUnit === 'tokens' && capabilities.maxTextLength" class="field-help">单次最多 {{ capabilities.maxTextLength }} tokens。</p>
       </section>
       <section v-if="isVoiceMode" class="audio-section">
@@ -371,9 +430,9 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
         <n-input v-model:value="form.previewText" type="textarea" :autosize="{ minRows: 3, maxRows: 6 }" placeholder="欢迎收听今天的故事，让我们一起发现生活中的美好。" />
         <p v-if="!reusableVoice" class="field-help">此模型根据本次样本或描述生成试听音频。</p>
       </section>
-      <section v-if="currentModel && (mode !== 'asr' || controls.size || extraControls.length || languageOptions.length || responseOptions.length)" class="audio-section settings-grid">
+      <section v-if="!useReference && currentModel && (mode !== 'asr' || controls.size || extraControls.length || languageOptions.length || responseOptions.length)" class="audio-section settings-grid">
         <div class="section-heading settings-grid__heading"><label>设置</label></div>
-        <label v-if="showVoice" class="field settings-grid__wide"><span>音色{{ capabilities.requireCustomVoice ? '（专属音色）' : '' }}</span><n-select v-if="voiceOptions.length" v-model:value="form.voice" :options="voiceOptions" filterable :tag="!capabilities.voiceLabels" /><n-input v-else v-model:value="form.voice" placeholder="填写绑定此模型的已有音色 ID" /><button v-if="capabilities.requireCustomVoice && !customVoices.length" type="button" class="text-link" @click="mode = 'voice_clone'">创建专属音色</button></label>
+        <label v-if="showVoice && !studioSpeech" class="field settings-grid__wide"><span>音色{{ capabilities.requireCustomVoice ? '（专属音色）' : '' }}</span><n-select v-if="voiceOptions.length" v-model:value="form.voice" :options="voiceOptions" filterable :tag="!capabilities.voiceLabels" /><n-input v-else v-model:value="form.voice" placeholder="填写绑定此模型的已有音色 ID" /><button v-if="capabilities.requireCustomVoice && !customVoices.length" type="button" class="text-link" @click="mode = 'voice_clone'">创建专属音色</button></label>
         <label v-if="languageOptions.length" class="field"><span>{{ mode === 'asr' ? '识别语言' : '语言' }}</span><n-select v-model:value="form.language" :options="languageOptions" filterable /></label>
         <label v-if="!languageOptions.length && (controls.has('language') || capabilities.options?.language)" class="field"><span>语言增强</span><n-input v-model:value="form.language" :placeholder="capabilities.options?.language?.description || '可选'" /></label>
         <label v-if="formatOptions.length && mode !== 'asr'" class="field"><span>输出格式</span><n-select v-model:value="form.format" :options="formatOptions" /></label>
@@ -386,9 +445,9 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
       <section v-if="!km" class="audio-section"><button type="button" class="music-entry" @click="router.push('/music')"><SvgIcon icon="tabler:music" /><span><b>歌曲与音乐工具</b><small>查看歌曲创作与已开放音乐工具</small></span><SvgIcon icon="tabler:arrow-right" /></button></section>
     </template>
     <template #action>
-      <button type="button" class="generate-action" :disabled="generating || readingAudio || !currentModel || !Number(currentModel.enabled)" @click="generate">
+      <button type="button" class="generate-action" :disabled="generating || readingAudio || sampleBusy || !!tooLong || (useReference && !sample) || !activeModel || !Number(activeModel.enabled)" @click="generate()">
         <SvgIcon :icon="generating ? 'svg-spinners:blocks-shuffle-2' : modes.find(item => item.value === mode)?.icon || 'tabler:sparkles'" />
-        <span>{{ generating ? '处理中...' : operationLabel }}</span>
+        <span>{{ previewing ? '正在生成试听…' : generating ? '处理中...' : operationLabel }}</span>
         <small v-if="currentModel?.billingSource !== 'ai_paas' && accountFeatures.personalKey && modelsellStatus?.executionMode === 'modelsell_key'">自有 Key 计费</small>
       </button>
     </template>
@@ -401,12 +460,12 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
         </div></div>
         <div v-else-if="!generations.length" class="audio-empty"><div class="audio-empty__visual"><SvgIcon icon="tabler:wave-sine" /><i v-for="height in [18,34,54,28,64,42,22,48,30]" :key="height" :style="{ height: `${height}px` }" /></div><h2>开始创作你的第一段音频</h2><p>按模型能力合成语音、识别录音、创建专属音色或进行音频对话，完成的结果会显示在这里。</p></div>
         <div v-else class="audio-results">
-          <article v-for="item in generations" :key="item.id" class="audio-result-card">
+          <article v-for="{ item, label, voiceLabel } in generationCards" :key="item.id" class="audio-result-card">
             <div class="audio-result-card__top">
-              <span>{{ generationLabel(item) }}</span>
+              <span>{{ label }}</span>
               <div class="audio-result-card__actions">
                 <small>{{ (item.format || '').toUpperCase() }}</small>
-                <button v-if="item.status === 2 && item.text" type="button" aria-label="复制文本" @click="copyTranscript(item.text)"><SvgIcon icon="tabler:copy" /></button>
+                <button v-if="item.mode !== 'recording' && item.status === 2 && item.text" type="button" aria-label="复制文本" @click="copyTranscript(item.text)"><SvgIcon icon="tabler:copy" /></button>
                 <button v-if="item.status === 2 && item.resultMetadata" type="button" aria-label="下载识别详情" @click="exportResult(item)"><SvgIcon icon="tabler:file-download" /></button>
                 <button v-if="item.audioUrl" type="button" aria-label="下载音频" :disabled="downloading.has(item.id)" @click="downloadAudio(item)">
                   <SvgIcon :icon="downloading.has(item.id) ? 'svg-spinners:ring-resize' : 'tabler:download'" />
@@ -414,7 +473,12 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
               </div>
             </div>
             <n-popconfirm positive-text="删除" negative-text="取消" @positive-click="removeGeneration(item.id)"><template #trigger><button type="button" class="audio-result-card__delete" aria-label="删除音频记录" :disabled="deletingId === item.id"><SvgIcon :icon="deletingId === item.id ? 'svg-spinners:ring-resize' : 'tabler:trash'" /></button></template>删除后无法恢复，确认删除这条记录？</n-popconfirm>
-            <div class="audio-result-card__body"><p :class="{ 'is-transcript': item.mode === 'asr' || item.mode === 'audio_chat' }">{{ item.text || (item.status === 3 ? '处理失败' : item.status === 1 ? '等待处理结果' : '音频处理完成') }}</p><div v-if="item.status !== 2" class="audio-result-card__status" :class="{ 'is-error': item.status === 3 }">{{ item.status === 3 ? item.errorMessage || '处理失败' : '处理中，完成后自动更新' }}</div><div v-if="item.resultMetadata?.duration || item.resultMetadata?.language" class="transcript-info"><span v-if="item.resultMetadata?.duration">{{ Number(item.resultMetadata.duration).toFixed(1) }} 秒</span><span v-if="item.resultMetadata?.language">{{ item.resultMetadata.language }}</span></div><details v-if="item.resultMetadata?.segments?.length" class="transcript-segments"><summary>查看分段与时间戳</summary><p v-for="(segment, index) in item.resultMetadata.segments" :key="index"><span>{{ segment.start ?? segment.begin_time ?? '' }} – {{ segment.end ?? segment.end_time ?? '' }}</span>{{ segment.text || segment.sentence || '' }}</p></details><p v-if="item.resultMetadata?.fallback_mode" class="field-help">本次声音复刻采用 {{ item.resultMetadata.fallback_mode }} 模式{{ item.resultMetadata.fallback_reason ? `：${item.resultMetadata.fallback_reason}` : '' }}</p></div>
+            <div class="audio-result-card__body">
+              <div v-if="voiceLabel" class="audio-result-card__voice">
+                <SvgIcon icon="tabler:wave-sine" aria-hidden="true" />
+                <span>音色</span><strong :title="voiceLabel">{{ voiceLabel }}</strong>
+              </div>
+              <p :class="{ 'is-transcript': item.mode === 'asr' || item.mode === 'audio_chat' }">{{ item.text || (item.status === 3 ? '处理失败' : item.status === 1 ? '等待处理结果' : '音频处理完成') }}</p><div v-if="item.status !== 2" class="audio-result-card__status" :class="{ 'is-error': item.status === 3 }">{{ item.status === 3 ? item.errorMessage || '处理失败' : '处理中，完成后自动更新' }}</div><div v-if="item.resultMetadata?.duration || item.resultMetadata?.language" class="transcript-info"><span v-if="item.resultMetadata?.duration">{{ Number(item.resultMetadata.duration).toFixed(1) }} 秒</span><span v-if="item.resultMetadata?.language">{{ item.resultMetadata.language }}</span></div><details v-if="item.resultMetadata?.segments?.length" class="transcript-segments"><summary>查看分段与时间戳</summary><p v-for="(segment, index) in item.resultMetadata.segments" :key="index"><span>{{ segment.start ?? segment.begin_time ?? '' }} – {{ segment.end ?? segment.end_time ?? '' }}</span>{{ segment.text || segment.sentence || '' }}</p></details><p v-if="item.resultMetadata?.fallback_mode" class="field-help">本次声音复刻采用 {{ item.resultMetadata.fallback_mode }} 模式{{ item.resultMetadata.fallback_reason ? `：${item.resultMetadata.fallback_reason}` : '' }}</p></div>
             <audio v-if="item.status === 2 && item.audioUrl" class="audio-result-card__player" controls preload="metadata" :src="item.audioUrl" />
           </article>
         </div>
@@ -433,6 +497,14 @@ onUnmounted(() => { disposed = true; modelsRequest++; uploadRequest++; if (pollT
 </style>
 
 <style scoped>
+.audio-result-card__voice { display:flex; align-items:center; gap:6px; margin-bottom:7px; min-width:0; color:#aaa; font-size:12px; line-height:18px; }
+.audio-result-card__voice :deep(svg) { flex:none; color:#edcf83; font-size:15px; }
+.audio-result-card__voice span { flex:none; }
+.audio-result-card__voice strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:550; color:#ecece6; }
+.audio-result-card .audio-result-card__voice + p { min-height:0; }
+.draft-limit { display:flex; justify-content:space-between; gap:6px; }
+.draft-limit span:last-child { white-space:nowrap; }
+.draft-limit.exceeded { color:#f3af85; }
 .mode-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
 .mode-grid button { display:flex; min-height:36px; align-items:center; justify-content:center; gap:6px; border:1px solid rgba(255,255,255,.08); border-radius:6px; color:#999; background:#141414; font-size:11px; cursor:pointer; }
 .mode-grid button.is-active { color:#edcf83; border-color:rgba(237,207,131,.5); background:rgba(237,207,131,.08); }

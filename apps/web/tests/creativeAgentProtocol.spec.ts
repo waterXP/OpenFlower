@@ -26,13 +26,14 @@ describe('Creative chat model selection', () => {
     }) as any)
     vi.mocked(fetchAudioModels).mockResolvedValueOnce({ data: [
       { mode: 'asr', model: 'muse-voice-transcribe-1.0', enabled: 1, visible: 1, billingSource: 'ai_paas', capabilities: { convertToMonoWav: true } },
+      { mode: 'voice_clone', model: 'seed-audio-1.0', enabled: 1, visible: 1, billingSource: 'ai_paas', capabilities: { supportsReferenceAudio: true } },
       { mode: 'tts', model: 'seed-tts-2.0', enabled: 1, visible: 1 },
       { mode: 'asr', model: 'mimo-v2.5-asr', enabled: 1, visible: 1 },
     ] } as any).mockResolvedValue({ data: [] } as any)
     const config = { tripo3dStatus: '1' }
     const km = await loadAgentCatalog(config, true)
-    expect(fetchAudioModels).toHaveBeenCalledWith('asr')
-    expect(km.models.map(m => m.model)).toEqual(['deepseek', 'seedream', 'gpt-image-2', 'muse-voice-transcribe-1.0'])
+    expect(fetchAudioModels).toHaveBeenCalledWith()
+    expect(km.models.map(m => m.model)).toEqual(['deepseek', 'seedream', 'gpt-image-2', 'muse-voice-transcribe-1.0', 'seed-audio-1.0'])
     const context = JSON.parse(buildAgentContext({ runs: [] } as any, run(), km.models, []))
     expect(context.catalog.map((m: any) => m.preferred)).toEqual([true, true, undefined, true])
     expect(context.catalog.at(-1).tool).toBe('transcribe_audio')
